@@ -594,17 +594,19 @@ window.addEventListener('message',async function(event){
     if(poTransferBusy)return reply(event.source,false,'Cloud check already running. Please wait.');
     poTransferBusy=true;
     try{
-      const status=()=>w.eval('({dirty:cloudDirty,busy:cloudBusy,ready:cloudReady})');
-      const deadline=Date.now()+45000;
-      while(status().busy&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,250));
-      if(status().dirty&&status().ready&&!status().busy){
-        await w.eval('cloudPush(false)');
+      // PO draft transfer is read-only: never push the entire stale local ERP
+      // just to open the independent Fast Work Order form.
+      // This prevents unrelated work-order differences from blocking PO creation.
+      const remote=await w.eval('cloudFetch()');
+      if(!remote || !Array.isArray(remote.payload?.pending)){
+        return fail('Cloud could not be checked. PO draft remains open; retry when online.');
       }
-      while(status().busy&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,250));
-      const finalStatus=status();
-      if(finalStatus.dirty||finalStatus.busy||!finalStatus.ready)return fail('Cloud sync needs review. Your PO remains open and local edits are protected. Use Safe Sync or export a backup, then retry.');
-      const latestDuplicates=w.cfmPOExistingOrders(party,po)||[];
-      if(latestDuplicates.length)return fail('PO already exists after Cloud sync. No duplicate created.');
+      const normalize=v=>String(v||'').trim().toLowerCase().replace(/\\s+/g,' ');
+      const cloudDuplicate=remote.payload.pending.find(x=>
+        normalize(x.party)===normalize(party) &&
+        normalize(x.poNo||x.poNumber||x.purchaseOrderNo)===normalize(po)
+      );
+      if(cloudDuplicate)return fail('PO already exists in Cloud as '+String(cloudDuplicate.workNo||'an existing order')+'. Duplicate import blocked.');
     }finally{poTransferBusy=false;}
     const transfer={
       kind:'CFM_FAST_PO_IMPORT_V341',party,poNo:po,orderDate:date,
