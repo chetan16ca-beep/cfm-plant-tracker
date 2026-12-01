@@ -82,7 +82,8 @@ document.getElementById('list').addEventListener('click',async e=>{
   const post=await fetch(api+'?on_conflict=plan_date,department',{method:'POST',headers:{...hdr(),Prefer:'resolution=merge-duplicates,return=representation'},body:JSON.stringify({plan_date:$('pdate').value,department:dept,plan:merged,updated_at:new Date().toISOString()})});
   if(!post.ok)throw Error('Cloud save HTTP '+post.status);
   plan.replaceChildren();merged.forEach(r=>task(r));
-  if(dept==='Cutting'){await refreshCutPlans();render()}\n  b.textContent='Saved ✓';status('✓ '+wo+' '+dept+' Done Qty '+done+' saved to Cloud Daily Plan. Main ERP unchanged.');
+  if(dept==='Cutting'){await refreshCutPlans();render()}
+  b.textContent='Saved ✓';status('✓ '+wo+' '+dept+' Done Qty '+done+' saved to Cloud Daily Plan. Main ERP unchanged.');
  }catch(err){b.textContent='Retry Save';status('Save failed: '+err.message)}
  finally{b.disabled=false}
 });
