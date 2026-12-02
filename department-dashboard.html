@@ -41,10 +41,17 @@ $('pprint').onclick=()=>{
  const data=rows().filter(r=>String(r[0]||'').trim());
  if(!data.length)return status('First add today’s Work Orders. Nothing to print.');
  const dept=$('pdept').value,print=$('cfmPrintSheet');
- const head=['Work Order','Company','Product / Work','Today Target','Done Today','Balance'].map(x=>'<th>'+esc(x)+'</th>').join('');
- const body=data.map(r=>'<tr>'+[r[0],r[1],r[2],r[3],'', ''].map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('');
- print.innerHTML='<h2>EAGLE FILTRATION • '+esc(dept.toUpperCase())+' DAILY WORK LIST</h2><p>Date: '+esc($('pdate').value)+' | Department: '+esc(dept)+' | Assigned Work Orders: '+data.length+'</p><table><thead><tr>'+head+'</tr></thead><tbody>'+body+'</tbody></table><p style="margin-top:12px">Prepared By: __________________ &nbsp;&nbsp;&nbsp; Department In-charge: __________________</p>';
- status('Printing '+data.length+' assigned '+dept+' Work Orders. Choose printer or Save as PDF.');window.print();
+
+ const head=['WO','Company','Product / Work','Target','Done','Balance'].map(x=>'<th>'+esc(x)+'</th>').join('');
+ const makeTable=part=>'<table><thead><tr>'+head+'</tr></thead><tbody>'+part.map(r=>'<tr>'+[r[0],r[1],r[2],r[3],'',''].map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
+ const half=Math.ceil(data.length/2);
+ print.className='compact-work-print';
+ print.dataset.count=String(data.length);
+ print.innerHTML='<h2>EAGLE FILTRATION • '+esc(dept.toUpperCase())+' DAILY WORK LIST</h2><p>Date: '+esc($('pdate').value)+' | Department: '+esc(dept)+' | Total WO: '+data.length+'</p><div class="cfmPrintColumns">'+makeTable(data.slice(0,half))+makeTable(data.slice(half))+'</div><p>Prepared By: __________________ &nbsp;&nbsp; Checked By: __________________</p>';
+ const size=data.length>50?'7px':data.length>34?'8px':data.length>22?'9px':'10px';
+ print.style.setProperty('--print-font',size);
+ status('Print preview: '+data.length+' '+dept+' Work Orders in compact two-column A4 layout. Check preview page count before printing.');
+ window.print();
 };
 // Row action uses the same editable cloud daily plan, keyed by department/date/WO.
 // Inline department quantity is saved to the daily plan only; it never alters production stock.
@@ -100,4 +107,20 @@ body{background:#f4f7fb;color:#162a3b;font:15px/1.5 Arial,sans-serif}
 @media(max-width:1050px){#planner .task{grid-template-columns:repeat(3,minmax(0,1fr))}#planner .task label:nth-child(2),#planner .task label:nth-child(3){grid-column:span 2}}
 @media(max-width:600px){#planner{padding:12px}#planner h3{font-size:19px}#planner .task{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}#planner .task label:nth-child(1),#planner .task label:nth-child(2),#planner .task label:nth-child(3){grid-column:1/-1}#planner .task label:nth-child(4),#planner .task label:nth-child(6),#planner .task label:nth-child(7){grid-column:span 1}#planner .task .danger{grid-column:1/-1}#planner .task input{font-size:14px;padding:8px}#planner .task label{font-size:11px}}
 @media print{#cfmPrintSheet{font:11px/1.25 Arial!important}#cfmPrintSheet td,#cfmPrintSheet th{padding:5px!important}#cfmPrintSheet h2{font-size:17px!important}}
+</style><style id="cfm-one-page-department-print">
+@media print{
+ @page{size:A4 landscape;margin:5mm}
+ #cfmPrintSheet.compact-work-print{font:var(--print-font,9px)/1.12 Arial,sans-serif!important;width:100%!important}
+ #cfmPrintSheet.compact-work-print h2{font-size:13px!important;margin:0 0 3px!important}
+ #cfmPrintSheet.compact-work-print p{font-size:9px!important;margin:2px 0 4px!important}
+ #cfmPrintSheet .cfmPrintColumns{display:grid!important;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:5mm;align-items:start}
+ #cfmPrintSheet .cfmPrintColumns table{width:100%!important;table-layout:fixed;border-collapse:collapse}
+ #cfmPrintSheet .cfmPrintColumns th,#cfmPrintSheet .cfmPrintColumns td{font-size:var(--print-font,9px)!important;line-height:1.12!important;padding:2px 3px!important;overflow-wrap:anywhere}
+ #cfmPrintSheet .cfmPrintColumns th:nth-child(1){width:12%}
+ #cfmPrintSheet .cfmPrintColumns th:nth-child(2){width:22%}
+ #cfmPrintSheet .cfmPrintColumns th:nth-child(3){width:35%}
+ #cfmPrintSheet .cfmPrintColumns th:nth-child(4){width:11%}
+ #cfmPrintSheet .cfmPrintColumns th:nth-child(5){width:10%}
+ #cfmPrintSheet .cfmPrintColumns th:nth-child(6){width:10%}
+}
 </style></body></html>
