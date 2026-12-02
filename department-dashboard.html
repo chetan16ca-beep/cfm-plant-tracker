@@ -27,7 +27,7 @@ async function load(){try{const r=await fetch(URL,{headers:{apikey:KEY,Authoriza
 const $=id=>document.getElementById(id), fields=[['wo','Work Order'],['party','Company'],['product','Product / Work'],['qty','Plan Qty'],['worker','Worker'],['done','Done Qty'],['pending','Pending Qty']], plan=$('ptasks'),status=t=>$('pstatus').textContent=t;
 const d=new Date();$('pdate').value=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 const api='https://soluxixriexliipfnznc.supabase.co/rest/v1/cfm_department_daily_plans',hdr=()=>({apikey:KEY,Authorization:'Bearer '+KEY,'x-cfm-key':'EAGLE-CFM-28','Content-Type':'application/json'});
-function task(values=[]){const row=document.createElement('div');row.className='task';fields.forEach(([key,title],i)=>{const label=document.createElement('label');label.textContent=title;if(key==='worker')label.style.display='none';const input=document.createElement('input');input.dataset.key=key;input.value=values[i]??'';if(['qty','done','pending'].includes(key)){input.type='number';input.min='0'}label.append(input);row.append(label)});const remove=document.createElement('button');remove.className='danger';remove.textContent='Remove Row';remove.onclick=()=>row.remove();row.append(remove);plan.append(row);return row}
+function task(values=[]){const row=document.createElement('div');row.className='task';fields.forEach(([key,title],i)=>{const label=document.createElement('label');label.textContent=title;if(key==='worker')label.style.display='none';const input=document.createElement('input');input.dataset.key=key;input.value=values[i]??'';if(['qty','done','pending'].includes(key)){input.type='number';input.min='0'}label.append(input);if(key==='pending'){input.readOnly=true;input.title='Auto calculated: Plan Qty minus Done Qty';}row.append(label)});const qtyInput=row.querySelector('[data-key="qty"]'),doneInput=row.querySelector('[data-key="done"]'),pendingInput=row.querySelector('[data-key="pending"]');const calc=()=>{const q=Math.max(0,Number(qtyInput.value)||0),done=Math.max(0,Number(doneInput.value)||0);pendingInput.value=String(Math.max(0,q-done));};qtyInput.addEventListener('input',calc);doneInput.addEventListener('input',calc);calc();const remove=document.createElement('button');remove.className='danger';remove.textContent='Remove Row';remove.onclick=()=>row.remove();row.append(remove);plan.append(row);return row}
 function rows(){return [...plan.querySelectorAll('.task')].map(r=>[...r.querySelectorAll('input')].map(i=>i.value))}
 function refreshOrders(){const sel=$('pwo'),old=sel.value;sel.replaceChildren(new Option('Select WO…',''));(Array.isArray(state.pending)?state.pending:[]).filter(x=>!['DISPATCHED','CLOSED','CANCELLED','DELIVERED'].includes(String(x.status||'').toUpperCase())).forEach(x=>sel.append(new Option((x.workNo||'')+' • '+(x.party||'')+' • '+(x.description||'').slice(0,40),x.workNo)));sel.value=old}
 $('padd').onclick=()=>task();$('paddwo').onclick=()=>{const wo=$('pwo').value,x=(state.pending||[]).find(x=>x.workNo===wo);if(!x)return status('Select a Work Order');const qty=$('pdept').value==='Cutting'?cutBalance(x):stageBalance(x,$('pdept').value);if(rows().some(r=>String(r[0])===String(wo)))return status('This Work Order is already in today’s plan');task([x.workNo,x.party,x.description,qty,'',0,qty]);status('Added '+wo+' — edit any field before saving')};
@@ -81,4 +81,23 @@ document.getElementById('list').addEventListener('click',async e=>{
 });
 const oldRender=render;render=function(){oldRender();refreshOrders()};refreshOrders();
 })();
-</script></body></html>
+</script><style id="cfm-clear-daily-work">
+body{background:#f4f7fb;color:#162a3b;font:15px/1.5 Arial,sans-serif}
+#planner{max-width:1380px;margin:14px auto;padding:20px;border:1px solid #cbd8e5;box-shadow:0 5px 18px #17334a12}
+#planner h3{font-size:23px;color:#103f65;margin:0 0 18px}
+#planner>label{display:inline-flex;align-items:center;gap:9px;margin:0 20px 12px 0;font-weight:700}
+#planner #pwo{min-width:min(450px,90vw);max-width:100%;background:white}
+#planner input,#planner select{background:white;color:#152d41;border:1.5px solid #9bb3c6;font-size:15px;padding:11px}
+#planner .task{display:grid;grid-template-columns:minmax(120px,1fr) minmax(190px,1.7fr) minmax(260px,2.7fr) repeat(3,minmax(100px,.8fr)) 100px;gap:12px;padding:14px;margin:10px 0;background:#fff;border:1.5px solid #d1deea;border-left:5px solid #16866d;border-radius:10px;align-items:end}
+#planner .task label{font-size:13px;font-weight:700;color:#27465c;min-width:0}
+#planner .task input{font-size:15px;font-weight:600;min-height:43px}
+#planner .task label:nth-child(3) input{font-weight:500}
+#planner .task label:nth-child(7) input{background:#eef5f8}
+#planner .task .danger{background:#fff1f1;color:#a32222;border:1px solid #edb5b5;font-size:12px;padding:11px 6px}
+#planner #pstatus{font-weight:700;margin:10px 0}
+#planner button{font-weight:700;padding:11px 14px}
+.quickActions{box-shadow:0 -3px 16px #19374a20;border-top:2px solid #d4e3ee}
+@media(max-width:1050px){#planner .task{grid-template-columns:repeat(3,minmax(0,1fr))}#planner .task label:nth-child(2),#planner .task label:nth-child(3){grid-column:span 2}}
+@media(max-width:600px){#planner{padding:12px}#planner h3{font-size:19px}#planner .task{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}#planner .task label:nth-child(1),#planner .task label:nth-child(2),#planner .task label:nth-child(3){grid-column:1/-1}#planner .task label:nth-child(4),#planner .task label:nth-child(6),#planner .task label:nth-child(7){grid-column:span 1}#planner .task .danger{grid-column:1/-1}#planner .task input{font-size:14px;padding:8px}#planner .task label{font-size:11px}}
+@media print{#cfmPrintSheet{font:11px/1.25 Arial!important}#cfmPrintSheet td,#cfmPrintSheet th{padding:5px!important}#cfmPrintSheet h2{font-size:17px!important}}
+</style></body></html>
