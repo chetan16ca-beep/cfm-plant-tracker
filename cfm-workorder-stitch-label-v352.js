@@ -28,7 +28,7 @@ async function refresh(){
  const used=new Set();
  for(const r of sorted){
   const n=String(r.workNo||'').trim();if(!n||used.has(n))continue;
-  used.add(n);sel.add(new Option(n+' • '+String(r.description||'').replace(/\s+/g,' ').slice(0,42),n));
+  used.add(n);sel.add(new Option(n+' | '+String(r.party||r.company||r.customer||'Party not entered').replace(/\s+/g,' ').trim().slice(0,42)+' | '+String(r.description||'').replace(/\s+/g,' ').trim().slice(0,55),n));
  }
  if(used.has(current))sel.value=current;
  note(source+' · '+used.size+' Work Orders available');
