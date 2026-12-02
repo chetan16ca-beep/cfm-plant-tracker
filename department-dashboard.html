@@ -30,7 +30,7 @@ const api='https://soluxixriexliipfnznc.supabase.co/rest/v1/cfm_department_daily
 function task(values=[]){const row=document.createElement('div');row.className='task';fields.forEach(([key,title],i)=>{const label=document.createElement('label');label.textContent=title;if(key==='worker')label.style.display='none';const input=document.createElement('input');input.dataset.key=key;input.value=values[i]??'';if(['qty','done','pending'].includes(key)){input.type='number';input.min='0'}label.append(input);if(key==='pending'){input.readOnly=true;input.title='Auto calculated: Plan Qty minus Done Qty';}row.append(label)});const qtyInput=row.querySelector('[data-key="qty"]'),doneInput=row.querySelector('[data-key="done"]'),pendingInput=row.querySelector('[data-key="pending"]');const calc=()=>{const q=Math.max(0,Number(qtyInput.value)||0),done=Math.max(0,Number(doneInput.value)||0);pendingInput.value=String(Math.max(0,q-done));};qtyInput.addEventListener('input',calc);doneInput.addEventListener('input',calc);calc();const remove=document.createElement('button');remove.className='danger';remove.textContent='Remove Row';remove.onclick=()=>row.remove();row.append(remove);plan.append(row);return row}
 function rows(){return [...plan.querySelectorAll('.task')].map(r=>[...r.querySelectorAll('input')].map(i=>i.value))}
 function autoReady(x,dept){
- const wo=String(x.workNo||''),order=num(x.orderQty),cut=Math.min(order,num(x.cutQty));
+ const wo=String(x.workNo||''),order=num(x.orderQty),cut=Math.min(order,Math.max(num(x.cutQty),num(stageTotals.Cutting[wo])));
  const stitch=Math.min(cut,num(stageTotals.Stitching[wo])),pack=Math.min(stitch,num(stageTotals.Packing[wo])),delivered=Math.min(pack,num(stageTotals.Delivery[wo]));
  return dept==='Cutting'?Math.max(0,order-cut):dept==='Stitching'?Math.max(0,cut-stitch):dept==='Packing'?Math.max(0,stitch-pack):Math.max(0,pack-delivered);
 }
@@ -57,12 +57,12 @@ async function loadPlan(){
    const available=num(v[3]);
    if(!available)return;
    if(!previous){task(v);return;}
-   const target=num(previous[3]),completed=num(previous[5]);
-   const outstanding=Math.max(0,target-completed);
-   // The upstream stage may have produced additional pieces since the plan was saved.
-   // Keep already-recorded done quantities, never reset them on reload.
-   const newTarget=completed+Math.max(outstanding,available);
-   task([v[0],v[1],v[2],newTarget,previous[4]||'',completed,newTarget-completed]);
+   const completed=Math.min(num(previous[5]),num((state.pending||[]).find(x=>String(x.workNo)===String(v[0]))?.orderQty)||Infinity);
+   // Ready quantity already excludes recorded stage completion. Never add completed
+   // work back to an existing target or allow a stale plan to exceed order quantity.
+   const order=num((state.pending||[]).find(x=>String(x.workNo)===String(v[0]))?.orderQty);
+   const newTarget=Math.min(order||Infinity,completed+available);
+   task([v[0],v[1],v[2],newTarget,previous[4]||'',completed,Math.max(0,newTarget-completed)]);
   });
   status('✓ '+dept+': '+plan.querySelectorAll('.task').length+' active WOs. Completed daily rows hidden; Cloud history unchanged.');
  }catch(e){status('Cloud load failed: '+e.message)}
