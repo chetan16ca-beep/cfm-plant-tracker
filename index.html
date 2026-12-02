@@ -338,7 +338,7 @@ html,body{background:#f4faff!important;color:#13233b!important}
  src=src.replace('</head>','<script defer src="./cfm-command-center.js?v=205"></scr'+'ipt></head>');
  // CFM Forge is the sole ERP interface. Presentation only: do not change plant data.
  // Legacy ?theme=classic links now open the same Forge interface.
- src=src.replace('</head>','<script defer src="./cfm-cutting-reconciliation.js?v=249"></scr'+'ipt><link rel="stylesheet" href="./cfm-sap-theme.css?v=212"><link rel="stylesheet" href="./cfm-forge-theme.css?v=213"><link rel="stylesheet" href="./cfm-intelligence.css?v=215"><script defer src="./cfm-sap-actions.js?v=214"></scr'+'ipt><script defer src="./cfm-sap-function-icons.js?v=208"></scr'+'ipt><script defer src="./cfm-sap-workorder-ui.js?v=212"></scr'+'ipt><script defer src="./cfm-forge-ui.js?v=213"></scr'+'ipt><script defer src="./cfm-intelligence-core.js?v=215"></scr'+'ipt><script defer src="./cfm-intelligence-ui.js?v=215"></scr'+'ipt><script defer src="./cfm-workno-reconcile.js?v=236"></scr'+'ipt></head>');
+ src=src.replace('</head>','<script defer src="./cfm-cutting-reconciliation.js?v=249"></scr'+'ipt><link rel="stylesheet" href="./cfm-sap-theme.css?v=212"><link rel="stylesheet" href="./cfm-forge-theme.css?v=474"><link rel="stylesheet" href="./cfm-intelligence.css?v=215"><script defer src="./cfm-sap-actions.js?v=214"></scr'+'ipt><script defer src="./cfm-sap-function-icons.js?v=208"></scr'+'ipt><script defer src="./cfm-sap-workorder-ui.js?v=212"></scr'+'ipt><script defer src="./cfm-forge-ui.js?v=213"></scr'+'ipt><script defer src="./cfm-intelligence-core.js?v=215"></scr'+'ipt><script defer src="./cfm-intelligence-ui.js?v=215"></scr'+'ipt><script defer src="./cfm-workno-reconcile.js?v=236"></scr'+'ipt></head>');
 
  // V249 PC-only: loaded LAST after Forge / SAP / AI themes to restore useful working area.
  src=src.replace('</head>','<link rel="stylesheet" href="./cfm-pc-compact.css?v=250"><script defer src="./cfm-pc-dashboard.js?v=250"></scr'+'ipt></head>');
@@ -444,7 +444,7 @@ html,body{background:#f4faff!important;color:#13233b!important}
  }
  app.addEventListener('load',()=>{refreshRuntimeVersion();setTimeout(refreshRuntimeVersion,1400)});
 
- app.style.visibility='visible';app.style.opacity='1';await Promise.race([Promise.resolve(window.cfmSafetyReady).catch(()=>{}),new Promise(resolve=>setTimeout(resolve,3500))]);src=src.replace('</head>','<link rel="stylesheet" href="./cfm-forge-theme.css?v=473"></head>');
+ app.style.visibility='visible';app.style.opacity='1';await Promise.race([Promise.resolve(window.cfmSafetyReady).catch(()=>{}),new Promise(resolve=>setTimeout(resolve,3500))]);src=src.replace('</head>','<link rel="stylesheet" href="./cfm-forge-theme.css?v=474"></head>');
  app.srcdoc=src;setTimeout(()=>{const loader=document.getElementById('load');if(loader){loader.style.pointerEvents='none';loader.style.display='none'}},6500);setTimeout(()=>{const b=document.getElementById('notifyBtn');if(b){b.style.setProperty('top','calc(env(safe-area-inset-top, 0px) + 10px)','important');b.style.setProperty('bottom','auto','important');b.style.setProperty('right','14px','important');b.style.setProperty('z-index','999999','important')}},50);
  setTimeout(()=>{ if(document.getElementById('load').style.display!=='none') document.getElementById('st').textContent='Opening ERP…'; },2500);
 })().catch(e=>{
