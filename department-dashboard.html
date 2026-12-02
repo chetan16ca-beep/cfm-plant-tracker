@@ -54,22 +54,20 @@ async function loadPlan(){
   plan.replaceChildren();
   ready.forEach(v=>{
    const previous=old.get(String(v[0]));
-   // Stage-ready quantities already subtract recorded done across all dates.
-   // Do not subtract the same completed quantity a second time.
-   if(previous && num(previous[3])>0 && num(previous[5])>=num(previous[3])){
-    // Previously finished target: show only newly available upstream work.
-    const stageDone=num(stageTotals[dept]?.[String(v[0])]);
-    const upstream=dept==='Cutting'?num((state.pending||[]).find(x=>String(x.workNo)===String(v[0]))?.orderQty):
-      dept==='Stitching'?num((state.pending||[]).find(x=>String(x.workNo)===String(v[0]))?.cutQty):
-      num(stageTotals[dept==='Packing'?'Stitching':'Packing']?.[String(v[0])]);
-    if(upstream<=stageDone)return;
-   }
-   if(num(v[3])>0)task(v);
+   const available=num(v[3]);
+   if(!available)return;
+   if(!previous){task(v);return;}
+   const target=num(previous[3]),completed=num(previous[5]);
+   const outstanding=Math.max(0,target-completed);
+   // The upstream stage may have produced additional pieces since the plan was saved.
+   // Keep already-recorded done quantities, never reset them on reload.
+   const newTarget=completed+Math.max(outstanding,available);
+   task([v[0],v[1],v[2],newTarget,previous[4]||'',completed,newTarget-completed]);
   });
   status('✓ '+dept+': '+plan.querySelectorAll('.task').length+' active WOs. Completed daily rows hidden; Cloud history unchanged.');
  }catch(e){status('Cloud load failed: '+e.message)}
 }
-async function savePlan(){const data=rows();if(data.some(x=>num(x[5])>num(x[3])))return status('Done Qty cannot exceed Plan Qty');if(data.some(x=>!String(x[0]||'').trim()||!Number.isFinite(Number(x[3]))||Number(x[3])<0))return status('Check Work Order and target Qty');if(!data.some(x=>x.some(v=>String(v).trim())))return status('Add work before saving');status('Saving…');try{const r=await fetch(api+'?on_conflict=plan_date,department',{method:'POST',headers:{...hdr(),Prefer:'resolution=merge-duplicates,return=representation'},body:JSON.stringify({plan_date:$('pdate').value,department:$('pdept').value,plan:[...new Map([...(await (async()=>{const previous=await fetch(api+filter(),{headers:hdr(),cache:'no-store'});if(!previous.ok)throw Error('Cannot preserve Cloud history');return ((await previous.json())[0]?.plan||[]);})()).map(v=>[String(v[0]),v]),...data.map(v=>[String(v[0]),v])]).values()],updated_at:new Date().toISOString()})});if(!r.ok)throw Error('HTTP '+r.status+' '+(await r.text()).slice(0,100));status('✓ Cloud Plan saved. Other devices can Load Cloud Plan.')}catch(e){status('Cloud Save failed: '+e.message)}}
+async function savePlan(){const data=rows();if(data.some(x=>num(x[5])>num(x[3])))return status('Done Qty cannot exceed Plan Qty');if(data.some(x=>!String(x[0]||'').trim()||!Number.isFinite(Number(x[3]))||Number(x[3])<0))return status('Check Work Order and target Qty');if(!data.some(x=>x.some(v=>String(v).trim())))return status('Add work before saving');status('Saving…');try{const r=await fetch(api+'?on_conflict=plan_date,department',{method:'POST',headers:{...hdr(),Prefer:'resolution=merge-duplicates,return=representation'},body:JSON.stringify({plan_date:$('pdate').value,department:$('pdept').value,plan:[...new Map([...(await (async()=>{const previous=await fetch(api+filter(),{headers:hdr(),cache:'no-store'});if(!previous.ok)throw Error('Cannot preserve Cloud history');return ((await previous.json())[0]?.plan||[]);})()).map(v=>[String(v[0]),v]),...data.map(v=>[String(v[0]),v])]).values()],updated_at:new Date().toISOString()})});if(!r.ok)throw Error('HTTP '+r.status+' '+(await r.text()).slice(0,100));await refreshCutPlans();status('✓ Cloud Plan saved. Other devices can Load Cloud Plan.');}catch(e){status('Cloud Save failed: '+e.message)}}
 $('pload').onclick=loadPlan;$('psave').onclick=savePlan;$('pdate').onchange=loadPlan;$('pdept').onchange=loadPlan;
 $('pprint').onclick=()=>{const data=rows().filter(x=>x.some(v=>String(v).trim()));if(!data.length){status('Add a Work Order or Manual Entry before printing.');return}const print=$('cfmPrintSheet');const head=fields.map(x=>'<th>'+esc(x[1])+'</th>').join('');const body=data.map(r=>'<tr>'+r.map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('');print.innerHTML='<h2>EAGLE FILTRATION • NEXT DAY WORK PLAN</h2><p>Date: '+esc($('pdate').value)+' | Department: '+esc($('pdept').value)+' | Shift: 9 AM – 6 PM</p><table><thead><tr>'+head+'</tr></thead><tbody>'+body+'</tbody></table><p style="margin-top:38px">Prepared By: __________________ &nbsp;&nbsp;&nbsp; Supervisor: __________________</p>';status('Opening print dialog. Choose printer or Save as PDF.');window.print()};
 // Print only Work Orders assigned to the selected date and department.
