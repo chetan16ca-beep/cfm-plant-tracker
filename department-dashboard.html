@@ -31,7 +31,7 @@ function task(values=[]){const row=document.createElement('div');row.className='
 function rows(){return [...plan.querySelectorAll('.task')].map(r=>[...r.querySelectorAll('input')].map(i=>i.value))}
 function autoReady(x,dept){
  const wo=String(x.workNo||''),order=num(x.orderQty),cut=Math.min(order,num(x.cutQty));
- if(dept!=='Cutting' && (order<=0 || cut<order))return 0;const stitch=Math.min(cut,num(stageTotals.Stitching[wo])),pack=Math.min(stitch,num(stageTotals.Packing[wo])),delivered=Math.min(pack,num(stageTotals.Delivery[wo]));
+ const stitch=Math.min(cut,num(stageTotals.Stitching[wo])),pack=Math.min(stitch,num(stageTotals.Packing[wo])),delivered=Math.min(pack,num(stageTotals.Delivery[wo]));
  return dept==='Cutting'?Math.max(0,order-cut):dept==='Stitching'?Math.max(0,cut-stitch):dept==='Packing'?Math.max(0,stitch-pack):Math.max(0,pack-delivered);
 }
 function autoRows(dept){
@@ -54,18 +54,17 @@ async function loadPlan(){
   plan.replaceChildren();
   ready.forEach(v=>{
    const previous=old.get(String(v[0]));
-   if(previous && num(previous[3])>num(previous[5])){
-    // An unfinished saved daily target stays editable; never revive a completed row.
-    const remaining=Math.max(0,num(previous[3])-num(previous[5]));
-    if(remaining>0)task([v[0],v[1],v[2],Math.min(num(v[3]),remaining),'',0,Math.min(num(v[3]),remaining)]);
-   }else if(!previous || num(previous[3])<=num(previous[5])){
-    // A completed plan is historical. Show only genuinely new stage-ready balance.
-    const donePreviously=num(previous?.[5]);
-    if(!previous || num(v[3])>0 && num(v[3])>donePreviously){
-     const qty=previous?Math.max(0,num(v[3])-donePreviously):num(v[3]);
-     if(qty>0)task([v[0],v[1],v[2],qty,'',0,qty]);
-    }
+   // Stage-ready quantities already subtract recorded done across all dates.
+   // Do not subtract the same completed quantity a second time.
+   if(previous && num(previous[3])>0 && num(previous[5])>=num(previous[3])){
+    // Previously finished target: show only newly available upstream work.
+    const stageDone=num(stageTotals[dept]?.[String(v[0])]);
+    const upstream=dept==='Cutting'?num((state.pending||[]).find(x=>String(x.workNo)===String(v[0]))?.orderQty):
+      dept==='Stitching'?num((state.pending||[]).find(x=>String(x.workNo)===String(v[0]))?.cutQty):
+      num(stageTotals[dept==='Packing'?'Stitching':'Packing']?.[String(v[0])]);
+    if(upstream<=stageDone)return;
    }
+   if(num(v[3])>0)task(v);
   });
   status('✓ '+dept+': '+plan.querySelectorAll('.task').length+' active WOs. Completed daily rows hidden; Cloud history unchanged.');
  }catch(e){status('Cloud load failed: '+e.message)}
