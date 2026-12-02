@@ -55,13 +55,13 @@ $('pprint').onclick=()=>{
 
  const head=['WO','Company','Product / Work','Target','Done','Balance'].map(x=>'<th>'+esc(x)+'</th>').join('');
  const makeTable=part=>'<table><thead><tr>'+head+'</tr></thead><tbody>'+part.map(r=>'<tr>'+[r[0],r[1],r[2],r[3],'',''].map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
- const half=Math.ceil(data.length/2);
- print.className='compact-work-print';
+ const useTwoColumns=data.length>22;const half=useTwoColumns?Math.ceil(data.length/2):data.length;
+ print.className='compact-work-print'+(useTwoColumns?' two-column':' one-column');
  print.dataset.count=String(data.length);
  print.innerHTML='<h2>EAGLE FILTRATION • '+esc(dept.toUpperCase())+' DAILY WORK LIST</h2><p>Date: '+esc($('pdate').value)+' | Department: '+esc(dept)+' | Total WO: '+data.length+'</p><div class="cfmPrintColumns">'+makeTable(data.slice(0,half))+makeTable(data.slice(half))+'</div><p>Prepared By: __________________ &nbsp;&nbsp; Checked By: __________________</p>';
- const size=data.length>50?'7px':data.length>34?'8px':data.length>22?'9px':'10px';
+ const size=data.length>55?'9px':data.length>38?'10px':data.length>22?'11px':data.length>12?'12px':'14px';
  print.style.setProperty('--print-font',size);
- status('Print preview: '+data.length+' '+dept+' Work Orders in compact two-column A4 layout. Check preview page count before printing.');
+ status('Print preview: '+data.length+' '+dept+' Work Orders in readable A4 layout. Check preview page count before printing.');
  window.print();
 };
 // Row action uses the same editable cloud daily plan, keyed by department/date/WO.
@@ -134,4 +134,22 @@ body{background:#f4f7fb;color:#162a3b;font:15px/1.5 Arial,sans-serif}
  #cfmPrintSheet .cfmPrintColumns th:nth-child(5){width:10%}
  #cfmPrintSheet .cfmPrintColumns th:nth-child(6){width:10%}
 }
-</style></body></html>
+</style><style id="cfm-print-readable-v2">@media print{
+@page{size:A4 landscape;margin:8mm}
+#cfmPrintSheet.compact-work-print{font:var(--print-font,12px)/1.25 Arial,sans-serif!important}
+#cfmPrintSheet.compact-work-print h2{font-size:18px!important;margin-bottom:6px!important}
+#cfmPrintSheet.compact-work-print p{font-size:12px!important;margin:5px 0 9px!important}
+#cfmPrintSheet.compact-work-print .cfmPrintColumns{display:block!important}
+#cfmPrintSheet.compact-work-print.two-column .cfmPrintColumns{display:grid!important;grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important;gap:6mm!important}
+#cfmPrintSheet.compact-work-print.one-column .cfmPrintColumns table:empty{display:none}
+#cfmPrintSheet.compact-work-print .cfmPrintColumns table{width:100%!important;min-width:0!important}
+#cfmPrintSheet.compact-work-print .cfmPrintColumns th,#cfmPrintSheet.compact-work-print .cfmPrintColumns td{font-size:var(--print-font,12px)!important;line-height:1.22!important;padding:7px 6px!important;border:1px solid #4d5964!important}
+#cfmPrintSheet.compact-work-print .cfmPrintColumns th{background:#e9edf1!important;font-weight:700!important}
+#cfmPrintSheet.compact-work-print.one-column .cfmPrintColumns th:nth-child(1){width:12%}
+#cfmPrintSheet.compact-work-print.one-column .cfmPrintColumns th:nth-child(2){width:24%}
+#cfmPrintSheet.compact-work-print.one-column .cfmPrintColumns th:nth-child(3){width:40%}
+#cfmPrintSheet.compact-work-print.one-column .cfmPrintColumns th:nth-child(4){width:8%}
+#cfmPrintSheet.compact-work-print.one-column .cfmPrintColumns th:nth-child(5){width:8%}
+#cfmPrintSheet.compact-work-print.one-column .cfmPrintColumns th:nth-child(6){width:8%}
+#cfmPrintSheet.compact-work-print.two-column .cfmPrintColumns th,#cfmPrintSheet.compact-work-print.two-column .cfmPrintColumns td{padding:3px 4px!important}
+}</style></body></html>
