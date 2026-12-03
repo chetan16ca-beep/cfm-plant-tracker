@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CFM Daily Department Work</title><style>body{font:14px system-ui;background:#eef3f8;color:#18334a;margin:0}header{background:#103f65;color:white;padding:16px}main{max-width:1100px;margin:auto;padding:14px}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px}.card{border:1px solid #cbdbe7;background:white;border-radius:12px;padding:14px;cursor:pointer;text-align:left}.card strong{display:block;font-size:26px;margin:7px 0}section{background:white;border-radius:12px;margin-top:14px;padding:12px;overflow:auto}table{border-collapse:collapse;width:100%;min-width:700px}th,td{text-align:left;padding:9px;border-bottom:1px solid #e5ebf0}th{background:#eaf2f8}.inlineQty{width:82px;max-width:100%;padding:7px;border:1px solid #9db4c5;border-radius:5px}.inlineSave{padding:7px;border:0;border-radius:5px;background:#126484;color:white;cursor:pointer}.inlineNote{font-size:11px;color:#64748b}button,a{font:inherit}a{color:inherit}small{color:#607080}.warn{color:#a34811}</style><style id="cfm-design-07">:root{color-scheme:light}body{background:#f5f6f8!important;color:#283344!important}header{background:linear-gradient(105deg,#283445,#39465a)!important;border-bottom:5px solid #f18424!important;padding:18px 20px!important}header h2{margin:9px 0!important;font-weight:800!important}main{max-width:1240px!important}.card,section{border:1px solid #e7e8ec!important;border-radius:14px!important;box-shadow:0 5px 18px #27344510!important}.card{border-left:4px solid #e87919!important}.card strong{color:#d96a10!important}th{background:#fff0e2!important;color:#783e0c!important}tr:hover td{background:#fff9f2!important}.inlineSave,button.primary{background:#e87919!important;color:#fff!important}.inlineQty:focus{outline:2px solid #f3a15b!important}header a{color:#fff!important;text-decoration:none!important}@media(max-width:650px){main{padding:10px!important}header{padding:13px!important}.card{padding:10px!important}}@media print{body,header,th{background:white!important;color:black!important}section{box-shadow:none!important}}</style><style>.cfm-prev-delivery{display:block!important;font-size:10px!important;line-height:1.25!important;font-weight:700!important;color:#315261!important;margin-top:2px;white-space:normal}</style></head><body><header><a href="./index.html">← Main ERP</a><h2>CFM • Daily Department Work Plan</h2><div id="status">Loading Cloud data…</div></header><main><p>Select a department: ready Work Orders load automatically from production progress. Enter Done Qty, Save Cloud, then print. No Work Order selection required.</p><div class="cards" id="cards" style="display:none"></div><section style="display:none"><h3 id="heading">Pending Orders</h3><div id="list"></div></section></main><script>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CFM Daily Department Work</title><style>body{font:14px system-ui;background:#eef3f8;color:#18334a;margin:0}header{background:#103f65;color:white;padding:16px}main{max-width:1100px;margin:auto;padding:14px}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px}.card{border:1px solid #cbdbe7;background:white;border-radius:12px;padding:14px;cursor:pointer;text-align:left}.card strong{display:block;font-size:26px;margin:7px 0}section{background:white;border-radius:12px;margin-top:14px;padding:12px;overflow:auto}table{border-collapse:collapse;width:100%;min-width:700px}th,td{text-align:left;padding:9px;border-bottom:1px solid #e5ebf0}th{background:#eaf2f8}.inlineQty{width:82px;max-width:100%;padding:7px;border:1px solid #9db4c5;border-radius:5px}.inlineSave{padding:7px;border:0;border-radius:5px;background:#126484;color:white;cursor:pointer}.inlineNote{font-size:11px;color:#64748b}button,a{font:inherit}a{color:inherit}small{color:#607080}.warn{color:#a34811}</style><style id="cfm-design-07">:root{color-scheme:light}body{background:#f5f6f8!important;color:#283344!important}header{background:linear-gradient(105deg,#283445,#39465a)!important;border-bottom:5px solid #f18424!important;padding:18px 20px!important}header h2{margin:9px 0!important;font-weight:800!important}main{max-width:1240px!important}.card,section{border:1px solid #e7e8ec!important;border-radius:14px!important;box-shadow:0 5px 18px #27344510!important}.card{border-left:4px solid #e87919!important}.card strong{color:#d96a10!important}th{background:#fff0e2!important;color:#783e0c!important}tr:hover td{background:#fff9f2!important}.inlineSave,button.primary{background:#e87919!important;color:#fff!important}.inlineQty:focus{outline:2px solid #f3a15b!important}header a{color:#fff!important;text-decoration:none!important}@media(max-width:650px){main{padding:10px!important}header{padding:13px!important}.card{padding:10px!important}}@media print{body,header,th{background:white!important;color:black!important}section{box-shadow:none!important}}</style><style>.cfm-prev-delivery{display:block!important;font-size:10px!important;line-height:1.25!important;font-weight:700!important;color:#315261!important;margin-top:2px;white-space:normal}</style></head><body><header class="flow-header"><div><span class="flow-brand">EAGLE FILTRATION · CFM PLANT</span><h2>Production Workspace</h2><div id="status" role="status">Loading Cloud data…</div></div><a href="./index.html">Main ERP</a></header><main class="flow-legacy"><div class="cards" id="cards" style="display:none"></div><section style="display:none"><h3 id="heading">Pending Orders</h3><div id="list"></div></section></main><script>
 const URL='https://soluxixriexliipfnznc.supabase.co/rest/v1/cfm_shared_state?id=eq.main&select=version,payload';
 const KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InNvbHV4aXhyaWV4bGlpcGZuem5jIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTA1NTM3OTgsImV4cCI6MjEwNjEyOTc5OH0.Jnk36EO3AYNBXufFuMr2zotXEIDYIOM2NVwPkuhTDa0';let state={},selected='Pending Orders',cutPlanTotals={},stageTotals={Cutting:{},Stitching:{},Packing:{},Delivery:{}};
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -51,11 +51,24 @@ async function refreshCutPlans(){
   cutPlanTotals=totals;stageTotals=all;deliveryHistory=buildDeliveryHistory(records);
  }catch(e){document.getElementById('status').textContent='Cutting plan load failed: '+e.message;throw e}
 }
-async function load(){try{const r=await fetch(URL,{headers:{apikey:KEY,Authorization:'Bearer '+KEY,'x-cfm-key':'EAGLE-CFM-28'},cache:'no-store'});if(!r.ok)throw Error('Cloud HTTP '+r.status);const data=await r.json();if(!data.length)throw Error('Cloud record missing');state=data[0].payload||{};await refreshCutPlans();document.getElementById('status').textContent='Cloud connected • Version '+data[0].version+' • '+new Date().toLocaleString('en-IN');render()}catch(e){document.getElementById('status').textContent='Cannot load: '+e.message}}load();</script>
+async function load(){try{const r=await fetch(URL,{headers:{apikey:KEY,Authorization:'Bearer '+KEY,'x-cfm-key':'EAGLE-CFM-28'},cache:'no-store'});if(!r.ok)throw Error('Cloud HTTP '+r.status);const data=await r.json();if(!data.length)throw Error('Cloud record missing');state=data[0].payload||{};await refreshCutPlans();document.getElementById('status').textContent='Cloud connected • Version '+data[0].version+' • '+new Date().toLocaleString('en-IN');render();window.cfmLoadWorkOnOpen?.()}catch(e){document.getElementById('status').textContent='Cannot load: '+e.message}}load();</script>
 <style>
 #planner input,#planner select,#planner button{font:inherit;padding:8px;border-radius:6px;border:1px solid #bdcbd6}#planner button{cursor:pointer;background:#126484;color:white;border:0;margin:3px}#planner .task{border:1px solid #d6e2ea;padding:10px;margin:8px 0;border-radius:9px;display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:7px}#planner .task label{display:flex;flex-direction:column;font-size:12px}#planner .task input{width:100%;box-sizing:border-box}#planner .danger{background:#a43d36}#printFrame{position:absolute;width:0;height:0;border:0}
 </style>
-<style>.quickActions{position:sticky;bottom:0;background:#fff;padding:10px;border:1px solid #ddd;z-index:2}.quickActions button{padding:9px;background:#176b89;color:white;border:0;border-radius:6px;margin:3px}</style><div class="quickActions"><button onclick="document.getElementById('psave').click()">Save Work Plan</button><button onclick="document.getElementById('pprint').click()">A4 Print Selected Work</button></div><section id="planner"><h3>Daily Department Work • Order / Ready / Done / Balance</h3><label>Date <input id="pdate" type="date"></label> <label>Department <select id="pdept"><option>Cutting</option><option>Stitching</option><option>Packing</option><option>Delivery</option></select></label><p><label>Pending Work Order <select id="pwo"><option value="">Select WO…</option></select></label> <button id="paddwo">+ Add Selected WO</button> <button id="padd">+ Manual Entry</button></p><div id="ptasks"></div><p><button id="psave">☁ Save / Update Cloud</button> <button id="pload">↻ Load Cloud Plan</button> <button id="pprint">🖨 Department A4 Print</button> <button id="pcombined" type="button">🖨 All 4 Departments · Compact A4</button></p><div id="pstatus" role="status"></div><p id="pStageReview" class="warn" hidden></p><details id="pSavedDetails"><summary id="pSavedTitle">Saved entries</summary><div id="pSavedRows" style="max-height:240px;overflow:auto"></div></details><small>Editing a plan changes only the daily plan, not Cutting, Stitching, Packing, Dispatch, Stock or Bill OK records. Plans are shared across devices when Cloud Save succeeds.</small></section><section id="cfmShiftReview" style="max-width:1380px;margin:12px auto;padding:14px">
+<section id="planner">
+<div class="flow-intro"><div><span class="flow-eyebrow">01 / DAILY PRODUCTION</span><h3>Work Plan</h3><p>Choose a department. Enter the total done today, then save that work order.</p></div><label class="flow-date">Work date (India)<input id="pdate" type="date"></label></div>
+<div class="flow-stages" id="flowStages" aria-label="Production departments">
+<button type="button" data-flow-dept="Cutting"><small>01</small><b>Cutting</b><span data-flow-count="Cutting">Loading…</span></button>
+<button type="button" data-flow-dept="Stitching"><small>02</small><b>Stitching</b><span data-flow-count="Stitching">Loading…</span></button>
+<button type="button" data-flow-dept="Packing"><small>03</small><b>Packing</b><span data-flow-count="Packing">Loading…</span></button>
+<button type="button" data-flow-dept="Delivery"><small>04</small><b>Delivery Plan</b><span data-flow-count="Delivery">Loading…</span></button></div>
+<p class="flow-note">Flow: PO / Work Order → Cutting → Stitching → Thread Cutting &amp; Gun Finishing → Packing → Label → Actual Dispatch. Thread Cutting and Gun Finishing are still checked in the existing production record. Delivery Plan is not actual dispatch.</p>
+<div class="flow-toolbar"><label>Department <select id="pdept"><option>Cutting</option><option>Stitching</option><option>Packing</option><option>Delivery</option></select></label><label>Find WO <input id="flowSearch" type="search" placeholder="WO, company or product"></label><button type="button" id="pload">Refresh</button><button type="button" id="pcombined">All Departments · A4</button><a href="#cfmShiftReview">5 PM Review</a></div>
+<div id="pstatus" role="status" aria-live="polite"></div><p id="pStageReview" class="warn" hidden></p>
+<div id="ptasks"></div><p id="flowEmpty" class="flow-note" hidden>No matching work orders.</p>
+<details id="pSavedDetails"><summary id="pSavedTitle">Saved entries</summary><div id="pSavedRows" style="max-height:240px;overflow:auto"></div></details>
+<details id="flowTools"><summary>Other Tools</summary><div class="flow-tools-row"><label>Pending Work Order <select id="pwo"><option value="">Select WO…</option></select></label><button type="button" id="paddwo">Add Selected WO</button><button type="button" id="padd">Manual Entry</button><button type="button" id="psave">Save Full Plan</button><button type="button" id="pprint">Department A4</button></div><small>Use full plan only for manual planning adjustments. Daily Done saves one work order at a time.</small></details>
+</section><section id="cfmShiftReview" style="max-width:1380px;margin:12px auto;padding:14px">
 <h3 style="margin:0 0 6px">5 PM Shift Review · Cutting &amp; Stitching</h3>
 <p style="margin:4px 0">Choose a work date below in the Daily Work Plan. Review saved assigned and done quantities, then enter today's total once per WO.</p>
 <button type="button" id="shiftRefresh" class="primary">Open / Refresh Shift Review</button>
@@ -65,9 +78,45 @@ async function load(){try{const r=await fetch(URL,{headers:{apikey:KEY,Authoriza
 <script>
 (function(){
 const $=id=>document.getElementById(id), fields=[['wo','Work Order'],['party','Company'],['product','Product / Work'],['qty','Ready Qty'],['worker','Worker'],['done','Done Qty'],['pending','Balance Qty'],['remark','Remark']], plan=$('ptasks'),status=t=>$('pstatus').textContent=t;
-const d=new Date();$('pdate').value=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const plantDay=(now=new Date())=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(now).map(x=>[x.type,x.value]));return p.year+'-'+p.month+'-'+p.day;};
+$('pdate').value=plantDay();
+const initialDept=new URLSearchParams(location.search).get('dept');
+if(['Cutting','Stitching','Packing','Delivery'].includes(initialDept))$('pdept').value=initialDept;
+let activeDate=$('pdate').value,activeDept=$('pdept').value,quickBusy=false;
+const rowInputs=row=>Array.from(row.querySelectorAll('input')).filter(x=>x.dataset.key!=='pending');
+const markClean=row=>rowInputs(row).forEach(x=>x.defaultValue=x.value);
+const hasDraft=(except=null)=>Array.from(plan.querySelectorAll('.task')).some(row=>row!==except&&rowInputs(row).some(x=>x.value!==x.defaultValue));
+function filterFlowRows(){
+ const q=$('flowSearch').value.trim().toLowerCase();let visible=0;
+ for(const row of plan.querySelectorAll('.task')){
+  const values=['wo','party','product'].map(k=>row.querySelector('[data-key="'+k+'"]')?.value||'').join(' ').toLowerCase();
+  row.hidden=!!q&&!values.includes(q);if(!row.hidden)visible++;
+ }
+ $('flowEmpty').hidden=!q||visible>0;
+}
+function syncFlowCards(){
+ for(const el of $('flowStages').querySelectorAll('[data-flow-dept]')){
+  const dept=el.dataset.flowDept, list=autoRows(dept);
+  el.setAttribute('aria-pressed',String(dept===$('pdept').value));
+  el.querySelector('[data-flow-count]').textContent=list.reduce((a,x)=>a+num(x[3]),0)+' pcs • '+list.length+' WOs';
+ }
+}
+function switchFlow(){
+ if(quickBusy||hasDraft()&&!window.confirm('Discard unsaved inputs and change the work view?')){
+  $('pdate').value=activeDate;$('pdept').value=activeDept;return;
+ }
+ activeDate=$('pdate').value;activeDept=$('pdept').value;void loadPlan();
+}
+$('flowStages').addEventListener('click',e=>{const b=e.target.closest('[data-flow-dept]');if(b&&b.dataset.flowDept!==$('pdept').value){$('pdept').value=b.dataset.flowDept;switchFlow();}});
+$('flowSearch').addEventListener('input',filterFlowRows);
+
 const api='https://soluxixriexliipfnznc.supabase.co/rest/v1/cfm_department_daily_plans',hdr=()=>({apikey:KEY,Authorization:'Bearer '+KEY,'x-cfm-key':'EAGLE-CFM-28','Content-Type':'application/json'});
-function task(values=[]){const row=document.createElement('div');row.className='task';fields.forEach(([key,title],i)=>{const label=document.createElement('label');label.textContent=key==='pending'?$('pdept').value+' Balance':title;if(key==='worker')label.style.display='none';const input=document.createElement('input');input.dataset.key=key;input.value=values[i]??'';if(['qty','done','pending'].includes(key)){input.type='number';input.min='0'}label.append(input);if(key==='pending'){input.readOnly=true;input.title='Current department only: Ready Qty minus Done Qty. This is not total delivery remaining.';}row.append(label)});const original=document.createElement('label');original.className='cfm-original-order';original.textContent='Order Qty';const orderValue=document.createElement('strong');original.append(orderValue);const previous=document.createElement('small');previous.className='cfm-prev-delivery';previous.title='Delivery Plan Done before the selected date. This is not a dispatch slip or a confirmation of physical dispatch.';const woInput=row.querySelector('[data-key="wo"]');const remaining=document.createElement('small');remaining.className='cfm-prev-delivery';remaining.title='Order Qty minus Prev. Delivery before the selected date. Includes work still in production; not dispatch-ready quantity.';const setDelivery=()=>{const key=deliveryHistoryKey(woInput.value),master=key&&(state.pending||[]).find(x=>deliveryHistoryKey(x.workNo)===key),raw=master?.orderQty,order=raw==null||String(raw).trim()===''?NaN:Number(raw);const prev=previousDeliveryQty(deliveryHistory,woInput.value,$('pdate').value);orderValue.textContent=Number.isSafeInteger(order)&&order>=0?String(order):'—';previous.textContent='Prev. Delivery: '+prev;remaining.textContent='Delivery Left (start): '+openingDeliveryBalance(order,prev)};setDelivery();woInput.addEventListener('input',setDelivery);original.append(previous,remaining);row.insertBefore(original,row.querySelector('[data-key="qty"]').parentElement);const qtyInput=row.querySelector('[data-key="qty"]'),doneInput=row.querySelector('[data-key="done"]'),pendingInput=row.querySelector('[data-key="pending"]');const calc=()=>{const q=Math.max(0,Number(qtyInput.value)||0),done=Math.max(0,Number(doneInput.value)||0);pendingInput.value=String(Math.max(0,q-done));};qtyInput.addEventListener('input',calc);doneInput.addEventListener('input',calc);calc();const remove=document.createElement('button');remove.className='danger';remove.textContent='Remove Row';remove.onclick=()=>row.remove();row.append(remove);plan.append(row);return row}
+function task(values=[]){const row=document.createElement('div');row.className='task';fields.forEach(([key,title],i)=>{const label=document.createElement('label');label.textContent=key==='pending'?$('pdept').value+' Balance':title;if(key==='worker')label.style.display='none';const input=document.createElement('input');input.dataset.key=key;input.value=values[i]??'';if(['qty','done','pending'].includes(key)){input.type='number';input.min='0'}label.append(input);if(key==='pending'){input.readOnly=true;input.title='Current department only: Ready Qty minus Done Qty. This is not total delivery remaining.';}row.append(label)});const original=document.createElement('label');original.className='cfm-original-order';original.textContent='Order Qty';const orderValue=document.createElement('strong');original.append(orderValue);const previous=document.createElement('small');previous.className='cfm-prev-delivery';previous.title='Delivery Plan Done before the selected date. This is not a dispatch slip or a confirmation of physical dispatch.';const woInput=row.querySelector('[data-key="wo"]');const remaining=document.createElement('small');remaining.className='cfm-prev-delivery';remaining.title='Order Qty minus Prev. Delivery before the selected date. Includes work still in production; not dispatch-ready quantity.';const setDelivery=()=>{const key=deliveryHistoryKey(woInput.value),master=key&&(state.pending||[]).find(x=>deliveryHistoryKey(x.workNo)===key),raw=master?.orderQty,order=raw==null||String(raw).trim()===''?NaN:Number(raw);const prev=previousDeliveryQty(deliveryHistory,woInput.value,$('pdate').value);orderValue.textContent=Number.isSafeInteger(order)&&order>=0?String(order):'—';previous.textContent='Prev. Delivery: '+prev;remaining.textContent='Delivery Left (start): '+openingDeliveryBalance(order,prev)};setDelivery();woInput.addEventListener('input',setDelivery);original.append(previous,remaining);row.insertBefore(original,row.querySelector('[data-key="qty"]').parentElement);const qtyInput=row.querySelector('[data-key="qty"]'),doneInput=row.querySelector('[data-key="done"]'),pendingInput=row.querySelector('[data-key="pending"]');const calc=()=>{const q=Math.max(0,Number(qtyInput.value)||0),done=Math.max(0,Number(doneInput.value)||0);pendingInput.value=String(Math.max(0,q-done));};qtyInput.addEventListener('input',calc);doneInput.addEventListener('input',calc);calc();const remove=document.createElement('button');remove.className='danger';remove.textContent='Remove Row';remove.onclick=()=>{row.remove();filterFlowRows()};const action=document.createElement('div');action.className='flow-row-action';
+const quick=document.createElement('button');quick.type='button';quick.className='flow-row-save';quick.textContent='Save Done';
+const today=$('pdate').value===plantDay();
+if(!today){quick.disabled=true;quick.title='Use today’s date for Quick Save. Saved entries below show history.';}
+quick.addEventListener('click',()=>void saveFlowRow(row,quick));
+action.append(quick,remove);row.append(action);plan.append(row);markClean(row);filterFlowRows();return row}
 function rows(){return [...plan.querySelectorAll('.task')].map(r=>[...r.querySelectorAll('input')].map(i=>i.value))}
 function workProgress(x){
  const wo=deliveryHistoryKey(x.workNo),order=num(x.orderQty),cut=cutDone(x);
@@ -139,12 +188,12 @@ async function loadPlan(){
    const newTarget=Math.min(order||Infinity,completed+available);
    task([v[0],v[1],v[2],newTarget,previous[4]||'',completed,Math.max(0,newTarget-completed)]);
   });
-  updateStageReview();
+  updateStageReview();syncFlowCards();filterFlowRows();
   status('✓ '+dept+': '+plan.querySelectorAll('.task').length+' active WOs. Completed daily rows hidden; Cloud history unchanged.');
  }catch(e){if(ticket===planLoadTicket){$('pSavedTitle').textContent='Saved entries unavailable';status('Cloud load failed: '+e.message)}}
 }
 async function savePlan(){const data=rows();if(data.some(x=>num(x[5])>num(x[3])))return status('Done Qty cannot exceed Plan Qty');if(data.some(x=>!String(x[0]||'').trim()||!Number.isFinite(Number(x[3]))||Number(x[3])<0))return status('Check Work Order and target Qty');if(!data.some(x=>x.some(v=>String(v).trim())))return status('Add work before saving');status('Saving…');try{const r=await fetch(api+'?on_conflict=plan_date,department',{method:'POST',headers:{...hdr(),Prefer:'resolution=merge-duplicates,return=representation'},body:JSON.stringify({plan_date:$('pdate').value,department:$('pdept').value,plan:[...new Map([...(await (async()=>{const previous=await fetch(api+filter(),{headers:hdr(),cache:'no-store'});if(!previous.ok)throw Error('Cannot preserve Cloud history');return ((await previous.json())[0]?.plan||[]);})()).map(v=>[String(v[0]),v]),...data.map(v=>[String(v[0]),v])]).values()],updated_at:new Date().toISOString()})});if(!r.ok)throw Error('HTTP '+r.status+' '+(await r.text()).slice(0,100));await refreshCutPlans();status('✓ Cloud Plan saved. Other devices can Load Cloud Plan.');}catch(e){status('Cloud Save failed: '+e.message)}}
-$('pload').onclick=loadPlan;$('psave').onclick=savePlan;$('pdate').onchange=loadPlan;$('pdept').onchange=loadPlan;
+$('pload').onclick=()=>{if(!quickBusy&&(!hasDraft()||window.confirm('Refresh and discard unsaved inputs?')))void loadPlan();};$('psave').onclick=()=>{if(!quickBusy)void savePlan()};$('pdate').onchange=switchFlow;$('pdept').onchange=switchFlow;
 $('pprint').onclick=()=>{const data=rows().filter(x=>x.some(v=>String(v).trim()));if(!data.length){status('Add a Work Order or Manual Entry before printing.');return}const print=$('cfmPrintSheet');const head=fields.map(x=>'<th>'+esc(x[1])+'</th>').join('');const body=data.map(r=>'<tr>'+r.map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('');print.innerHTML='<h2>EAGLE FILTRATION • NEXT DAY WORK PLAN</h2><p>Date: '+esc($('pdate').value)+' | Department: '+esc($('pdept').value)+' | Shift: 9 AM – 6 PM</p><table><thead><tr>'+head+'</tr></thead><tbody>'+body+'</tbody></table><p style="margin-top:38px">Prepared By: __________________ &nbsp;&nbsp;&nbsp; Supervisor: __________________</p>';status('Opening print dialog. Choose printer or Save as PDF.');window.print()};
 // Print only Work Orders assigned to the selected date and department.
 $('pprint').onclick=()=>{
@@ -233,6 +282,7 @@ async function saveOneDailyDone(date,dept,wo,done,keepAssigned=false){
  if(prior&&Number(prior[5])>done)throw Error('Today Done is already '+prior[5]+'. Review before reducing a saved quantity');
  await refreshCutPlans();
  const dailyBefore=Math.max(0,num(prior?.[5]));
+ if(dept==='Cutting'&&num(w.cutQty)>num(stageTotals.Cutting[deliveryHistoryKey(wo)]))throw Error('This WO has earlier Cutting saved outside Daily Work. Use Main ERP > Cutting for this WO so prior pieces are not counted twice.');
  const ready=Math.min(num(w.orderQty),autoReady(w,dept,dept==='Packing')+dailyBefore);
  if(done>ready)throw Error('Today Done Qty exceeds available '+dept+' qty ('+ready+')');
  const planQty=keepAssigned&&prior?Number(prior[3]):ready;
@@ -256,6 +306,25 @@ async function saveOneDailyDone(date,dept,wo,done,keepAssigned=false){
   throw Error('Save not confirmed. Refresh Cloud Plan before retrying.');
  }
  return {nextState,unchanged:false};
+}
+async function saveFlowRow(row,button){
+ if(quickBusy)return;
+ const wo=String(row.querySelector('[data-key="wo"]')?.value||'').trim(),input=row.querySelector('[data-key="done"]'),done=Number(input?.value);
+ const date=$('pdate').value,dept=$('pdept').value;
+ if(date!==plantDay())return status('Quick Save is for the current India work date.');
+ if(!wo||!input||input.value.trim()===''||!Number.isSafeInteger(done)||done<0)return status('Enter a Work Order and a whole Done Qty.');
+ if(input.value===input.defaultValue&&done===0)return status('Enter today’s Done Qty before saving.');
+ quickBusy=true;button.disabled=true;input.disabled=true;button.textContent='Saving…';
+ try{
+  const result=await saveOneDailyDone(date,dept,wo,done);
+  state=result.nextState;
+  input.defaultValue=input.value;
+  if(hasDraft()){
+   try{await refreshCutPlans();syncFlowCards();updateStageReview()}catch(_){}
+  }else await loadPlan();
+  status((result.unchanged?'Already saved: ':'Saved: ')+wo+' · '+dept+' · '+done+' done today. No stock or dispatch change.');
+ }catch(e){status(e.message+' No save confirmed.');button.textContent='Retry Save'}
+ finally{quickBusy=false;input.disabled=false;button.disabled=false;if(button.textContent==='Saving…')button.textContent='Save Done'}
 }
 document.getElementById('list').addEventListener('click',async e=>{
  const b=e.target.closest('.inlineSave');if(!b||b.disabled)return;
@@ -371,7 +440,7 @@ setInterval(()=>void shiftNotifyIfDue(),60000);
 window.addEventListener('focus',()=>void shiftNotifyIfDue());
 void shiftNotifyIfDue();
 
-const oldRender=render;render=function(){oldRender();refreshOrders()};refreshOrders();
+const oldRender=render;render=function(){oldRender();refreshOrders()};refreshOrders();window.cfmLoadWorkOnOpen=loadPlan;
 })();
 </script><style id="cfm-clear-daily-work">
 body{background:#f4f7fb;color:#162a3b;font:15px/1.5 Arial,sans-serif}
@@ -438,4 +507,39 @@ body{background:#f4f7fb;color:#162a3b;font:15px/1.5 Arial,sans-serif}
 @media(max-width:1150px){#planner .task{grid-template-columns:repeat(4,minmax(0,1fr))!important}#planner .task label:nth-child(1),#planner .task label:nth-child(2),#planner .task label:nth-child(3){grid-column:auto!important}#planner .task label:nth-child(3){grid-column:span 2!important}}
 @media(max-width:650px){#planner .task{grid-template-columns:repeat(2,minmax(0,1fr))!important}#planner .task label:nth-child(1),#planner .task label:nth-child(2),#planner .task label:nth-child(3){grid-column:1/-1!important}}
 @media print{#cfmPrintSheet.combined-a4-print{font-size:8px!important}#cfmPrintSheet.combined-a4-print th,#cfmPrintSheet.combined-a4-print td{padding:2px 3px!important}}
+</style><style id="cfm-workspace-refresh">
+body{background:#edf3f6;color:#122d3d;font-family:Inter,system-ui,Arial,sans-serif}
+.flow-header{padding:16px max(18px,calc((100% - 1380px)/2));display:flex;justify-content:space-between;align-items:center;background:#12394b;color:white;gap:16px}
+.flow-header h2{margin:3px 0 1px;font-size:clamp(19px,3vw,29px);line-height:1.16;color:white}
+.flow-header a{background:#fff;color:#12394b;text-decoration:none;border-radius:9px;padding:9px 12px;font-weight:750;white-space:nowrap}
+.flow-brand,.flow-eyebrow{font-size:11px;letter-spacing:.10em;font-weight:800}
+.flow-header #status{opacity:.88;font-size:11px}
+.flow-legacy{display:none!important}
+#planner{background:#fff;border-radius:16px;margin:14px auto;padding:clamp(12px,2.5vw,22px)}
+.flow-intro{display:flex;justify-content:space-between;align-items:flex-end;gap:10px}
+#planner .flow-intro h3{font-size:26px;margin:1px 0 2px;color:#173c4d}
+.flow-intro p,.flow-note{color:#425c68;font-size:12px;margin:2px 0 12px}
+.flow-eyebrow{color:#15736a}
+.flow-date,.flow-toolbar label{display:flex;gap:4px;flex-direction:column;font-size:11px;font-weight:750}
+.flow-stages{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;margin:11px 0 8px}
+#planner .flow-stages button{margin:0;color:#143749;background:#f0f6f8;border:1px solid #c6dce1;text-align:left;line-height:1.3;padding:9px 10px;min-height:62px}
+#planner .flow-stages button[aria-pressed=true]{background:#116960;border-color:#116960;color:white}
+.flow-stages b,.flow-stages span,.flow-stages small{display:block}
+.flow-stages small,.flow-stages span{font-size:10px;opacity:.9}
+.flow-toolbar,.flow-tools-row{display:flex;flex-wrap:wrap;align-items:flex-end;gap:7px;margin:9px 0}
+.flow-toolbar a{border:1px solid #b8ced6;color:#14494e;padding:8px;border-radius:7px;text-decoration:none;font-size:12px;font-weight:700}
+.flow-toolbar #flowSearch{min-width:185px}
+#planner .flow-toolbar button,#planner .flow-tools-row button{margin:0;padding:8px 10px;font-size:12px}
+#planner .task{border-color:#d2e0e5!important;background:#fbfdfe;align-items:center!important;grid-template-columns:minmax(90px,1fr) minmax(128px,1.4fr) minmax(155px,1.7fr) 96px 72px 72px 76px minmax(96px,1fr) 98px!important}
+#planner .task[hidden]{display:none!important}
+#planner .task input[data-key=done]{border:1px solid #78a9a4;background:#f3fbf9;font-weight:750}
+.flow-row-action{display:grid;gap:1px;align-content:end}
+#planner .flow-row-action .flow-row-save{background:#116960;padding:6px 6px!important;min-height:30px;font-size:12px;margin:0!important}
+#planner .flow-row-action .flow-row-save:disabled{opacity:.55}
+#planner .flow-row-action .danger{background:transparent;color:#7b3440;border:0;min-height:19px!important;padding:2px!important;font-size:10px!important}
+#planner details{border:1px solid #d6e3e8;border-radius:9px;margin-top:7px;padding:7px 9px}
+#planner summary{font-weight:750;color:#1d5266;cursor:pointer}
+#cfmShiftReview{border-radius:14px;border:1px solid #cbdce3;background:#fff}
+@media(max-width:1080px){#planner .task{grid-template-columns:repeat(4,minmax(0,1fr))!important}}
+@media(max-width:650px){#planner .task{grid-template-columns:repeat(2,minmax(0,1fr))!important}.flow-intro{align-items:flex-start}.flow-stages{grid-template-columns:repeat(2,minmax(0,1fr))}#planner .task label:nth-child(1),#planner .task label:nth-child(2),#planner .task label:nth-child(3){grid-column:1/-1!important}.flow-toolbar #flowSearch{min-width:140px;width:100%}.flow-toolbar label:nth-child(2){flex:1}.flow-header{padding:12px}.flow-intro p{font-size:11px}}
 </style></body></html>
