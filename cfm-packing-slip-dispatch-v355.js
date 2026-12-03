@@ -140,35 +140,49 @@ function legacy(row){return !!row&&(
  up(row.dispatchStatus)==='DISPATCHED'||!!row.dispatchDate||
  (row.dispatchQty!==''&&row.dispatchQty!=null&&Number(row.dispatchQty)>0)
 )}
+function packingPrintDate(value){
+ const raw=String(value??'').trim();
+ if(/^\d{4}-\d{2}-\d{2}$/.test(raw))return raw;
+ const d=new Date(raw);
+ if(!Number.isFinite(d.getTime()))return '';
+ const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(d);
+ const part=k=>parts.find(p=>p.type===k)?.value;
+ return [part('year'),part('month'),part('day')].join('-');
+}
+function packingSlipQuantityView(row,history,rawNow,rawPrior){
+ const manual=manualFor(row);
+ const baselineNeeded=legacy(row)&&!history.length&&!manual.verified;
+ const entered=String(rawPrior??'').trim();
+ const extra=baselineNeeded?Number(entered):0;
+ const earlier=baselineNeeded&&(!entered||!Number.isSafeInteger(extra)||extra<0)?null:shipped(history,row.workNo)+manual.qty+extra;
+ const ordered=qty(row.orderQty),now=qty(rawNow);
+ const invalidQty=!Number.isSafeInteger(now)||now<0;
+ const total=earlier===null||invalidQty?null:earlier+now;
+ return {baselineNeeded,ordered,earlier,now,total,balance:total===null||!Number.isSafeInteger(ordered)||ordered<1?null:ordered-total};
+}
 function summary(){
  const row=current(),panel=$('packSlipSummary');
  verifiedSlip=null;$('packSlipPrint').disabled=true;$('packSlipA4').disabled=true;$('packSlipCarton').disabled=true;
  if(!row){panel.textContent='Choose a Work Order.';return}
  selected=row;
- const history=forWork(row.workNo),previous=shipped(history,row.workNo)+manualFor(row).qty,ordered=Number(row.orderQty),baselineNeeded=legacy(row)&&history.length===0&&!manualFor(row).verified;
- $('packSlipBaselineWrap').hidden=!baselineNeeded;
- if(!baselineNeeded)$('packSlipPrior').value='';
- const extra=baselineNeeded?(Number($('packSlipPrior').value)||0):0;
- const currentQty=Number($('packSlipThis').value)||0;
- const remain=ordered-previous-extra-currentQty;
- panel.innerHTML='<div class="packgrid">'+
-  '<div><small>ORDER QTY</small><b>'+esc(row.orderQty)+'</b></div>'+
-  '<div><small>PREVIOUS DISPATCHED</small><b>'+esc(fmt(previous+extra))+'</b></div>'+
-  '<div><small>THIS DISPATCH</small><b>'+esc(currentQty?fmt(currentQty):'—')+'</b></div>'+
-  '<div><small>BALANCE AFTER SLIP</small><b>'+esc(fmt(remain))+'</b></div></div>'+
-  '<p><strong>'+esc(row.party||'—')+'</strong> · '+esc(row.workNo)+' · Customer PO '+esc(row.poNo||'—')+'</p>'+
-  '<p><small>SHIP-TO ADDRESS:</small> '+esc($('packSlipPartyAddress')?.value||'Not in Work Order — enter and verify')+'</p>'+
-  '<p><small>CUSTOMER ITEM NO.:</small> '+esc(customerItem(row)||'—')+' · <small>EFPPL CODE:</small> '+esc(row.itemCode||row.efpplCode||'—')+'</p>'+
-  '<p class="packdesc">'+esc(row.description||'')+' · '+esc(row.description2||'')+'</p>'+
-  '<div class="pack-wo-fields"><b>WORK ORDER AUTO DATA</b>'+
-  '<div>PO: '+esc(packingWOFields(row).poNo||'—')+' · Item: '+esc(packingWOFields(row).customerItemNo||'—')+'</div>'+
-  '<div>EFPPL: '+esc(packingWOFields(row).efpplCode||'—')+'</div>'+
-  '<div>Size: '+esc(packingWOFields(row).size||'Not recorded')+' · Micron: '+esc(packingWOFields(row).micron||'Not recorded')+'</div>'+
-  '<div>Order Qty: '+esc(packingWOFields(row).orderQty)+' · Cut Qty: '+esc(packingWOFields(row).cutQty)+'</div></div>'+
-  (history.length?'<p>Verified recorded slips: '+history.length+' · Last '+esc(history.at(-1).createdAt?.slice(0,10)||'')+'</p>':
-    '<p>Previous shipped quantity is only confirmed from slips saved through this ledger.</p>')+
-  (baselineNeeded?'<p class="warning">This order has an earlier DISPATCHED status or dispatch document but no item-wise dispatch history. Enter the VERIFIED previously shipped quantity (0 only if none was sent). Do not assume full Order Qty was shipped.</p>':'')+
-  (remain<0?'<p class="warning">Over-dispatch: Qty exceeds the remaining order quantity.</p>':'');
+ const history=forWork(row.workNo),data=packingWOFields(row),nowDate=packingPrintDate(new Date().toISOString());
+ const x=packingSlipQuantityView(row,history,$('packSlipThis').value,$('packSlipPrior').value);
+ $('packSlipBaselineWrap').hidden=!x.baselineNeeded;
+ if(!x.baselineNeeded)$('packSlipPrior').value='';
+ const view=(v,missing='Not recorded')=>esc(v===null||v===undefined||String(v).trim()===''?missing:v);
+ const cell=(label,value,missing)=>'<div><small>'+esc(label)+'</small><b>'+view(value,missing)+'</b></div>';
+ const auto=(label,value)=>'<div><b>'+esc(label)+':</b> '+view(value)+'</div>';
+ panel.innerHTML='<div class="pack-wo-fields"><b>Shipment Details · Auto from Work Order</b>'+
+  auto('Slip No.','Assigned on save')+auto('Date',nowDate)+auto('Work Order',data.workNo)+auto('Customer PO',data.poNo)+
+  auto('PO Date',data.poDate)+auto('Customer Item Code',data.customerItemNo)+auto('Ship To',data.party)+
+  auto('Address',$('packSlipPartyAddress')?.value)+auto('EFPPL Code',data.efpplCode)+auto('Product',data.description)+
+  auto('Specification',data.description2)+auto('Micron',data.micron)+auto('Size',data.size)+'</div>'+
+  '<p><strong>Shipment Summary</strong> · All bundles · Nos</p><div class="packgrid">'+
+  cell('ORDER QTY',row.orderQty)+cell('PREVIOUS SENT',x.earlier,'Verify previous')+
+  cell('THIS DISPATCH',x.now||null,'Enter qty')+cell('TOTAL SENT',x.total,'—')+cell('ORDER BALANCE',x.balance,'—')+'</div>'+
+  (history.length?'<p>Verified recorded slips: '+history.length+'</p>':'')+
+  (x.baselineNeeded?'<p class="warning">Verify the previously sent quantity from old records. Enter 0 only if none was sent.</p>':'')+
+  (x.balance!==null&&x.balance<0?'<p class="warning">Over-dispatch: Qty exceeds the remaining order quantity.</p>':'');
  const historyPanel=$('packSlipHistory');
  const company=slips().filter(x=>up(x.party)===up(row.party)).slice(-10).reverse();
  historyPanel.innerHTML=company.length?
@@ -458,20 +472,18 @@ function previewFromWorkOrder(){
   catch(e){say(String(e.message||e),true);return}
  }
  let meta;try{meta=readPackingMeta('packSlipDialog')}catch(e){say(e.message,true);return}
- const history=forWork(row.workNo);
- const prev=shipped(history,row.workNo)+manualFor(row).qty+(legacy(row)&&!history.length&&!manualFor(row).verified?(Number($('packSlipPrior')?.value)||0):0);
- const n=Number($('packSlipThis')?.value)||0;
- const ordered=Number(row.orderQty)||0;
+ const history=forWork(row.workNo),data=packingWOFields(row);
+ const x=packingSlipQuantityView(row,history,$('packSlipThis')?.value,$('packSlipPrior')?.value);
+ if(x.earlier===null){say('Verify the previously sent quantity before preview.',true);return}
+ if(!Number.isSafeInteger(x.now)||x.now<=0||x.balance===null||x.balance<0){say('Enter a valid dispatch quantity within the order balance.',true);return}
  printSlip(true,{
-  draft:true,slipNo:'PREVIEW ONLY',workNo:row.workNo,party:row.party,
+  draft:true,slipNo:'PREVIEW ONLY',workNo:data.workNo,party:data.party,
   partyAddress:String($('packSlipPartyAddress')?.value||'').trim(),
-  poNo:row.poNo,poDate:field(row,['poDate','purchaseOrderDate']),
-  customerItemNo:packingWOFields(row).customerItemNo,
-  efpplCode:packingWOFields(row).efpplCode,
-  size:packingWOFields(row).size,micron:packingWOFields(row).micron,
-  description:packingWOFields(row).description,description2:packingWOFields(row).description2,
-  orderQty:ordered,previousDispatched:prev,thisDispatched:n,
-  totalDispatched:prev+n,balanceAfter:ordered-prev-n,
+  poNo:data.poNo,poDate:data.poDate,
+  customerItemNo:data.customerItemNo,efpplCode:data.efpplCode,
+  size:data.size,micron:data.micron,description:data.description,description2:data.description2,
+  orderQty:x.ordered,previousDispatched:x.earlier,thisDispatched:x.now,
+  totalDispatched:x.total,balanceAfter:x.balance,
   bundleCount:bundleData.bundleCount,bundleQtys:bundleData.bundleQtys,packages:bundleData.packages,
   createdAt:new Date().toISOString(),
   notes:$('packSlipRemarks')?.value||'',dispatchMeta:meta,operator:'',source:'DRAFT — READ ONLY'

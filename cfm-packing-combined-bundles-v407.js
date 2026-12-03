@@ -17,9 +17,7 @@ const elCount='cfm407BundlesCount',elList='cfm407BundleQtyList',elCheck='cfm407B
 let currentWO='';
 const audit=()=>{const wo=$('packSlipWO');if(wo&&str(wo.value)!==currentWO){currentWO=str(wo.value);reset()}};
 function split(qty,count){
- if(!integer(qty)||qty<count)return Array(count).fill('');
- const base=Math.floor(qty/count),remainder=qty%count;
- return Array.from({length:count},(_,i)=>String(base+(i<remainder?1:0)));
+ return count===1&&integer(qty)?[String(qty)]:Array(count).fill('');
 }
 function note(){
  const list=Array.from(document.querySelectorAll('#'+elList+' input[data-cfm-bundle-qty]'));
@@ -149,6 +147,15 @@ function eagle(){
  return '<div class="cfm407-brand"><div class="cfm407-bird">'+bird+'</div><div class="cfm407-words">'+word+
  '<span>FILTRATION PRODUCT PVT. LTD.</span></div></div>';
 }
+function packingPrintDate(value){
+ const raw=String(value??'').trim();
+ if(/^\d{4}-\d{2}-\d{2}$/.test(raw))return raw;
+ const d=new Date(raw);
+ if(!Number.isFinite(d.getTime()))return '';
+ const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(d);
+ const part=k=>parts.find(p=>p.type===k)?.value;
+ return [part('year'),part('month'),part('day')].join('-');
+}
 function prep(record,work){
  const mapped=window.CFM_PACKING_WO_FIELDS_V405?.(work)||{};
  const choose=(v,f)=>str(v)||str(f);
@@ -200,7 +207,7 @@ function prep(record,work){
  return {
   bundle,items,bundleDetails,bundleContents,
   slip:choose(record.slipNo,record.draft?'PREVIEW ONLY':''),
-  date:str(record.createdAt||record.date).slice(0,10),
+  date:packingPrintDate(record.createdAt||record.date),
   party:choose(record.party,mapped.party),
   address:choose(record.partyAddress,mapped.partyAddress),
   po:choose(record.poNo,mapped.poNo),
@@ -296,19 +303,21 @@ function slip(p,attachment=null,bundleIndex=null){
  return '<section class="cfm407-slip" aria-label="Packing Slip">'+
  '<div class="cfm407-slip-head">'+eagle()+'<div class="cfm407-slip-name"><b>PACKING SLIP</b><small class="cfm407-doc-state">'+
  (p.draft?'DRAFT — NOT DISPATCHED':legacy?'LEGACY / UNVERIFIED':'CONFIRMED DISPATCH')+'</small></div></div>'+
+ '<h3 class="cfm407-section">01 &nbsp; SHIPMENT DETAILS</h3>'+
  '<div class="cfm407-refs">'+ref('SLIP NO.',p.slip)+ref('DATE',p.date)+ref('WORK ORDER NO.',p.manualNoWO?'NOT ISSUED':multi?'Multiple ('+p.items.length+')':p.wo)+ref('CUSTOMER PO NO.',multi?'See PO column':p.po)+'</div>'+
  (attachment?'<div class="cfm407-remark" style="min-height:0"><b>BILL REFERENCE (ENTERED FOR THIS PRINT)</b><p>'+esc(attachment.billNo)+' · '+esc(attachment.billDate||'Date not entered')+'</p></div>':'')+
  '<div class="cfm407-dest"><div class="cfm434-shipto"><small>SHIP TO / DELIVERY ADDRESS</small><b>'+esc(show(p.party))+'</b>'+
  '<p class="cfm434-address">'+esc(p.address||'Not recorded — verify customer PO')+'</p></div>'+
  '<div><small>PO DATE</small><b>'+esc(multi?'See item table':show(p.poDate))+'</b><small>CUSTOMER ITEM CODE</small><b>'+esc(multi?'See item table':show(p.item))+'</b></div></div>'+
- (isBundle?'<div class="cfm407-bundle-title">BUNDLE NO. '+(bundleIndex+1)+' / '+p.bundle.count+' <span>QTY IN BUNDLE: '+esc(itemNumber(p.bundle.quantities[bundleIndex]))+' NOS</span></div>':'<div class="cfm407-bundle-title">PACKING BUNDLES: '+p.bundle.count+'</div>')+
- '<h3>PRODUCT DETAILS · '+(p.manualNoWO?'AS PER CUSTOMER PO (NO WORK ORDER)':'AS PER WORK ORDER')+'</h3>'+
+ (isBundle?'<div class="cfm407-bundle-title"><div><small>02 &nbsp; IN THIS BUNDLE</small><b>BUNDLE NO. '+(bundleIndex+1)+' / '+p.bundle.count+'</b></div><div><small>BUNDLE QUANTITY</small><b>'+esc(itemNumber(p.bundle.quantities[bundleIndex]))+' NOS</b></div></div>':'<div class="cfm407-bundle-title"><div><small>02 &nbsp; PACKING BUNDLES</small><b>'+p.bundle.count+'</b></div></div>')+
+ (p.manualNoWO?'<h3>PRODUCT DETAILS · AS PER CUSTOMER PO (NO WORK ORDER)</h3>':'')+
  (multi?'<table class="cfm407-products cfm407-multi"><colgroup><col style="width:3%"><col style="width:9%"><col style="width:13%"><col style="width:11%"><col style="width:13%"><col style="width:23%"><col style="width:7%"><col style="width:7%"><col style="width:7%"><col style="width:7%"></colgroup>'+
   '<thead><tr><th>#</th><th>WO</th><th>PO NO. / DATE</th><th>CUSTOMER ITEM</th><th>EFPPL CODE</th><th>PRODUCT / SPEC</th><th>ORDER</th><th>PREV</th><th>'+ (isBundle?'BUNDLE QTY':'NOW') +'</th><th>PENDING</th></tr></thead><tbody>'+table+'</tbody></table>':
   '<table class="cfm407-products"><colgroup><col style="width:5%"><col style="width:13%"><col style="width:17%"><col style="width:24%"><col style="width:20%"><col style="width:7%"><col style="width:7%"><col style="width:7%"></colgroup>'+
   '<thead><tr><th>#</th><th>WORK NO.</th><th>EFPPL CODE</th><th>PRODUCT</th><th>SPECIFICATION</th><th>MICRON</th><th>SIZE</th><th>'+ (isBundle?'BUNDLE QTY':'QTY') +'</th></tr></thead><tbody>'+table+'</tbody></table>')+
+ '<h3 class="cfm407-section cfm407-ship-summary">03 &nbsp; SHIPMENT SUMMARY <span>ALL BUNDLES · NOS</span></h3>'+
  '<div class="cfm407-qty">'+qty('ORDER QTY',p.orderQty)+qty('PREVIOUS SENT',legacy?'UNVERIFIED':p.prevQty)+
- qty(isBundle?'THIS DISPATCH (TOTAL)':'THIS DISPATCH',p.shippedQty)+qty('TOTAL SENT',legacy?'UNVERIFIED':p.totalQty)+qty('BALANCE',legacy?'UNVERIFIED':p.balance)+'</div>'+
+ qty('THIS DISPATCH',p.shippedQty)+qty('TOTAL SENT',legacy?'UNVERIFIED':p.totalQty)+qty('ORDER BALANCE',legacy?'UNVERIFIED':p.balance)+'</div>'+
  (isBundle?'':'<div class="cfm407-bundle-rows">'+p.bundle.quantities.slice(0,12).map((q,i)=>'<span>Bundle '+(i+1)+' / '+p.bundle.count+': <b>'+
  esc(itemNumber(q))+' Nos</b>'+
  (p.bundleContents?.[i]?.items?.length?'<small>'+p.bundleContents[i].items.map(x=>
@@ -316,8 +325,9 @@ function slip(p,attachment=null,bundleIndex=null){
  '</span>').join('')+
  (p.bundle.count>12?'<span>Remaining '+(p.bundle.count-12)+' Bundle quantities are printed on their own packing slips</span>':'')+'</div>')+
  (!p.bundle.verified?'<div class="cfm407-unverified">Bundle Qty not verified — check actual packing before printing.</div>':'')+
- (isBundle?'<div class="cfm441-trace">BUNDLE TRACE ID: '+esc(bundleRef)+' · SHIPMENT QUANTITY IN NOS</div>':'')+shipping+
- '<div class="cfm407-remark"><b>PACKING / LR / DISPATCH REMARKS</b><p>'+esc(show(p.note))+'</p></div>'+
+ (isBundle?'<div class="cfm441-trace">BUNDLE TRACE ID: '+esc(bundleRef)+'</div>':'')+
+ '<div class="cfm407-note-row'+(populated.length===1?' cfm407-note-pair':'')+'">'+shipping+
+ '<div class="cfm407-remark"><b>DISPATCH REMARKS</b><p>'+esc(show(p.note))+'</p></div></div>'+
  '<div class="cfm407-sign"><span>PREPARED BY <b>'+esc(show(p.operator))+'</b></span><span>PACKED / CHECKED BY <b>____________</b></span><span>RECEIVED BY <b>____________</b></span></div>'+
  '<div class="cfm407-foot">A4 LANDSCAPE · '+(attachment?'BILL ATTACHMENT · '+p.bundle.count+' BUNDLE(S)':'ONE PACKING SLIP PER BUNDLE · TOTAL '+p.bundle.count+' SLIP(S) IN THIS JOB')+''+(p.draft?' · DRAFT / NO DISPATCH SAVED':'')+'</div>'+
  '</section>';
@@ -433,6 +443,11 @@ function documentHtml(record,work,photos,attachment=null){
  ".cfm407-qty>div:nth-child(3),.cfm407-qty>div:last-child{background:#eee}.cfm407-qty small{min-height:2.8mm}.cfm407-qty strong{font-size:15pt}",
  ".cfm407-remark{border-color:#777}.cfm407-sign{padding-top:3mm}.cfm407-foot{color:#333}",
  "@media print{.cfm407-slip{print-color-adjust:exact;-webkit-print-color-adjust:exact;color:#111;background:#fff}}",
+ ".cfm407-slip h3.cfm407-section{margin:1mm 0 0;font:bold 9pt/1.2 Arial;letter-spacing:.2px}",
+ ".cfm407-ship-summary{display:flex;justify-content:space-between;align-items:center;gap:2mm}.cfm407-ship-summary span{font:bold 7.5pt Arial}",
+ ".cfm407-dest{background:#f7f7f7}.cfm407-qty>div:nth-child(3),.cfm407-qty>div:last-child{box-shadow:inset 0 0 0 .22mm #222}",
+ ".cfm407-bundle-title{padding:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(36mm,24%);gap:0;background:#fff}.cfm407-bundle-title>div{padding:1.8mm 2.5mm}.cfm407-bundle-title>div+div{background:#ededed;border-left:1px solid #111;text-align:center}.cfm407-bundle-title small,.cfm407-bundle-title b{display:block}.cfm407-bundle-title small{font:bold 7.5pt Arial;margin-bottom:.7mm}.cfm407-bundle-title b{font:bold 14pt Arial}",
+ ".cfm407-note-row{display:grid;gap:1.6mm}.cfm407-note-pair{grid-template-columns:minmax(30mm,26%) minmax(0,1fr)}.cfm407-note-pair .cfm441-shipping{grid-template-columns:minmax(0,1fr)}",
  '@media print{html,body{background:#fff!important}.cfm407-toolbar{display:none!important}.cfm407-scroll{overflow:visible!important}.cfm407-sheet{margin:0!important;box-shadow:none!important}.cfm407-sheet:not(:last-child){break-after:page!important}}'
  ].join('');
  const head='<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+
