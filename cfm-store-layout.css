@@ -21,3 +21,5 @@
 #cfmSrlPreview::backdrop{background:#10251e80}
 #cfmSrlPreview header,#cfmSrlPreview footer{display:flex;align-items:center;justify-content:space-between;gap:8px}
 #cfmSrlPreview header h2{margin:4px 0;font-size:18px}#cfmSrlPreview footer span{font-size:11px}#cfmSrlPreviewBody{padding:10px 0}#cfmSrlPreviewBody .srlLabel{margin:auto}
+
+.cfmSrlSheetBar{display:flex;flex-wrap:wrap;align-items:center;gap:7px;background:#f2faf5;border:1px solid #bfd8cb;padding:10px 12px;border-radius:10px;margin:0 0 10px}.cfmSrlSheetBar>div{flex:1 1 220px;min-width:0}.cfmSrlSelectedCount{color:#145741;font-weight:700;font-size:12px}.cfmSrlSelectedNames{display:block;font-size:11px;overflow-wrap:anywhere}.cfmSrlSelectBtn[aria-pressed=true]{border-color:#2a795d!important;background:#dff2e6!important}.cfmSrlSheetBar button:disabled,.cfmSrlSelectBtn:disabled{opacity:.45;cursor:not-allowed}#cfmSrlPreview{width:min(96vw,765px)}#cfmSrlPreviewBody .srlSheet .srlLabel{margin:0}

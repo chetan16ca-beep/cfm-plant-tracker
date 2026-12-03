@@ -22,18 +22,23 @@ const labelCss=`
 .srlLabelMain,.srlLabelRefs{display:grid;grid-template-columns:1.18fr 1fr;border-top:1px solid #222}
 .srlLabelMain>div,.srlLabelRefs>div{padding:1.8mm 1mm 1.7mm 0;min-width:0;border-bottom:1px solid #c3c3c3;overflow-wrap:anywhere}
 .srlLabelMain>div:nth-child(even),.srlLabelRefs>div:nth-child(even){padding-left:2mm;border-left:1px solid #c3c3c3}
-.srlLabelMain b{font-size:13px}.srlLabelRefs b{font-size:10px}.srlLabelRefs{margin-top:3mm}`;
+.srlLabelMain b{font-size:13px}.srlLabelRefs b{font-size:10px}.srlLabelRefs{margin-top:3mm}
+.srlSheet{display:grid;grid-template-columns:repeat(2,minmax(0,90mm));gap:5mm;justify-content:start;margin:0 auto;width:fit-content;max-width:100%}.srlSheet>.srlLabel{margin:0}.srlSheet>.srlLabel{min-width:0}@page{size:A4 portrait;margin:10mm}@media screen and (max-width:740px){.srlSheet{grid-template-columns:minmax(0,90mm)}}@media print{html,body{margin:0!important;padding:0!important;background:#fff!important}.srlSheet{grid-template-columns:repeat(2,90mm);grid-auto-rows:85mm;gap:5mm;width:185mm;max-width:none!important;margin:0;break-inside:avoid}.srlSheet>.srlLabel{width:90mm;max-width:none!important;break-inside:avoid}}`;
+const MAX_LABELS=6, selected=new Map();
+const sheetHtml=(rows,demo=false)=>'<div class="srlSheet">'+rows.slice(0,MAX_LABELS).map(r=>labelHtml(r,demo)).join('')+'</div>';
 function verifiedRecord(payload, serial){
  const rows=Array.isArray(payload?.store)?payload.store.filter(x=>norm(x.srlNo)===norm(serial)):[];
  return rows.length===1&&S(rows[0].srlNo)?rows[0]:null;
 }
-window.CFM_STORE_LABEL=Object.freeze({html:labelHtml,css:labelCss,verifiedRecord});
+window.CFM_STORE_LABEL=Object.freeze({html:labelHtml,css:labelCss,verifiedRecord,sheetHtml});
 const $=id=>document.getElementById(id);
 function button(text,cls,fn){
  const b=document.createElement('button');b.type='button';b.className=cls;b.textContent=text;b.addEventListener('click',fn);return b;
 }
 let revision=0;
-function showLabel(serial,confirmed){
+function showLabel(serials){
+ const ids=Array.isArray(serials)?serials:[serials];
+ const serial=ids.join(', ');
  const dlg=$('cfmSrlPreview'),body=$('cfmSrlPreviewBody'),print=$('cfmSrlPrint');
  if(!dlg||!S(serial))return;
  const request=++revision;
@@ -42,20 +47,34 @@ function showLabel(serial,confirmed){
  if(!dlg.open)dlg.showModal();
  (async()=>{
   try{
-   const row=confirmed||verifiedRecord((await cloudFetch())?.payload,serial);
+   const payload=(await cloudFetch())?.payload;
+   const rows=ids.slice(0,MAX_LABELS).map(id=>verifiedRecord(payload,id));
    if(revision!==request||!dlg.open)return;
-   if(!row||norm(row.srlNo)!==norm(serial)){body.textContent='This SRL could not be uniquely verified in live Store. Check the saved entry before printing.';return}
-   const html=labelHtml(row);
+   const missing=ids.filter((_,idx)=>!rows[idx]);
+   if(missing.length){body.textContent='Could not uniquely verify: '+missing.join(', ')+'. Check the saved entries before printing.';return}
+   const html=sheetHtml(rows);
    body.innerHTML=html; print.disabled=false;
    print.onclick=()=>{
     const w=window.open('','_blank');
     if(!w){alert('Allow pop-ups for CFM ERP to print the SRL label.');return}
     w.document.open();
-    w.document.write('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SRL Label – '+esc(row.srlNo)+'</title><style>'+labelCss+'@page{size:A4;margin:10mm}@media print{body{margin:0}.srlLabel{break-inside:avoid}}body{background:white}</style></head><body>'+html+'</body></html>');
+    w.document.write('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SRL Label – '+esc(ids.length===1?ids[0]:'A4 sheet')+'</title><style>'+labelCss+'body{background:white}</style></head><body>'+html+'</body></html>');
     w.document.close();w.focus();w.setTimeout(()=>w.print(),150);
    };
   }catch(_){if(revision===request&&dlg.open)body.textContent='Live Store could not be verified. Reopen the label when the ERP is online.';}
  })();
+}
+function updateSelection(){
+ document.querySelectorAll('.cfmSrlSheetBar').forEach(bar=>{
+  bar.querySelector('.cfmSrlSelectedCount').textContent=selected.size+' / '+MAX_LABELS+' selected';
+  bar.querySelector('.cfmSrlSelectedNames').textContent=selected.size?[...selected.values()].join(' · '):'Add SRLs from any search result below.';
+  bar.querySelectorAll('button').forEach(b=>b.disabled=!selected.size);
+ });
+ document.querySelectorAll('.cfmSrlSelectBtn').forEach(b=>{
+  const on=selected.has(b.dataset.serialKey);
+  b.textContent=on?'Remove from A4':'Add to A4';
+  b.setAttribute('aria-pressed',String(on));b.disabled=!on&&selected.size>=MAX_LABELS;
+ });
 }
 function decorate(list){
  list.querySelectorAll('.data-card').forEach(card=>{
@@ -78,15 +97,24 @@ function decorate(list){
   if(!actions){actions=document.createElement('div');actions.className='card-actions';card.append(actions);}
   const b=button('Print SRL Label','btn btn-sm cfmSrlLabelBtn',()=>showLabel(serial));
   b.setAttribute('aria-label','Print SRL Label '+serial);
-  actions.prepend(b);
+  const add=button('Add to A4','btn btn-sm cfmSrlSelectBtn',()=>{
+   const k=norm(serial);
+   if(selected.has(k))selected.delete(k);
+   else if(selected.size<MAX_LABELS)selected.set(k,serial);
+   updateSelection();
+  });
+  add.dataset.serialKey=norm(serial);
+  add.setAttribute('aria-label','Include SRL '+serial+' on A4 sheet');
+  actions.prepend(b,add);
  });
+ updateSelection();
 }
 function setup(){
  if(!$('view-store')||!$('view-srltracker')||$('cfmSrlPreview'))return;
  const style=document.createElement('style');style.textContent=labelCss;document.head.append(style);
  const dlg=document.createElement('dialog');
  dlg.id='cfmSrlPreview';dlg.setAttribute('aria-labelledby','cfmSrlPreviewTitle');
- dlg.innerHTML='<header><h2 id="cfmSrlPreviewTitle">SRL Label Preview</h2></header><div id="cfmSrlPreviewBody" role="status"></div><footer><span>A4 · label size 90 × 85 mm</span></footer>';
+ dlg.innerHTML='<header><h2 id="cfmSrlPreviewTitle">SRL Label Preview</h2></header><div id="cfmSrlPreviewBody" role="status"></div><footer><span>A4 · up to 6 labels · 90 × 85 mm each</span></footer>';
  dlg.addEventListener('close',()=>{revision++;});
  dlg.querySelector('header').append(button('Close','btn',()=>dlg.close()));
  const print=button('Print / Save PDF','btn btn-primary',()=>{});print.id='cfmSrlPrint';dlg.querySelector('footer').append(print);document.body.append(dlg);
@@ -102,6 +130,10 @@ function setup(){
   search.placeholder='e.g. EFPPL03/0275 or cloth code';
   const clear=button('Clear','btn btn-sm',()=>{search.value='';search.dispatchEvent(new Event('input',{bubbles:true}));search.focus();});
   bar.append(clear);
+  const panel=document.createElement('div');panel.className='cfmSrlSheetBar';
+  panel.innerHTML='<div><strong>A4 Label Sheet</strong> <span class="cfmSrlSelectedCount" aria-live="polite"></span><small class="cfmSrlSelectedNames"></small></div>';
+  panel.append(button('Preview A4 Sheet','btn btn-primary',()=>{if(selected.size)showLabel([...selected.values()]);}),button('Clear selection','btn',()=>{selected.clear();updateSelection();}));
+  bar.after(panel);
   if(key==='srltracker'){
    const nav=document.createElement('div');nav.className='card-actions';
    nav.append(button('Back to Store','btn',()=>showView('store')));head.append(nav);
