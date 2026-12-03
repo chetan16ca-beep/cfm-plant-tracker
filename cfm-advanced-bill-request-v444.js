@@ -65,11 +65,70 @@ function makeReq(){const items=[];for(const [id,q] of selected){const r=A(snap?.
  if(s.legacy||!Number.isSafeInteger(qty)||qty<1||qty>s.remaining)throw Error('Verify '+r.workNo+' quantity');
  items.push({identity:identity(r),workNo:r.workNo,party:r.party,poNo:r.poNo||'',poDate:r.poDate||r.purchaseOrderDate||'',code:productCode(r),description:r.description,specification:r.description2||'',orderQty:s.order,qty,requestBalance:s.remaining-qty,previousBill:s.bill,previousChallan:s.challan,actualDispatch:s.actual,dispatchPending:s.dispatchPending});}
  if(!items.length)throw Error('Select at least one Work Order');return {id:ID(),type:kind(),actor:T($('abrActor').value),remark:T($('abrRemark').value),items};}
-function format(req){const groups=new Map();for(const x of req.items){const key=JSON.stringify([x.party,x.poNo]);if(!groups.has(key))groups.set(key,[]);groups.get(key).push(x)}
- const line='━━━━━━━━━━━━━━━━━━━━';let out='*EAGLE FILTRATION PRODUCT PVT. LTD.*\n'+line+'\n*'+(req.type==='BOTH'?'BILL + CHALLAN':req.type)+' REQUEST*\n'+line+'\n'+(req.requestNo?'Request No.: '+req.requestNo+'\n':'DRAFT — NOT RECORDED\n');let i=0;
- for(const items of groups.values()){const x=items[0];out+='\n*Company Name:* '+x.party+'\n*PO No.:* '+(x.poNo||'AWAITED')+'\n'+(x.poDate?'PO Date: '+x.poDate+'\n':'');for(const r of items){out+='\n────────────────────\n*ITEM – '+String(++i).padStart(2,'0')+'*\nWork Order No.: '+r.workNo+'\nEFPPL Code: '+r.code+'\nItem Description: '+r.description+'\n'+(r.specification?'Specification: '+r.specification+'\n':'')+'Order Qty: '+r.orderQty+' Nos.\n*Request Qty: '+r.qty+' Nos.*\nRequest Balance: '+r.requestBalance+' Nos.\nActual Dispatch Pending: '+(r.dispatchPending===null?'VERIFY HISTORY':r.dispatchPending+' Nos.')+'\n';}}
- return out+'\n'+line+'\n*Total Request Qty: '+req.items.reduce((a,x)=>a+x.qty,0)+' Nos.*\n'+line+(req.remark?'\nRemark: '+req.remark:'')+'\n\nKindly process as per the above details.\nCFM Department | EFPPL';
+const requestText=v=>T(v).replace(/\s+/g,' ');
+const requestDate=v=>{
+ const value=T(v);if(!value)return '';
+ const d=new Date(value);
+ return Number.isFinite(d.getTime())?new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric'}).format(d):'';
+};
+function formatRequestCompact(rows,type,remark,date,qtyFor,codeFor,meta={}){
+ if(!rows.length)return 'Select Work No.';
+ const title=type==='BOTH'?'BILL + CHALLAN REQUEST':type==='CHALLAN'?'CHALLAN REQUEST':'BILL REQUEST';
+ const ref=requestText(meta.requestNo);
+ const lines=['*'+title+' | '+(ref||'DRAFT – NO REQUEST NO.')+'*','EAGLE FILTRATION PRODUCT PVT. LTD.'];
+ if(date)lines.push((ref?'Request Date: ':'Preview Date: ')+requestText(date));
+ if(requestText(meta.actor))lines.push('Requested By: '+requestText(meta.actor));
+ const companies=new Map(),review=new Set();
+ let total=0,allQty=true;
+ for(const r of rows){
+  const party=requestText(r.party)||'COMPANY NOT RECORDED';
+  const po=requestText(r.poNo);
+  const verbal=/^(?:verbal|verble|verbel|oral)(?:\s+po)?$/i.test(po);
+  const label=verbal?'PO: Verbal (no written PO)':po?'PO No.: '+po:'PO No.: Awaited / not recorded';
+  if(!companies.has(party))companies.set(party,new Map());
+  const groups=companies.get(party);
+  if(!groups.has(label))groups.set(label,[]);
+  groups.get(label).push(r);
+  if(!po)review.add('missing PO');
+  if(!requestText(r.party))review.add('missing company');
+ }
+ for(const [party,groups] of companies){
+  lines.push('','*Company: '+party+'*');
+  for(const [label,items] of groups){
+   lines.push('*'+label+'*');
+   const dates=[...new Set(items.map(r=>requestText(r.poDate||r.purchaseOrderDate)).filter(Boolean))];
+   if(dates.length===1)lines.push('PO Date: '+dates[0]);
+   if(dates.length>1){lines.push('PO Date: VERIFY (multiple dates)');review.add('PO date');}
+   for(const r of items){
+    const raw=requestText(qtyFor(r)),qty=Number(raw),order=Number(r.orderQty);
+    const valid=raw!==''&&Number.isSafeInteger(qty)&&qty>0&&Number.isSafeInteger(order)&&qty<=order;
+    if(valid)total+=qty;else{allQty=false;review.add('request quantity');}
+    const wo=requestText(r.workNo)||'WO NOT RECORDED';
+    if(!requestText(r.workNo))review.add('missing WO');
+    const product=requestText(r.description)||'NOT RECORDED';
+    if(!requestText(r.description))review.add('product description');
+    const code=requestText(codeFor(r));
+    const hasCode=/^EFPPL[- ]\S/i.test(code);
+    if(!hasCode)review.add('EFPPL code');
+    lines.push('','*WO '+wo+' | Request Qty: '+(valid?qty+' Nos.':'VERIFY')+'*','Product: '+product,'EFPPL Code: '+(hasCode?code:'PENDING VERIFICATION'));
+    const spec=requestText(r.description2||r.specification||r.productDetails);
+    if(spec)lines.push('Specification: '+spec);
+    if(Number.isSafeInteger(order)&&order>0)lines.push('Order Qty: '+order+' Nos.');
+    if(Number.isSafeInteger(r.requestBalance)&&r.requestBalance>=0)lines.push('Qty left to request: '+r.requestBalance+' Nos.');
+   }
+   lines.push('');
+  }
+ }
+ lines.push('*Total Request Qty: '+(allQty?total+' Nos.':'VERIFY')+'*');
+ if(requestText(remark))lines.push('Remark: '+requestText(remark));
+ if(review.size)lines.push('*Verify before processing:* '+[...review].join(', ')+'.');
+ lines.push(ref?'Internal request only. This is not an invoice or a challan.':'Draft only. Save to assign the Request No.');
+ return lines.join('\n');
 }
+function format(req){
+ return formatRequestCompact(A(req.items),req.type,req.remark,requestDate(req.createdAt),r=>r.qty,r=>r.code,req);
+}
+
 function preview(){try{$('abrPreview').textContent=format(makeReq())}catch(e){$('abrPreview').textContent=e.message}}
 function draw(){
  if(!snap)return;const p=snap.payload,party=N($('abrParty').value),search=N($('abrSearch').value),filter=$('abrFilter').value;let data=[];
@@ -95,10 +154,7 @@ function simpleItems(p,rows,type,qtyFor){
   return {identity:identity(r),workNo:r.workNo,party:r.party,poNo:r.poNo||'',poDate:r.poDate||r.purchaseOrderDate||'',code:productCode(r),description:r.description,specification:r.description2||r.specification||'',orderQty:s.order,qty:q,requestBalance:s.remaining-q,previousBill:s.bill,previousChallan:s.challan,actualDispatch:s.actual,dispatchPending:s.dispatchPending};
  });
 }
-function simpleFormat(req){
- const rows=req.items.map(x=>({workNo:x.workNo,party:x.party,poNo:x.poNo,poDate:x.poDate,description:x.description,description2:x.specification,orderQty:x.orderQty,qty:x.qty,code:x.code}));
- return cfmBillRequestFormat442(rows,req.type,req.remark||'',String(req.createdAt||'').slice(0,10),r=>r.qty,r=>r.code);
-}
+function simpleFormat(req){return format(req)}
 const simpleStatus=t=>{$('abrStatus').textContent=t};
 async function simpleShare(req,mode){
  const text=simpleFormat(req);
@@ -134,6 +190,8 @@ async function simpleAction(mode){
  }catch(e){simpleStatus('NOT CONFIRMED · '+e.message);alert(e.message)}finally{simpleBusy=false}
 }
 function mount(){
+ // The existing plain form uses this global formatter for its live preview.
+ if(typeof window.cfmBillRequestFormat442==='function'&&window.cfmBillRequestFormat442!==formatRequestCompact)window.cfmBillRequestFormat442=formatRequestCompact;
  const anchor=$('billRequestPreview');if(!anchor||$('abrStatus'))return;
  const panel=document.createElement('div');panel.style.cssText='margin:8px 0;padding:8px;border:1px solid #c0d3e2;border-radius:8px';
  panel.innerHTML='<label>Requested By <input id="abrActor" autocomplete="name" placeholder="Name"></label><p id="abrStatus" role="status" aria-live="polite">Select Work Order and quantity, then use existing Copy / WhatsApp / Save buttons.</p><button id="abrNew" type="button">New Request</button> <details><summary>Saved Request History</summary><button id="abrHistoryRefresh" type="button">Load / Refresh History</button><div id="abrHistory"></div></details>';
@@ -143,6 +201,7 @@ function mount(){
  $('abrHistory').onclick=e=>{const id=e.target.dataset.simpleCopy||e.target.dataset.simpleShare,r=A(snap?.payload.accountsQtyRequests).find(x=>x.id===id);if(r)simpleShare(r,e.target.dataset.simpleShare?'share':'copy')};
  window.CFM_ADV_BILL_V444.open=()=>simpleAction('save');
  window.CFM_ADV_BILL_V444.simpleAction=simpleAction;
+ try{window.updateBillRequestPreview?.()}catch(_){}
 }
 window.CFM_ADV_BILL_V444={summary,transition,format,mount,simpleItems,simpleFormat};
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount);else mount();let n=0;const timer=setInterval(()=>{mount();if($('abrStatus')||++n>120)clearInterval(timer)},500);
