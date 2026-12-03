@@ -61,7 +61,7 @@ function notificationOptions(payload={}){
     icon:BASE+'icons/icon-192.svg',
     badge:BASE+'icons/icon-192.svg',
     tag:payload.tag||('cfm-'+Date.now()),
-    renotify:true,
+    renotify:payload.renotify!==false,
     vibrate:[180,80,180],
     data:{url:payload.url||BASE,...(payload.data||{})},
     actions:[{action:'open',title:'Open ERP'}]

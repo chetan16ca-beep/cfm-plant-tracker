@@ -72,9 +72,9 @@ async function load(){try{const r=await fetch(URL,{headers:{apikey:KEY,Authoriza
 <h3 style="margin:0 0 6px">5 PM Shift Review · Cutting &amp; Stitching</h3>
 <p style="margin:4px 0">Choose a work date below in the Daily Work Plan. Review saved assigned and done quantities, then enter today's total once per WO.</p>
 <button type="button" id="shiftRefresh" class="primary">Open / Refresh Shift Review</button>
-<button type="button" id="shiftNotify">Enable Phone / PC Alerts</button><button type="button" id="shiftNotifyTest">Send Test Alert</button>
+<button type="button" id="shiftNotify">Enable Phone / PC Alerts</button><button type="button" id="shiftNotifyTest">Send Test Alert</button><details id="cfmBackgroundAlerts" style="margin:12px 0;padding:10px;border:1px solid #c2d6df;border-radius:9px;background:#f4f9fb"><summary style="cursor:pointer;font-weight:750">Background Alerts (Android)</summary><p>Receive the 5 PM Shift Review on this phone even when ERP is closed. Use Chrome and allow notifications.</p><label for="cfmPushPairCode">One-time setup code</label> <input id="cfmPushPairCode" type="text" maxlength="30" autocomplete="off" autocapitalize="characters" spellcheck="false" style="max-width:100%;width:225px"><div style="display:flex;flex-wrap:wrap;gap:7px;margin-top:7px"><button type="button" id="cfmPushLink">Link This Phone</button><button type="button" id="cfmPushTest">Send Background Test</button><button type="button" id="cfmPushOff">Turn Off Background Alerts</button></div><p id="cfmPushStatus" role="status" aria-live="polite" style="font-size:12px;margin:8px 0 0"></p></details>
 <p id="shiftStatus" role="status" aria-live="polite"></p><div id="shiftRows"></div>
-<small>5:00 PM IST · Phone or PC alert with permission while this Daily Work page is open. When closed, it can catch up after you reopen the page that day.</small></section><div id="cfmPrintSheet" aria-label="A4 printable work plan"></div><style>#cfmPrintSheet{display:none}@media print{@page{size:A4 landscape;margin:7mm}html,body{margin:0!important;padding:0!important}body>*:not(#cfmPrintSheet){display:none!important}#cfmPrintSheet{display:block!important;color:#111;font:9px/1.12 Arial;width:100%;break-inside:auto}#cfmPrintSheet table{width:100%;border-collapse:collapse;table-layout:fixed}#cfmPrintSheet th,#cfmPrintSheet td{border:1px solid #555;padding:3px 4px;text-align:left;vertical-align:top;overflow-wrap:anywhere}#cfmPrintSheet th{background:#eee!important}#cfmPrintSheet h2{font-size:13px;margin:0 0 3px}#cfmPrintSheet p{margin:2px 0 5px}#cfmPrintSheet tr{break-inside:avoid;page-break-inside:avoid}#cfmPrintSheet th:nth-child(1){width:9%}#cfmPrintSheet th:nth-child(2){width:23%}#cfmPrintSheet th:nth-child(3){width:38%}#cfmPrintSheet th:nth-child(4){width:8%}#cfmPrintSheet th:nth-child(5){width:8%}#cfmPrintSheet th:nth-child(6){width:7%}#cfmPrintSheet th:nth-child(7){width:7%}}</style>
+<small>5:00 PM IST · Use Background Alerts to receive reminders with ERP closed. The regular alert above works while Daily Work is open.</small></section><div id="cfmPrintSheet" aria-label="A4 printable work plan"></div><style>#cfmPrintSheet{display:none}@media print{@page{size:A4 landscape;margin:7mm}html,body{margin:0!important;padding:0!important}body>*:not(#cfmPrintSheet){display:none!important}#cfmPrintSheet{display:block!important;color:#111;font:9px/1.12 Arial;width:100%;break-inside:auto}#cfmPrintSheet table{width:100%;border-collapse:collapse;table-layout:fixed}#cfmPrintSheet th,#cfmPrintSheet td{border:1px solid #555;padding:3px 4px;text-align:left;vertical-align:top;overflow-wrap:anywhere}#cfmPrintSheet th{background:#eee!important}#cfmPrintSheet h2{font-size:13px;margin:0 0 3px}#cfmPrintSheet p{margin:2px 0 5px}#cfmPrintSheet tr{break-inside:avoid;page-break-inside:avoid}#cfmPrintSheet th:nth-child(1){width:9%}#cfmPrintSheet th:nth-child(2){width:23%}#cfmPrintSheet th:nth-child(3){width:38%}#cfmPrintSheet th:nth-child(4){width:8%}#cfmPrintSheet th:nth-child(5){width:8%}#cfmPrintSheet th:nth-child(6){width:7%}#cfmPrintSheet th:nth-child(7){width:7%}}</style>
 <script>
 (function(){
 const $=id=>document.getElementById(id), fields=[['wo','Work Order'],['party','Company'],['product','Product / Work'],['qty','Ready Qty'],['worker','Employee'],['done','Done Qty'],['pending','Balance Qty'],['remark','Remark']], plan=$('ptasks'),status=t=>$('pstatus').textContent=t;
@@ -460,7 +460,7 @@ async function shiftShowNotice(title,body,date,tag,reg){
  notice.onclick=()=>{window.focus();notice.close();void shiftOpen(date);};
 }
 async function shiftNotifyIfDue(){
- if(shiftAttempt||!('Notification' in window)||Notification.permission!=='granted'||shiftStored(shiftEnabledKey)!=='yes')return;
+ if(shiftStored('cfm-shift-background-enabled-v1')==='yes'||shiftAttempt||!('Notification' in window)||Notification.permission!=='granted'||shiftStored(shiftEnabledKey)!=='yes')return;
  const clock=shiftClock();
  if(clock.hour<17||shiftPageNotified===clock.date||shiftStored(shiftSentKey)===clock.date)return;
  shiftAttempt=true;
@@ -506,6 +506,89 @@ function shiftReviewDate(){
 }
 if(location.hash==='#cfmShiftReview')setTimeout(()=>void shiftOpen(shiftReviewDate()),0);
 void shiftNotifyIfDue();
+
+const bgApi='https://soluxixriexliipfnznc.supabase.co/functions/v1/cfm-shift-push';
+const bgPub='BFf2gaO0qQ5lIEhgnhbJnbc80Fmjy52-WL6J4hMN1uXylb2q6url47-fXWVNQ2PmlEUL_Hze7LCML_KjnlzDEtc';
+const bgDeviceKey='cfm-shift-background-device-v1';
+const bgEnabledKey='cfm-shift-background-enabled-v1';
+let bgBusy=false;
+const bgStatus=t=>$('cfmPushStatus').textContent=t;
+function bgPaint(){
+ const token=shiftStored(bgDeviceKey),on=shiftStored(bgEnabledKey)==='yes';
+ $('cfmPushLink').disabled=bgBusy||on;
+ $('cfmPushPairCode').disabled=bgBusy||on;
+ $('cfmPushTest').disabled=bgBusy||!token;
+ $('cfmPushOff').disabled=bgBusy||!on;
+ if(!bgBusy&&!$('cfmPushStatus').textContent)bgStatus(on?'Linked on this phone. Use Send Background Test to check delivery.':'Not linked. Enter the code supplied for this phone.');
+}
+function bgFrom64(s){
+ const p=s.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-s.length%4)%4);
+ return Uint8Array.from(atob(p),c=>c.charCodeAt(0));
+}
+function bgToken(){
+ const a=crypto.getRandomValues(new Uint8Array(32));
+ return btoa(String.fromCharCode(...a)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+}
+async function bgPost(action,device,extra={}){
+ const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),16000);
+ try{
+  const r=await fetch(bgApi,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,device,...extra}),cache:'no-store',signal:controller.signal});
+  const data=await r.json().catch(()=>({}));
+  if(!r.ok||data.ok!==true){const e=new Error(data.error||'Background alerts could not reach the server.');e.status=r.status;throw e;}
+  return data;
+ }finally{clearTimeout(timeout);}
+}
+async function bgLink(){
+ if(bgBusy)return;
+ const field=$('cfmPushPairCode'),pair=field.value.trim().toUpperCase();
+ if(!/^CFM-[A-F0-9]{20}$/.test(pair)){bgStatus('Paste the complete one-time setup code.');return;}
+ if(!('Notification' in window)||!('PushManager' in window)){bgStatus('Open ERP in Android Chrome to link this phone.');return;}
+ bgBusy=true;bgPaint();bgStatus('Linking this phone…');
+ let subscription=null,created=false,posted=false;
+ try{
+  if(Notification.permission==='denied')throw Error('Allow ERP notifications in Chrome site settings first.');
+  if(Notification.permission!=='granted'&&await Notification.requestPermission()!=='granted')throw Error('Notification permission was not allowed.');
+  const reg=await shiftActiveWorker();
+  if(!reg?.pushManager)throw Error('Save open work, then close all ERP tabs and reopen Daily Work to finish updating.');
+  const key=bgFrom64(bgPub);
+  subscription=await reg.pushManager.getSubscription();
+  if(subscription){
+   const existing=new Uint8Array(subscription.options?.applicationServerKey??[]);
+   if(existing.length!==key.length||existing.some((n,i)=>n!==key[i]))throw Error('This browser has a different push setup. It was not changed.');
+  }else{subscription=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});created=true;}
+  const device=shiftStored(bgDeviceKey)||bgToken();
+  if(!shiftSet(bgDeviceKey,device))throw Error('This browser could not save the device setup.');
+  posted=true;
+  await bgPost('enroll',device,{pair,subscription:subscription.toJSON()});
+  if(!shiftSet(bgEnabledKey,'yes'))throw Error('The phone linked, but this browser could not save its local status.');
+  field.value='';bgStatus('Phone linked. Tap Send Background Test, then lock the phone.');
+ }catch(e){
+  if(created&&(!posted||[400,403].includes(e?.status)))await subscription?.unsubscribe().catch(()=>{});
+  bgStatus(e?.name==='AbortError'?'Link request timed out. Try Send Background Test to check whether pairing completed.':e?.message||'Could not link this phone.');
+ }finally{bgBusy=false;bgPaint();}
+}
+async function bgAction(action){
+ if(bgBusy)return;
+ const device=shiftStored(bgDeviceKey);if(!device){bgStatus('Link this phone first.');return;}
+ bgBusy=true;bgPaint();
+ try{
+  await bgPost(action,device);
+  if(action==='remove'){
+   shiftSet(bgEnabledKey,'no');try{const r=await navigator.serviceWorker.getRegistration();await (await r?.pushManager?.getSubscription())?.unsubscribe();}catch(_){}
+   try{localStorage.removeItem(bgDeviceKey);}catch(_){}
+   bgStatus('Background notifications turned off on this phone.');
+  }else{
+   shiftSet(bgEnabledKey,'yes');bgStatus('Test accepted by Android push service. Check your notification tray.');
+  }
+ }catch(e){
+  if(e?.status===410)shiftSet(bgEnabledKey,'no');
+  bgStatus(e?.message||'Background alert action failed.');
+ }finally{bgBusy=false;bgPaint();}
+}
+$('cfmPushLink').onclick=()=>void bgLink();
+$('cfmPushTest').onclick=()=>void bgAction('test');
+$('cfmPushOff').onclick=()=>void bgAction('remove');
+bgPaint();
 
 const oldRender=render;render=function(){oldRender();refreshOrders()};refreshOrders();window.cfmLoadWorkOnOpen=loadPlan;
 })();
