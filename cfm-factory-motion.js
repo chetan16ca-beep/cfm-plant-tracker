@@ -85,10 +85,13 @@ function mount(el){
  el.after(host);host.dataset.live=String(ready);
  msg=host.querySelector('.fm-message');indicator=host.querySelector('.fm-indicator');
  tiles=[...host.querySelectorAll('.fm-tile')];
- host.querySelector('.fm-preview').addEventListener('click',()=>{
-  if(timer&&!preview)return;
+ function startPreview(){
+  if(mobile||!desktop.matches||(timer&&!preview))return;
   reset();preview=true;queue=stages.map((_,i)=>({i,demo:true}));advance();
- });
+ }
+ host.querySelector('.fm-preview').addEventListener('click',startPreview);
+ // Explicit preview link only; never starts a demo on a normal ERP visit.
+ try{if(new URLSearchParams(window.top.location.search).get('previewMotion')==='1')setTimeout(startPreview,700);}catch(_){}
  if(ready){indicator.dataset.live='true';indicator.textContent='Watching saved changes';}
 }
 window.CFM_FACTORY_MOTION=Object.freeze({mount,update,unavailable,quantities,compare});
