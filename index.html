@@ -109,7 +109,7 @@ input,select,textarea{background:#fff!important;border-color:#cfe5f6!important;c
 <button id="cfmEmergencyExport" type="button" style="position:fixed;top:153px;right:12px;z-index:2147483646;background:#175f43;color:white;border:0;border-radius:10px;padding:10px 14px;font:700 13px system-ui;box-shadow:0 3px 10px #0003" onclick="try{window.cfmDownloadBackup()}catch(e){alert('Backup export unavailable: '+e.message)}">⬇ Save PC Data</button>
 <button id="cfmWorkRefresh" type="button" style="position:fixed;top:200px;right:12px;z-index:2147483646;background:#13548a;color:#fff;border:0;border-radius:10px;padding:10px 12px;font:700 13px system-ui;box-shadow:0 3px 10px #0003" onclick="try{const w=document.getElementById('app').contentWindow;if(!w||!w.cfmRefreshWorkNos)throw Error('ERP still loading. Wait and try again.');w.cfmRefreshWorkNos()}catch(e){alert(e.message)}">☁️ Load Work Nos</button>
 <button id="cfmResolveWoButton" type="button" style="position:fixed;top:248px;right:12px;z-index:2147483646;background:#0a7d70;color:#fff;border:1px solid #b8ede2;border-radius:9px;padding:10px 12px;font:850 12px system-ui;box-shadow:0 4px 12px #0003" onclick="try{const w=document.getElementById('app')?.contentWindow;if(typeof w?.cfmResolveWorkNos!=='function')throw Error('ERP still loading. Open V236 and retry.');w.cfmResolveWorkNos()}catch(e){alert(e.message)}">🔧 Fix Work Nos</button>
-<button id="cfmDashboardHome" type="button" style="position:fixed;top:106px;right:12px;z-index:2147483646;background:#1674c9;color:#fff;border:0;border-radius:10px;padding:10px 14px;font:700 14px system-ui;box-shadow:0 3px 10px #0003" onclick="try{document.getElementById('app').contentWindow.showView('dashboard')}catch(e){alert('Dashboard unavailable: '+e.message)}">🏠 Dashboard</button>
+<button id="cfmDashboardHome" type="button" style="position:fixed;top:106px;right:12px;z-index:2147483646;background:#1674c9;color:#fff;border:0;border-radius:10px;padding:10px 14px;font:700 14px system-ui;box-shadow:0 3px 10px #0003" onclick="try{window.CFM_ERP_NAV?.open('dashboard')||document.getElementById('app').contentWindow.showView('dashboard')}catch(e){alert('Dashboard unavailable: '+e.message)}">🏠 Dashboard</button>
 <button id="notifyBtn" type="button">🔔 Enable Notifications</button>
 <script>
 const groups=[["chunks/s1-000.txt"],["chunks/s2-000.txt","chunks/s2-001.txt","chunks/s2-002.txt","chunks/s2-003.txt","chunks/s2-004.txt","chunks/s2-005.txt","chunks/s2-006.txt","chunks/s2-007.txt","chunks/s2-008.txt"],["chunks/s3-000.txt","chunks/s3-001.txt"],["chunks/s4-000.txt","chunks/s4-001.txt","chunks/s4-002.txt","chunks/s4-003.txt","chunks/s4-004.txt","chunks/s4-005.txt","chunks/s4-006.txt","chunks/s4-007.txt","chunks/s4-008.txt","chunks/s4-009.txt","chunks/s4-010.txt","chunks/s4-011.txt","chunks/s4-012.txt","chunks/s4-013.txt","chunks/s4-014.txt"]];
@@ -397,7 +397,7 @@ html,body{background:#f4faff!important;color:#13233b!important}
  // V418: All-company Cloud Packing Slip Register (read-only; visible inside Packing Slip & Label).
  src=src.replace('</head>','<script defer src="./sync/bill-dispatch-ledger.js?v=447"></scr'+'ipt></head>');
  src=src.replace('</head>','<script defer src="./cfm-advanced-bill-request-v444.js?v=455"></scr'+'ipt></head>');
- src=src.replace('</head>','<script defer src="./cfm-live-stock-dashboard.js?v=dashboard-shortcuts"></scr'+'ipt><link rel="stylesheet" href="./cfm-live-stock-dashboard.css?v=1"><script defer src="./cfm-department-first-dashboard.js?v=1"></scr'+'ipt><link rel="stylesheet" href="./cfm-department-first-dashboard.css?v=1"><script defer src="./cfm-morning-dashboard-v445.js?v=dashboard-shortcuts"></scr'+'ipt><link rel="stylesheet" href="./cfm-dispatch-command-theme.css?v=eagle-white"></head>');
+ src=src.replace('</head>','<script defer src="./cfm-live-stock-dashboard.js?v=dashboard-shortcuts"></scr'+'ipt><link rel="stylesheet" href="./cfm-live-stock-dashboard.css?v=1"><script defer src="./cfm-department-first-dashboard.js?v=store-route1"></scr'+'ipt><link rel="stylesheet" href="./cfm-department-first-dashboard.css?v=1"><script defer src="./cfm-morning-dashboard-v445.js?v=dashboard-shortcuts"></scr'+'ipt><link rel="stylesheet" href="./cfm-dispatch-command-theme.css?v=eagle-white"></head>');
  src=src.replace('</head>','<script defer src="./cfm-manual-dispatch-v447.js?v=450"></scr'+'ipt></head>');
  src=src.replace('</head>','<script defer src="./cfm-morning-dispatch-v445.js?v=445"></scr'+'ipt></head>');
  src=src.replace('</head>','<script defer src="./cfm-packing-history-all-v418.js?v=432"></scr'+'ipt></head>');
@@ -1128,18 +1128,73 @@ frame.addEventListener('load',install);setInterval(install,12000);install();
  #cfmWorkNav .cfmMobileMenuTitle{grid-column:1/-1;color:#36516a;font-weight:750;padding:2px 3px}
 }
 </style><script id="cfm-mobile-nav-controls">(function(){
- const nav=document.getElementById('cfmWorkNav'), tools=document.getElementById('cfmMoreTools'), frame=document.getElementById('app');let activeObserver;
- const doc=()=>frame.contentDocument;
- const jump=(view)=>{const old=doc()?.querySelector('#nav button[data-view="'+view+'"]');if(old){old.click();return true;}const w=frame.contentWindow;if(view==='srltracker'&&doc()?.getElementById('view-srltracker')&&typeof w?.showView==='function'){w.showView(view);return true;}return false;};
- const active=()=>{const key=doc()?.querySelector('#nav button[data-view].active')?.dataset.view;if(!key)return;let hit=false;nav.querySelectorAll('.cfmPhoneMain').forEach(b=>{if(b.dataset.frameView===key){b.setAttribute('aria-current','page');hit=true;}else b.removeAttribute('aria-current');});if(hit)delete tools.dataset.current;else tools.dataset.current='page';};
- const route=new URLSearchParams(location.search).get('view');let openedStockRoute=false;
- const bind=()=>{activeObserver?.disconnect();const original=doc()?.getElementById('nav');if(!original)return;activeObserver=new MutationObserver(active);activeObserver.observe(original,{subtree:true,attributes:true,attributeFilter:['class']});if(!openedStockRoute&&['store','srltracker','livestock','dashboard'].includes(route))openedStockRoute=jump(route==='livestock'?'dashboard':route);active();};
+ 'use strict';
+ const nav=document.getElementById('cfmWorkNav'), tools=document.getElementById('cfmMoreTools'), frame=document.getElementById('app');
+ const names=new Set(['dashboard','store','srltracker','livestock','pending','cutting','search','excel','docs','print','backup','settings','more']);
+ let desired=new URLSearchParams(location.search).get('view'), queued=names.has(desired), explicitTap=false, observer, lastName='';
+ const doc=()=>{try{return frame.contentDocument;}catch(_){return null;}};
+ const selected=()=>doc()?.querySelector('main > section.view.active')?.id.slice(5)||'';
+ function remember(view){
+  if(!names.has(view))return;
+  const next=new URL(location.href);
+  next.searchParams.set('view',view);
+  if(explicitTap)next.searchParams.delete('openPO');
+  if(next.href!==location.href)try{history.replaceState(history.state,'',next.href);}catch(_){}
+ }
+ function active(){
+  const key=selected();
+  if(!key)return;
+  let hit=false;
+  nav.querySelectorAll('.cfmPhoneMain').forEach(b=>{if(b.dataset.frameView===key){b.setAttribute('aria-current','page');hit=true;}else b.removeAttribute('aria-current');});
+  if(hit)delete tools.dataset.current;else tools.dataset.current='page';
+  if(key!==lastName&&!queued&&lastName){
+   remember(key);
+  }
+  lastName=key;
+ }
+ function apply(){
+  if(!queued)return false;
+  const w=frame.contentWindow, d=doc(), view=desired==='livestock'?'dashboard':desired;
+  if(!d?.getElementById('view-'+view)||typeof w?.showView!=='function')return false;
+  if(desired==='livestock'&&!d.querySelector('#cfmFinalFront [data-cfm-open="stock"]'))return false;
+  try{w.showView(view);}catch(e){return false;}
+  if(!d.getElementById('view-'+view).classList.contains('active'))return false;
+  if(desired==='livestock')d.querySelector('#cfmFinalFront [data-cfm-open="stock"]').click();
+  queued=false;lastName=view;
+  if(explicitTap)remember(desired);
+  active();
+  return true;
+ }
+ function open(view){
+  if(!names.has(view))return false;
+  desired=view;queued=true;explicitTap=true;
+  // Keep the last deliberate tap, including taps made during frame loading.
+  // A reload should open the selected section instead of replaying the old dashboard URL.
+  remember(view);
+  if(!apply()){
+   let n=0;const tryOpen=()=>{if(!queued||apply()||++n>=24)return;setTimeout(tryOpen,175);};setTimeout(tryOpen,175);
+  }
+  return true;
+ }
+ window.CFM_ERP_NAV=Object.freeze({open});
+ function bind(){
+  observer?.disconnect();
+  const d=doc();
+  if(!d?.getElementById('view-dashboard'))return;
+  observer=new MutationObserver(active);
+  d.querySelectorAll('main > section.view').forEach(el=>observer.observe(el,{attributes:true,attributeFilter:['class']}));
+  apply();active();
+ }
  frame.addEventListener('load',bind);bind();
  nav.addEventListener('click',e=>{
   const b=e.target.closest('[data-frame-view],[data-phone-reports],[data-frame-refresh]');if(!b)return;
-  if(b.hasAttribute('data-frame-refresh')){tools.open=false;location.reload();return;}
-  if(!jump(b.dataset.frameView||'dashboard')){alert('ERP is still loading. Please try again.');return;}
-  if(b.hasAttribute('data-phone-reports')){requestAnimationFrame(()=>{const reports=doc()?.querySelector('#cfmFinalFront [data-cfm-open="tools"]');if(reports)reports.click();else jump('more');});}
+  if(b.hasAttribute('data-frame-refresh')){
+   tools.open=false;
+   const key=selected();if(key&&new URLSearchParams(location.search).get('view')!=='livestock')remember(key);
+   location.reload();return;
+  }
+  open(b.dataset.frameView||'dashboard');
+  if(b.hasAttribute('data-phone-reports'))requestAnimationFrame(()=>{const reports=doc()?.querySelector('#cfmFinalFront [data-cfm-open="tools"]');if(reports)reports.click();else open('more');});
   if(tools.contains(b))tools.open=false;
  });
 })();</script></body></html>
