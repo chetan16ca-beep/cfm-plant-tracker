@@ -69,6 +69,7 @@ function notificationOptions(payload={}){
 }
 self.addEventListener('message',event=>{
   const d=event.data||{};
+  if(d.type==='CFM_SHIFT_CAPABILITY_V1'){event.ports?.[0]?.postMessage(true);return;}
   // Legacy clients may request immediate activation; leave their open forms undisturbed.
   if(d.type==='SHOW_NOTIFICATION'){
     event.waitUntil(self.registration.showNotification(d.title||'CFM Plant Tracker',notificationOptions(d)));
@@ -81,6 +82,22 @@ self.addEventListener('push',event=>{
 });
 self.addEventListener('notificationclick',event=>{
   event.notification.close();
+  if(event.notification.data?.kind==='cfm-shift-review'){
+    let target;
+    try{
+      const u=new URL(event.notification.data.url,BASE);
+      const review=new URL('department-dashboard.html',BASE);
+      if(u.origin!==review.origin||u.pathname!==review.pathname||u.hash!=='#cfmShiftReview')return;
+      target=u.href;
+    }catch(_){return;}
+    event.waitUntil(clients.matchAll({type:'window',includeUncontrolled:true}).then(list=>{
+      const review=list.find(c=>c.url===target&&'focus' in c);
+      if(review)return review.focus();
+      // Leave existing Work Order and Department Work edits untouched.
+      return clients.openWindow?.(target);
+    }));
+    return;
+  }
   const target=(event.notification.data&&event.notification.data.url)||BASE;
   event.waitUntil(clients.matchAll({type:'window',includeUncontrolled:true}).then(list=>{
     for(const client of list){

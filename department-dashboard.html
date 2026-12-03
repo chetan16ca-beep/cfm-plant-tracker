@@ -72,9 +72,9 @@ async function load(){try{const r=await fetch(URL,{headers:{apikey:KEY,Authoriza
 <h3 style="margin:0 0 6px">5 PM Shift Review · Cutting &amp; Stitching</h3>
 <p style="margin:4px 0">Choose a work date below in the Daily Work Plan. Review saved assigned and done quantities, then enter today's total once per WO.</p>
 <button type="button" id="shiftRefresh" class="primary">Open / Refresh Shift Review</button>
-<button type="button" id="shiftNotify">Enable Desktop Alert</button>
+<button type="button" id="shiftNotify">Enable Phone / PC Alerts</button><button type="button" id="shiftNotifyTest">Send Test Alert</button>
 <p id="shiftStatus" role="status" aria-live="polite"></p><div id="shiftRows"></div>
-<small>Alert: 5:00 PM India time when this ERP dashboard is open and browser notifications are allowed.</small></section><div id="cfmPrintSheet" aria-label="A4 printable work plan"></div><style>#cfmPrintSheet{display:none}@media print{@page{size:A4 landscape;margin:7mm}html,body{margin:0!important;padding:0!important}body>*:not(#cfmPrintSheet){display:none!important}#cfmPrintSheet{display:block!important;color:#111;font:9px/1.12 Arial;width:100%;break-inside:auto}#cfmPrintSheet table{width:100%;border-collapse:collapse;table-layout:fixed}#cfmPrintSheet th,#cfmPrintSheet td{border:1px solid #555;padding:3px 4px;text-align:left;vertical-align:top;overflow-wrap:anywhere}#cfmPrintSheet th{background:#eee!important}#cfmPrintSheet h2{font-size:13px;margin:0 0 3px}#cfmPrintSheet p{margin:2px 0 5px}#cfmPrintSheet tr{break-inside:avoid;page-break-inside:avoid}#cfmPrintSheet th:nth-child(1){width:9%}#cfmPrintSheet th:nth-child(2){width:23%}#cfmPrintSheet th:nth-child(3){width:38%}#cfmPrintSheet th:nth-child(4){width:8%}#cfmPrintSheet th:nth-child(5){width:8%}#cfmPrintSheet th:nth-child(6){width:7%}#cfmPrintSheet th:nth-child(7){width:7%}}</style>
+<small>5:00 PM IST · Phone or PC alert with permission while this Daily Work page is open. When closed, it can catch up after you reopen the page that day.</small></section><div id="cfmPrintSheet" aria-label="A4 printable work plan"></div><style>#cfmPrintSheet{display:none}@media print{@page{size:A4 landscape;margin:7mm}html,body{margin:0!important;padding:0!important}body>*:not(#cfmPrintSheet){display:none!important}#cfmPrintSheet{display:block!important;color:#111;font:9px/1.12 Arial;width:100%;break-inside:auto}#cfmPrintSheet table{width:100%;border-collapse:collapse;table-layout:fixed}#cfmPrintSheet th,#cfmPrintSheet td{border:1px solid #555;padding:3px 4px;text-align:left;vertical-align:top;overflow-wrap:anywhere}#cfmPrintSheet th{background:#eee!important}#cfmPrintSheet h2{font-size:13px;margin:0 0 3px}#cfmPrintSheet p{margin:2px 0 5px}#cfmPrintSheet tr{break-inside:avoid;page-break-inside:avoid}#cfmPrintSheet th:nth-child(1){width:9%}#cfmPrintSheet th:nth-child(2){width:23%}#cfmPrintSheet th:nth-child(3){width:38%}#cfmPrintSheet th:nth-child(4){width:8%}#cfmPrintSheet th:nth-child(5){width:8%}#cfmPrintSheet th:nth-child(6){width:7%}#cfmPrintSheet th:nth-child(7){width:7%}}</style>
 <script>
 (function(){
 const $=id=>document.getElementById(id), fields=[['wo','Work Order'],['party','Company'],['product','Product / Work'],['qty','Ready Qty'],['worker','Employee'],['done','Done Qty'],['pending','Balance Qty'],['remark','Remark']], plan=$('ptasks'),status=t=>$('pstatus').textContent=t;
@@ -380,8 +380,8 @@ function shiftSummarize(records){
   return {name,rows,assigned:sum('assigned'),done:sum('done'),left:sum('left')};
  });
 }
-async function shiftFetch(date){
- const r=await fetch(api+'?plan_date=eq.'+encodeURIComponent(date)+'&select=department,plan', {headers:hdr(),cache:'no-store'});
+async function shiftFetch(date,signal){
+ const r=await fetch(api+'?plan_date=eq.'+encodeURIComponent(date)+'&select=department,plan', {headers:hdr(),cache:'no-store',signal});
  if(!r.ok)throw Error('Cloud review is unavailable (HTTP '+r.status+')');
  return shiftSummarize(await r.json());
 }
@@ -428,31 +428,83 @@ function shiftOpen(date){
  $('cfmShiftReview').scrollIntoView({block:'start',behavior:'smooth'});
  return shiftLoad(date);
 }
+const shiftIsMobile=navigator.userAgentData?.mobile===true||/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+function shiftNoticeUrl(date){
+ const u=new URL('./department-dashboard.html',location.href);u.searchParams.set('dept','Cutting');u.searchParams.set('shiftDate',date);u.hash='cfmShiftReview';return u.href;
+}
+async function shiftActiveWorker(){
+ if(!navigator.serviceWorker)return null;
+ let reg=await navigator.serviceWorker.getRegistration();
+ if(!reg)reg=await navigator.serviceWorker.register('./sw.js');
+ else void reg.update().catch(()=>{});
+ if(!reg?.active){
+  const active=await Promise.race([navigator.serviceWorker.ready,new Promise(resolve=>setTimeout(()=>resolve(null),3500))]);
+  if(active?.active)reg=active;
+ }
+ if(!reg?.active||typeof reg.showNotification!=='function'||typeof MessageChannel==='undefined')return null;
+ return new Promise(resolve=>{
+  const ch=new MessageChannel();
+  const timer=setTimeout(()=>{ch.port1.close();resolve(null);},750);
+  ch.port1.onmessage=e=>{clearTimeout(timer);ch.port1.close();resolve(e.data===true?reg:null);};
+  try{reg.active.postMessage({type:'CFM_SHIFT_CAPABILITY_V1'},[ch.port2]);}
+  catch(_){clearTimeout(timer);ch.port1.close();resolve(null);}
+ });
+}
+async function shiftShowNotice(title,body,date,tag,reg){
+ const url=shiftNoticeUrl(date);
+ const opts={body,tag,icon:new URL('./icons/icon-192.svg',location.href).href,data:{kind:'cfm-shift-review',url}};
+ if(reg===undefined)try{reg=await shiftActiveWorker();}catch(_){reg=null;}
+ if(reg){await reg.showNotification(title,opts);return;}
+ if(shiftIsMobile)throw Error('After saving open work, close all ERP tabs and reopen Daily Work to finish the alert update.');
+ const notice=new Notification(title,opts);
+ notice.onclick=()=>{window.focus();notice.close();void shiftOpen(date);};
+}
 async function shiftNotifyIfDue(){
  if(shiftAttempt||!('Notification' in window)||Notification.permission!=='granted'||shiftStored(shiftEnabledKey)!=='yes')return;
  const clock=shiftClock();
  if(clock.hour<17||shiftPageNotified===clock.date||shiftStored(shiftSentKey)===clock.date)return;
  shiftAttempt=true;
  try{
-  const data=await shiftFetch(clock.date);
+  let body;
+  const abort=new AbortController(), deadline=setTimeout(()=>abort.abort(),7500);
+  try{body=shiftMessage(await shiftFetch(clock.date,abort.signal));}
+  catch(_){body='Shift Review is due. Saved counts are unavailable. Tap to open the review.';}
+  finally{clearTimeout(deadline);}
   if(shiftStored(shiftSentKey)===clock.date)return;
-  const alert=new Notification('CFM · 5 PM Shift Review',{body:shiftMessage(data),tag:'cfm-shift-review-'+clock.date});
-  alert.onclick=()=>{window.focus();alert.close();void shiftOpen(clock.date);};
+  await shiftShowNotice('CFM · 5 PM Shift Review',body,clock.date,'cfm-shift-review-'+clock.date);
   shiftPageNotified=clock.date;shiftSet(shiftSentKey,clock.date);
- }catch(_){/* The next timer or opening the review can retry. Do not display stale totals. */}
+ }catch(_){/* retry on a later visible check; do not mark an alert as sent */}
  finally{shiftAttempt=false}
 }
-$('shiftNotify').onclick=async()=>{
- if(!('Notification' in window))return shiftStatus('Desktop alerts are not supported in this browser. Use Open / Refresh Shift Review.');
+async function shiftEnable(test){
+ if(!('Notification' in window)){shiftStatus('Notifications are not supported here. Open this page in Android Chrome.');return;}
  try{
-  if(await Notification.requestPermission()!=='granted')return shiftStatus('Notifications are not allowed. You can still open the shift review here.');
-  if(!shiftSet(shiftEnabledKey,'yes'))return shiftStatus('This browser could not remember the alert preference.');
-  shiftStatus('5 PM desktop alert enabled on this browser while the dashboard stays open.');
-  await shiftNotifyIfDue();
- }catch(_){shiftStatus('Could not enable desktop alerts on this browser.');}
-};
+  if(Notification.permission==='denied'){shiftStatus('Notifications are blocked. Allow them in Chrome site settings and Android notification settings.');return;}
+  if(Notification.permission!=='granted'&&await Notification.requestPermission()!=='granted'){shiftStatus('Notifications not allowed. Review is still available here.');return;}
+  let worker=null;
+  try{worker=await shiftActiveWorker();}catch(_){}
+  if(shiftIsMobile&&!worker)throw Error('After saving open work, close all ERP tabs and reopen Daily Work to finish the alert update.');
+  if(!shiftSet(shiftEnabledKey,'yes'))throw Error('This browser could not remember the preference.');
+  if(test){
+   await shiftShowNotice('CFM · Test Alert','Phone / PC alerts work here. Tap to open Shift Review.',shiftClock().date,'cfm-shift-test',worker);
+   shiftStatus('Test sent. Check your notifications. The 5 PM alert is enabled while this page is open.');
+  }else{
+   shiftStatus('5 PM alert enabled while Daily Work is open. Use Send Test Alert to check this device.');
+   await shiftNotifyIfDue();
+  }
+ }catch(e){shiftStatus(e?.message||'Could not enable alerts on this device.');}
+}
+$('shiftNotify').onclick=()=>void shiftEnable(false);
+$('shiftNotifyTest').onclick=()=>void shiftEnable(true);
 setInterval(()=>void shiftNotifyIfDue(),60000);
 window.addEventListener('focus',()=>void shiftNotifyIfDue());
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)void shiftNotifyIfDue();});
+window.addEventListener('hashchange',()=>{if(location.hash==='#cfmShiftReview')void shiftOpen(shiftReviewDate());});
+function shiftReviewDate(){
+ const requested=new URLSearchParams(location.search).get('shiftDate');
+ return typeof requested==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(requested)&&requested<=shiftClock().date?requested:shiftClock().date;
+}
+if(location.hash==='#cfmShiftReview')setTimeout(()=>void shiftOpen(shiftReviewDate()),0);
 void shiftNotifyIfDue();
 
 const oldRender=render;render=function(){oldRender();refreshOrders()};refreshOrders();window.cfmLoadWorkOnOpen=loadPlan;
