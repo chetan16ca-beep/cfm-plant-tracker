@@ -1,16 +1,1 @@
-/* Shared screen motion: no layout or persistence changes. */
-@media screen and (prefers-reduced-motion:no-preference){
- body.cfm-motion-page > :is(header,main){animation:cfm-screen-enter .24s cubic-bezier(.18,.72,.22,1)}
- body.cfm-motion-page > main > :is(section,.cards):nth-of-type(-n+3){animation:cfm-section-enter .26s ease-out}
- #cfmWorkNav :is(button,a),#cfmFinalFront :is(button,a),body.cfm-motion-page :is(button,[role=tab],.card){transition:background-color 150ms ease,border-color 150ms ease,box-shadow 150ms ease,color 150ms ease}
- #cfmWorkNav :is(button,a):active,#cfmFinalFront :is(button,a):active,body.cfm-motion-page :is(button,[role=tab],.card):active{filter:brightness(.93)}
- #cfmWorkNav :is(button,a):focus-visible,#cfmFinalFront :is(button,a):focus-visible,body.cfm-motion-page :is(button,[role=tab],.card):focus-visible{outline-offset:2px}
- #cfmFinalFront [data-cfm-pane]:not([hidden]),#cfmFinalFront #cfmDeptFirst:not([hidden]){animation:cfm-panel-enter .19s ease-out}
- [id^="view-"].active > :is(header,section,h2):first-child:not(#cfmFinalFront){animation:cfm-screen-enter .2s ease-out}
- dialog[open],[role="dialog"][aria-hidden="false"]{animation:cfm-panel-enter .2s ease-out}
- details[open] > summary + :not(script,style){animation:cfm-section-enter .16s ease-out}
- @media (hover:hover) and (pointer:fine){#cfmWorkNav :is(button,a):hover,#cfmFinalFront :is(button,a):hover,body.cfm-motion-page :is(button,[role=tab],.card):hover{box-shadow:0 2px 8px #24446220}}
- @keyframes cfm-screen-enter{from{opacity:.74;translate:0 3px}to{opacity:1;translate:0 0}}
- @keyframes cfm-section-enter{from{opacity:.66}to{opacity:1}}
- @keyframes cfm-panel-enter{from{opacity:.6}to{opacity:1}}
-}
+/* Shared exploratory page transitions retired; Factory Floor motion is dashboard-only. */

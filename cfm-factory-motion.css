@@ -1,78 +1,71 @@
-#cfmFactoryMotion{margin:7px 12px 9px;padding:13px 15px 11px;border:1px solid #cfdee9;border-radius:13px;color:#173247;background:linear-gradient(126deg,#f5fafc,#fff 58%);box-sizing:border-box}
-#cfmFactoryMotion .fm-head{display:flex;gap:8px 12px;align-items:center;flex-wrap:wrap;margin:0 0 10px}
-#cfmFactoryMotion .fm-head>div:first-child{margin-right:auto}
-#cfmFactoryMotion .fm-head small{font:700 9px/1 system-ui;letter-spacing:.14em;color:#526b7a}
-#cfmFactoryMotion h3{font:740 17px/1.22 system-ui;margin:2px 0;color:#193347}
-#cfmFactoryMotion .fm-indicator{display:inline-flex;align-items:center;gap:6px;color:#506779;font:600 10px/1.2 system-ui}
-#cfmFactoryMotion .fm-indicator::before{content:'';width:6px;height:6px;border-radius:100%;background:#8195a2}
-#cfmFactoryMotion .fm-indicator[data-live="true"]::before{background:#12825d;animation:fm-beacon 2.8s ease-out infinite}
-#cfmFactoryMotion .fm-preview{background:#fff!important;border:1px solid #9eb7c9!important;border-radius:8px!important;color:#254b65!important;padding:7px 9px!important;font:700 10px/1.1 system-ui;white-space:nowrap}
-#cfmFactoryMotion .fm-preview:focus-visible{outline:2px solid #2366af;outline-offset:2px}
-#cfmFactoryMotion .fm-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;position:relative;isolation:isolate}
-#cfmFactoryMotion .fm-grid::before{position:absolute;z-index:-1;content:'';left:6%;right:6%;top:51%;height:3px;background:linear-gradient(90deg,#b9d5e1 28%,#4ea9ab 49%,#b9d5e1 70%);background-size:250% 100%;background-position:100% 0}
-#cfmFactoryMotion[data-live="true"] .fm-grid::before{animation:fm-belt 4.1s linear infinite}
-@keyframes fm-belt{to{background-position:0 0}}
-#cfmFactoryMotion .fm-tile{min-width:0;text-align:center;background:#fff;border:1px solid #e1ebf1;border-radius:10px;color:var(--fm-accent);padding:1px 1px 7px;overflow:hidden}
-#cfmFactoryMotion .fm-tile svg{display:block;width:min(100%,104px);height:auto;margin:0 auto;overflow:hidden}
-#cfmFactoryMotion .fm-tile strong{display:block;font:720 11px/1.2 system-ui;color:#274459;overflow-wrap:normal;hyphens:none}
-#cfmFactoryMotion .fm-soft{fill:currentColor;fill-opacity:.12}
-#cfmFactoryMotion .fm-ground,#cfmFactoryMotion .fm-site{opacity:.32}
-#cfmFactoryMotion .fm-thread{stroke-dasharray:3 3;opacity:.73}
-#cfmFactoryMotion .fm-wheel{fill:white}
-#cfmFactoryMotion .fm-playing{border-color:var(--fm-accent);background:#f4f9fc}
-#cfmFactoryMotion .fm-message{margin:8px 0 0;font:550 11px/1.25 system-ui;color:#486174;min-height:14px}
-#cfmFactoryMotion .fm-playing .fm-cut{animation:fm-cut 960ms ease-in-out both}
-#cfmFactoryMotion .fm-playing .fm-needle{animation:fm-needle 165ms linear 5}
-#cfmFactoryMotion .fm-playing .fm-thread{animation:fm-thread 520ms linear 2}
-#cfmFactoryMotion .fm-playing .fm-left{transform-origin:29px 23px;animation:fm-left 900ms ease-in-out both}
-#cfmFactoryMotion .fm-playing .fm-right{transform-origin:75px 23px;animation:fm-right 900ms ease-in-out both}
-#cfmFactoryMotion .fm-playing .fm-truck{animation:fm-drive 970ms ease-in-out both}
-@keyframes fm-cut{0%{transform:translate(-16px,4px) rotate(-5deg)}45%{transform:translate(0,3px)}85%{transform:translate(18px,-1px) rotate(4deg)}100%{transform:translate(18px,-1px)}}
-@keyframes fm-needle{50%{transform:translateY(7px)}}
-@keyframes fm-thread{to{stroke-dashoffset:-12}}
-@keyframes fm-left{0%{transform:rotate(-17deg)}65%,100%{transform:rotate(20deg)}}
-@keyframes fm-right{0%{transform:rotate(17deg)}65%,100%{transform:rotate(-20deg)}}
-@keyframes fm-drive{0%{transform:translateX(-5px)}80%,100%{transform:translateX(28px)}}
-@keyframes fm-beacon{0%{box-shadow:0 0 0 0 #12825d55}53%,100%{box-shadow:0 0 0 5px #12825d00}}
-@media(max-width:520px){#cfmFactoryMotion{margin-left:7px;margin-right:7px;padding:10px 8px}#cfmFactoryMotion .fm-grid{gap:4px}#cfmFactoryMotion .fm-tile strong{font-size:10px}#cfmFactoryMotion .fm-head{column-gap:8px}#cfmFactoryMotion h3{font-size:15px}}
+/* Factory Floor is an illustrated dashboard scene, not shipment tracking. */
+#cfmFactoryMotion{--fm-ice:#89dfe1;position:relative;margin:9px 11px 11px;padding:14px 15px 12px;border:1px solid #23465a;border-radius:16px;background:radial-gradient(ellipse at 80% 8%,#174250 0%,transparent 49%),linear-gradient(128deg,#122c40,#0d2234);color:#e7f5fb;box-shadow:0 8px 24px #142b4930;isolation:isolate}
+#cfmFactoryMotion .fm-header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 12px;background:none;color:inherit;padding:0;border:0}
+#cfmFactoryMotion .fm-eyebrow{color:#a7cede;font:750 9px/1.1 system-ui;letter-spacing:.15em}
+#cfmFactoryMotion h3{margin:3px 0 0!important;color:#f5fbff!important;font:780 clamp(19px,2.1vw,25px)/1 system-ui;letter-spacing:-.03em}
+#cfmFactoryMotion .fm-actions{display:flex;gap:5px;flex:none}
+#cfmFactoryMotion .fm-actions button{border:1px solid #557586!important;border-radius:7px!important;background:#143548!important;color:#e4f5fa!important;min-height:31px;padding:5px 9px!important;font:700 11px/1 system-ui}
+#cfmFactoryMotion .fm-actions button:hover{background:#224c5c!important}
+#cfmFactoryMotion .fm-actions button:focus-visible{outline:2px solid #a7f3eb;outline-offset:2px}
+#cfmFactoryMotion .fm-scene{position:relative;overflow:hidden;border-radius:12px;border:1px solid #3c5b6b;background-color:#183748;background-image:linear-gradient(#c4ffff0c 1px,transparent 1px),linear-gradient(90deg,#c4ffff0c 1px,transparent 1px);background-size:16px 16px}
+#cfmFactoryMotion .fm-rail{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:0;overflow:visible}
+#cfmFactoryMotion .fm-rail-base{stroke:#385e73;stroke-width:8;stroke-linejoin:round;stroke-linecap:round;fill:none}
+#cfmFactoryMotion .fm-rail-accent{stroke:#a9cfd4;stroke-width:1.4;stroke-dasharray:4 6;stroke-linecap:round;stroke-linejoin:round;fill:none}
+#cfmFactoryMotion .fm-stations{position:relative;z-index:1;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:11px;padding:10px 12px 9px;border-radius:10px}
+#cfmFactoryMotion .fm-bay{display:grid;grid-template-rows:13px minmax(30px,1fr) 24px 19px;grid-template-columns:minmax(0,1fr);justify-items:center;position:relative;min-width:0;padding:5px 2px 1px;color:#dcecf2}
+#cfmFactoryMotion .fm-step{justify-self:start;color:#a7c7d6;font:780 9px/1 ui-monospace,monospace;letter-spacing:.06em}
+#cfmFactoryMotion .fm-machine{display:grid;place-items:center;width:100%;position:relative;min-width:0;background:#23495c;border:1px solid #527485;border-radius:10px 10px 4px 4px;box-shadow:inset 0 -5px #17384b;overflow:hidden}
+#cfmFactoryMotion .fm-machine svg{width:min(100%,114px);height:auto;display:block;overflow:hidden}
+#cfmFactoryMotion .fm-dock{width:9px;height:9px;align-self:center;border-radius:100%;background:#c5e1de;border:2px solid #3b6572;box-shadow:0 0 0 1px #d6edf4}
+#cfmFactoryMotion .fm-bay strong{align-self:center;text-align:center;color:#e5f4fa;font:750 clamp(8px,1vw,12px)/1.1 system-ui;letter-spacing:-.015em}
+#cfmFactoryMotion .fm-bay.fm-working .fm-machine{color:#dbfffa;background:#266171;border-color:#92dfd4;box-shadow:inset 0 -5px #1a4354,0 0 10px #73e6cb4d}
+#cfmFactoryMotion .fm-bay.fm-working .fm-step{color:#a5f3e7}
+#cfmFactoryMotion .fm-bay.fm-saved .fm-machine{color:#f6ffe6;background:#506335;border-color:#d6ec8c;box-shadow:inset 0 -5px #364e31,0 0 10px #deff7552}
+#cfmFactoryMotion .fm-bay.fm-saved strong{color:#f1ffcf}
+#cfmFactoryMotion .fm-soft{fill:currentColor;fill-opacity:.15}
+#cfmFactoryMotion .fm-ground,#cfmFactoryMotion .fm-site{opacity:.43}
+#cfmFactoryMotion .fm-thread{stroke-dasharray:3 3;opacity:.75}
+#cfmFactoryMotion .fm-wheel{fill:#1b3b50}
+#cfmFactoryMotion .fm-cargo{position:absolute;z-index:3;left:0;top:0;display:grid;place-items:center;width:25px;height:23px;border-radius:7px;border:1px solid #b8fff2;background:#96eee0;color:#174558;pointer-events:none;box-shadow:0 2px 5px #0b203ac0;transform:translate(calc(var(--cargo-x,0px) - 50%),calc(var(--cargo-y,0px) - 50%));transition:transform .62s cubic-bezier(.28,.8,.23,1),opacity .35s ease;}
+#cfmFactoryMotion .fm-cargo[hidden]{display:none!important}
+#cfmFactoryMotion .fm-cargo.fm-jump{transition:none!important}
+#cfmFactoryMotion .fm-cargo[data-depart="true"]{opacity:0;transition-delay:0s,.68s}
+#cfmFactoryMotion .fm-cargo svg{width:18px;height:16px}
+#cfmFactoryMotion .fm-cargo .fm-form{display:none}
+#cfmFactoryMotion .fm-cargo[data-form="fabric"] .fabric,#cfmFactoryMotion .fm-cargo[data-form="bag"] .bag,#cfmFactoryMotion .fm-cargo[data-form="carton"] .carton{display:inline}
+#cfmFactoryMotion .fm-foot{display:flex;flex-wrap:wrap;justify-content:space-between;gap:7px 15px;padding-top:9px}
+#cfmFactoryMotion .fm-story,#cfmFactoryMotion .fm-save{display:flex;flex-wrap:wrap;align-items:center;gap:4px 7px}
+#cfmFactoryMotion .fm-story>span{color:#a6eee5;background:#1c555c;border-radius:4px;padding:3px 5px;font:800 8px/1 system-ui;letter-spacing:.085em}
+#cfmFactoryMotion .fm-caption{color:#f3faff;font:740 11px/1.15 system-ui}
+#cfmFactoryMotion .fm-save>span{color:#a9cddd;font:580 10px/1.2 system-ui}
+#cfmFactoryMotion .fm-indicator::before{content:'';display:inline-block;width:5px;height:5px;border-radius:50%;margin-right:5px;vertical-align:1px;background:#a7bfce}
+#cfmFactoryMotion .fm-indicator[data-live="true"]::before{background:#a1e7a1}
+#cfmFactoryMotion .fm-save .fm-saved-text{color:#d9edc4}
+#cfmFactoryMotion .fm-saved-text:not(:empty)::before{content:'·';margin-right:6px;color:#9dbcbd}
+#cfmFactoryMotion :is(.fm-working,.fm-saved) svg .fm-cut{animation:fm-work-cut .94s ease-in-out both}
+#cfmFactoryMotion :is(.fm-working,.fm-saved) .fm-needle{animation:fm-work-stitch 150ms ease-in-out 5}
+#cfmFactoryMotion :is(.fm-working,.fm-saved) .fm-spark{animation:fm-work-spark 180ms ease-in-out 4}
+#cfmFactoryMotion :is(.fm-working,.fm-saved) .fm-left{transform-origin:29px 23px;animation:fm-work-flap .88s ease both}
+#cfmFactoryMotion :is(.fm-working,.fm-saved) .fm-right{transform-origin:75px 23px;animation:fm-work-flap .88s ease both}
+#cfmFactoryMotion :is(.fm-working,.fm-saved) .fm-tag{animation:fm-work-tag .9s ease both}
+#cfmFactoryMotion :is(.fm-working,.fm-saved) .fm-truck{animation:fm-work-truck .95s .25s ease-in-out both}
+@keyframes fm-work-cut{0%{transform:translate(-9px,3px)}58%{transform:translateX(12px)}100%{transform:translate(18px,-1px)}}
+@keyframes fm-work-stitch{50%{transform:translateY(6px)}}
+@keyframes fm-work-spark{50%{opacity:.22;transform:translateX(4px)}}
+@keyframes fm-work-flap{0%{scale:1 1}78%,100%{scale:1 .15}}
+@keyframes fm-work-tag{0%{transform:translateY(-15px);opacity:.25}76%,100%{transform:translateY(0);opacity:1}}
+@keyframes fm-work-truck{0%{transform:translateX(-3px)}100%{transform:translateX(27px)}}
+@media(max-width:650px){
+ #cfmFactoryMotion{margin:7px 6px;padding:10px 8px 9px}
+ #cfmFactoryMotion .fm-head{margin-bottom:8px}
+ #cfmFactoryMotion .fm-stations{grid-template-columns:repeat(4,minmax(0,1fr));gap:5px 8px;padding:7px 8px}
+ #cfmFactoryMotion .fm-bay{grid-template-rows:12px minmax(29px,1fr) 23px 18px}
+ #cfmFactoryMotion .fm-bay:nth-child(5){grid-row:2;grid-column:4}
+ #cfmFactoryMotion .fm-bay:nth-child(6){grid-row:2;grid-column:3}
+ #cfmFactoryMotion .fm-bay:nth-child(7){grid-row:2;grid-column:2}
+ #cfmFactoryMotion .fm-bay strong{font-size:clamp(9px,2.65vw,11px)}
+ #cfmFactoryMotion .fm-foot{gap:5px}
+ #cfmFactoryMotion .fm-header{margin-bottom:8px}
+}
 @media(prefers-reduced-motion:reduce){#cfmFactoryMotion *,#cfmFactoryMotion *::before{animation:none!important;transition:none!important}}
 @media print{#cfmFactoryMotion{display:none!important}}
-
-#cfmFactoryMotion .fm-playing .fm-spark{animation:fm-sparks 160ms ease-in-out 5}
-#cfmFactoryMotion .fm-playing .fm-tag{animation:fm-tag 960ms ease-out both}
-@keyframes fm-sparks{50%{opacity:.22;transform:translateX(4px)}}
-@keyframes fm-tag{0%{transform:translateY(-18px);opacity:.25}72%,100%{transform:translateY(0);opacity:1}}
-@media(max-width:520px){#cfmFactoryMotion .fm-tile strong{font-size:clamp(7px,2.25vw,10px);letter-spacing:-.016em;min-height:20px;display:grid;place-items:center}#cfmFactoryMotion .fm-tile{padding-bottom:4px}}
-
-
-#cfmFactoryMotion .fm-grid::before{animation:fm-belt 5.6s linear infinite}
-#cfmFactoryMotion .fm-tile:not(.fm-playing) svg{animation:fm-idle-icon 10.5s ease-in-out infinite}
-@keyframes fm-idle-icon{0%,16%,100%{transform:translateY(0);opacity:.92}5%{transform:translateY(-2px);opacity:1}9%{transform:translateY(-1px);opacity:1}}
-@media(max-width:520px){#cfmFactoryMotion{margin:6px 4px;padding:9px 5px}#cfmFactoryMotion .fm-grid{gap:2px}#cfmFactoryMotion .fm-tile{padding-inline:0;border-radius:6px}#cfmFactoryMotion .fm-tile strong{padding:0 1px;font-size:clamp(7.2px,2.25vw,10px);min-height:23px;line-height:1.1;}#cfmFactoryMotion .fm-message{font-size:10px}}
-@media(prefers-reduced-motion:reduce){#cfmFactoryMotion *,#cfmFactoryMotion *::before{animation:none!important;transition:none!important}}
-#cfmFactoryMotion .fm-tile:nth-child(2):not(.fm-playing) svg{animation-delay:1.5s}
-#cfmFactoryMotion .fm-tile:nth-child(3):not(.fm-playing) svg{animation-delay:3s}
-#cfmFactoryMotion .fm-tile:nth-child(4):not(.fm-playing) svg{animation-delay:4.5s}
-#cfmFactoryMotion .fm-tile:nth-child(5):not(.fm-playing) svg{animation-delay:6s}
-#cfmFactoryMotion .fm-tile:nth-child(6):not(.fm-playing) svg{animation-delay:7.5s}
-#cfmFactoryMotion .fm-tile:nth-child(7):not(.fm-playing) svg{animation-delay:9s}
-@media screen and (prefers-reduced-motion:no-preference){
- #cfmFactoryMotion .fm-tile{border-color:#d9e9ef;background:linear-gradient(165deg,#fff 30%,#f3f8fa);transition:border-color .2s ease,box-shadow .2s ease}
- #cfmFactoryMotion .fm-playing{border-color:var(--fm-accent);box-shadow:inset 0 -2px var(--fm-accent);background:#fff}
- #cfmFactoryMotion .fm-tile.fm-cut:not(.fm-playing) svg .fm-cut{animation:cfm-idle-cut 11.9s ease-in-out 0s infinite}
- #cfmFactoryMotion .fm-tile.fm-stitch:not(.fm-playing) svg .fm-needle{animation:cfm-idle-stitch 11.9s ease-in-out 1.7s infinite}
- #cfmFactoryMotion .fm-tile.fm-thread:not(.fm-playing) svg .fm-cut{animation:cfm-idle-cut 11.9s ease-in-out 3.4s infinite}
- #cfmFactoryMotion .fm-tile.fm-finish:not(.fm-playing) svg .fm-spark{animation:cfm-idle-spark 11.9s ease-in-out 5.1s infinite}
- #cfmFactoryMotion .fm-tile.fm-pack:not(.fm-playing) svg .fm-left{animation:cfm-idle-flap 11.9s ease-in-out 6.8s infinite}
- #cfmFactoryMotion .fm-tile.fm-pack:not(.fm-playing) svg .fm-right{animation:cfm-idle-flap 11.9s ease-in-out 6.8s infinite}
- #cfmFactoryMotion .fm-tile.fm-label:not(.fm-playing) svg .fm-tag{animation:cfm-idle-tag 11.9s ease-in-out 8.5s infinite}
- #cfmFactoryMotion .fm-tile.fm-send:not(.fm-playing) svg .fm-truck{animation:cfm-idle-truck 11.9s ease-in-out 10.2s infinite}
- #cfmFactoryMotion .fm-left{transform-origin:29px 23px}
- #cfmFactoryMotion .fm-right{transform-origin:75px 23px}
- @keyframes cfm-idle-cut{0%,13%,100%{transform:translateX(0)}7%{transform:translateX(11px)}}
- @keyframes cfm-idle-stitch{0%,7%,14%,100%{transform:translateY(0)}3%,10%{transform:translateY(5px)}}
- @keyframes cfm-idle-spark{0%,12%,100%{opacity:1}6%{opacity:.25;transform:translateX(3px)}}
- @keyframes cfm-idle-flap{0%,13%,100%{scale:1 1}7%{scale:1 .55}}
- @keyframes cfm-idle-tag{0%,13%,100%{transform:translateY(0)}7%{transform:translateY(-8px)}}
- @keyframes cfm-idle-truck{0%,14%,100%{transform:translateX(0)}8%{transform:translateX(18px)}}
-}
