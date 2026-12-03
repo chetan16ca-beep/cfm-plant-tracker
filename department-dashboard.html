@@ -21,7 +21,7 @@ async function load(){try{const r=await fetch(URL,{headers:{apikey:KEY,Authoriza
 <style>
 #planner input,#planner select,#planner button{font:inherit;padding:8px;border-radius:6px;border:1px solid #bdcbd6}#planner button{cursor:pointer;background:#126484;color:white;border:0;margin:3px}#planner .task{border:1px solid #d6e2ea;padding:10px;margin:8px 0;border-radius:9px;display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:7px}#planner .task label{display:flex;flex-direction:column;font-size:12px}#planner .task input{width:100%;box-sizing:border-box}#planner .danger{background:#a43d36}#printFrame{position:absolute;width:0;height:0;border:0}
 </style>
-<style>.quickActions{position:sticky;bottom:0;background:#fff;padding:10px;border:1px solid #ddd;z-index:2}.quickActions button{padding:9px;background:#176b89;color:white;border:0;border-radius:6px;margin:3px}</style><div class="quickActions"><button onclick="document.getElementById('psave').click()">Save Work Plan</button><button onclick="document.getElementById('pprint').click()">A4 Print Selected Work</button></div><section id="planner"><h3>Daily Department Work • Order / Ready / Done / Balance</h3><label>Date <input id="pdate" type="date"></label> <label>Department <select id="pdept"><option>Cutting</option><option>Stitching</option><option>Packing</option><option>Delivery</option></select></label><p><label>Pending Work Order <select id="pwo"><option value="">Select WO…</option></select></label> <button id="paddwo">+ Add Selected WO</button> <button id="padd">+ Manual Entry</button></p><div id="ptasks"></div><p><button id="psave">☁ Save / Update Cloud</button> <button id="pload">↻ Load Cloud Plan</button> <button id="pprint">🖨 Department A4 Print</button> <button id="pcombined" type="button">🖨 All 4 Departments · One A4</button></p><div id="pstatus" role="status"></div><small>Editing a plan changes only the daily plan, not Cutting, Stitching, Packing, Dispatch, Stock or Bill OK records. Plans are shared across devices when Cloud Save succeeds.</small></section><div id="cfmPrintSheet" aria-label="A4 printable work plan"></div><style>#cfmPrintSheet{display:none}@media print{@page{size:A4 landscape;margin:7mm}html,body{margin:0!important;padding:0!important}body>*:not(#cfmPrintSheet){display:none!important}#cfmPrintSheet{display:block!important;color:#111;font:9px/1.12 Arial;width:100%;break-inside:auto}#cfmPrintSheet table{width:100%;border-collapse:collapse;table-layout:fixed}#cfmPrintSheet th,#cfmPrintSheet td{border:1px solid #555;padding:3px 4px;text-align:left;vertical-align:top;overflow-wrap:anywhere}#cfmPrintSheet th{background:#eee!important}#cfmPrintSheet h2{font-size:13px;margin:0 0 3px}#cfmPrintSheet p{margin:2px 0 5px}#cfmPrintSheet tr{break-inside:avoid;page-break-inside:avoid}#cfmPrintSheet th:nth-child(1){width:9%}#cfmPrintSheet th:nth-child(2){width:23%}#cfmPrintSheet th:nth-child(3){width:38%}#cfmPrintSheet th:nth-child(4){width:8%}#cfmPrintSheet th:nth-child(5){width:8%}#cfmPrintSheet th:nth-child(6){width:7%}#cfmPrintSheet th:nth-child(7){width:7%}}</style>
+<style>.quickActions{position:sticky;bottom:0;background:#fff;padding:10px;border:1px solid #ddd;z-index:2}.quickActions button{padding:9px;background:#176b89;color:white;border:0;border-radius:6px;margin:3px}</style><div class="quickActions"><button onclick="document.getElementById('psave').click()">Save Work Plan</button><button onclick="document.getElementById('pprint').click()">A4 Print Selected Work</button></div><section id="planner"><h3>Daily Department Work • Order / Ready / Done / Balance</h3><label>Date <input id="pdate" type="date"></label> <label>Department <select id="pdept"><option>Cutting</option><option>Stitching</option><option>Packing</option><option>Delivery</option></select></label><p><label>Pending Work Order <select id="pwo"><option value="">Select WO…</option></select></label> <button id="paddwo">+ Add Selected WO</button> <button id="padd">+ Manual Entry</button></p><div id="ptasks"></div><p><button id="psave">☁ Save / Update Cloud</button> <button id="pload">↻ Load Cloud Plan</button> <button id="pprint">🖨 Department A4 Print</button> <button id="pcombined" type="button">🖨 All 4 Departments · Compact A4</button></p><div id="pstatus" role="status"></div><small>Editing a plan changes only the daily plan, not Cutting, Stitching, Packing, Dispatch, Stock or Bill OK records. Plans are shared across devices when Cloud Save succeeds.</small></section><div id="cfmPrintSheet" aria-label="A4 printable work plan"></div><style>#cfmPrintSheet{display:none}@media print{@page{size:A4 landscape;margin:7mm}html,body{margin:0!important;padding:0!important}body>*:not(#cfmPrintSheet){display:none!important}#cfmPrintSheet{display:block!important;color:#111;font:9px/1.12 Arial;width:100%;break-inside:auto}#cfmPrintSheet table{width:100%;border-collapse:collapse;table-layout:fixed}#cfmPrintSheet th,#cfmPrintSheet td{border:1px solid #555;padding:3px 4px;text-align:left;vertical-align:top;overflow-wrap:anywhere}#cfmPrintSheet th{background:#eee!important}#cfmPrintSheet h2{font-size:13px;margin:0 0 3px}#cfmPrintSheet p{margin:2px 0 5px}#cfmPrintSheet tr{break-inside:avoid;page-break-inside:avoid}#cfmPrintSheet th:nth-child(1){width:9%}#cfmPrintSheet th:nth-child(2){width:23%}#cfmPrintSheet th:nth-child(3){width:38%}#cfmPrintSheet th:nth-child(4){width:8%}#cfmPrintSheet th:nth-child(5){width:8%}#cfmPrintSheet th:nth-child(6){width:7%}#cfmPrintSheet th:nth-child(7){width:7%}}</style>
 <script>
 (function(){
 const $=id=>document.getElementById(id), fields=[['wo','Work Order'],['party','Company'],['product','Product / Work'],['qty','Ready Qty'],['worker','Worker'],['done','Done Qty'],['pending','Balance Qty'],['remark','Remark']], plan=$('ptasks'),status=t=>$('pstatus').textContent=t;
@@ -90,26 +90,48 @@ $('pprint').onclick=()=>{
 
 // Read-only consolidated assignment sheet. Never saves or modifies ERP quantities.
 $('pcombined').onclick=async()=>{
- status('Loading latest Cloud progress for combined A4 sheet…');
+ const button=$('pcombined'), planDate=$('pdate').value;
+ if(button.disabled)return;
+ if(!planDate)return status('Select a plan date before printing.');
+ button.disabled=true;
+ status('Loading latest saved Cloud progress for compact A4…');
  try{
   const cloud=await fetch(URL,{headers:{apikey:KEY,Authorization:'Bearer '+KEY,'x-cfm-key':'EAGLE-CFM-28'},cache:'no-store'});
   if(!cloud.ok)throw Error('Main Cloud HTTP '+cloud.status);
-  const snapshots=await cloud.json();if(!snapshots.length)throw Error('Main Cloud record missing');
-  state=snapshots[0].payload||{};
+  const snapshots=await cloud.json();
+  if(!snapshots.length||!Array.isArray(snapshots[0]?.payload?.pending))throw Error('Main Cloud work orders missing');
+  state=snapshots[0].payload;
   await refreshCutPlans();
-  const active=(Array.isArray(state.pending)?state.pending:[]).filter(x=>!['DISPATCHED','CLOSED','CANCELLED','DELIVERED'].includes(String(x.status||'').toUpperCase()));
+  const active=state.pending.filter(x=>!['DISPATCHED','CLOSED','CANCELLED','CANCELED','DELIVERED'].includes(String(x.status||'').trim().toUpperCase()));
   const work=active.map(x=>({x,ready:['Cutting','Stitching','Packing','Delivery'].map(d=>autoReady(x,d))})).filter(z=>z.ready.some(n=>n>0));
   if(!work.length)return status('No active department work to print.');
-  const headers=['WO','Company / Product','Order','Cutting','Stitching','Packing','Delivery','Remark'].map(h=>'<th>'+esc(h)+'</th>').join('');
-  const body=work.map(({x,ready})=>'<tr><td>'+esc(x.workNo)+'</td><td><div class="cfm-print-party">'+esc(x.party)+'</div><div class="cfm-print-product">'+esc(x.description)+'</div></td><td>'+esc(num(x.orderQty))+'</td>'+ready.map(n=>'<td>'+(n?esc(n):'–')+'</td>').join('')+'<td>_____</td></tr>').join('');
-  const print=$('cfmPrintSheet');
-  print.className='combined-a4-print';print.dataset.count=String(work.length);
-  print.innerHTML='<h2>EAGLE FILTRATION • DAILY COMBINED PRODUCTION PLAN</h2><p>Date: '+esc($('pdate').value)+' | Shift: 9 AM – 6 PM | Work Orders: '+work.length+' | Quantities = Ready to assign by department</p><table><thead><tr>'+headers+'</tr></thead><tbody>'+body+'</tbody></table><p>Cutting → Stitching → Packing → Delivery | Prepared By: __________ | Checked By: __________</p>';
-  print.style.setProperty('--print-font',work.length>45?'7px':work.length>28?'8px':'9px');
-  status('Combined sheet ready: '+work.length+' WOs. Review print page count; large lists may need more than one A4 page.');
-  window.print();
+  const checked=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date())+' IST';
+  const headers=['WO','Company / Product','Order Qty','Cutting','Stitching','Packing','Delivery','Remark'].map(x=>'<th scope="col">'+esc(x)+'</th>').join('');
+  const body=work.map(({x,ready})=>'<tr><td class="wo">'+esc(x.workNo)+'</td><td><b>'+esc(x.party||'')+'</b><div>'+esc(x.description||'')+'</div></td><td>'+esc(num(x.orderQty))+'</td>'+ready.map(n=>'<td>'+(n?esc(n):'–')+'</td>').join('')+'<td></td></tr>').join('');
+  const frame=document.createElement('iframe');
+  document.getElementById('cfmCompactCombinedFrame')?.remove();
+  frame.id='cfmCompactCombinedFrame';
+  frame.title='Compact A4 combined production plan';
+  frame.setAttribute('aria-hidden','true');
+  frame.tabIndex=-1;
+  frame.style.cssText='position:fixed;left:-1200px;top:0;width:1122px;height:794px;border:0;pointer-events:none';
+  frame.addEventListener('load',()=>{
+   try{
+    const target=frame.contentWindow;
+    if(!target)throw Error('Print frame not ready');
+    status('Compact A4 is ready: '+work.length+' work orders. Cloud checked '+checked+'.');
+    target.focus();
+    target.print();
+   }catch(e){status('Print dialog did not open: '+e.message+'; no data changed.')}
+  },{once:true});
+  frame.srcdoc='<!doctype html><html lang="en"><head><meta charset="utf-8"><title>CFM Compact Combined Production Plan</title><style>'+
+   '@page{size:A4 landscape;margin:6mm 8mm}*{box-sizing:border-box}body{margin:0;font:10.5px/1.24 Arial,sans-serif;color:#141414}h1{font-size:15px;line-height:1.2;margin:0 0 4px}p{margin:0 0 6px}.note{font-size:9.5px}table{width:100%;border-collapse:collapse;table-layout:fixed}thead{display:table-header-group}tr{break-inside:avoid;page-break-inside:avoid}th,td{border:.7px solid #737373;padding:2px 4px;vertical-align:middle;text-align:center}th{font-weight:700}th:nth-child(2),td:nth-child(2),td:last-child{text-align:left}td:nth-child(2){overflow-wrap:anywhere}.wo{white-space:nowrap}footer{margin-top:6px;break-inside:avoid}'+
+   '</style></head><body><h1>EAGLE FILTRATION · DAILY COMBINED PRODUCTION PLAN</h1><p><b>Plan:</b> '+esc(planDate)+' &nbsp; | &nbsp; <b>Work orders:</b> '+work.length+' &nbsp; | &nbsp; <b>Cloud checked:</b> '+esc(checked)+'</p><p class="note">Department quantities show work ready to assign from the latest saved progress. A dash means none ready.</p><table><colgroup><col style="width:9%"><col style="width:43%"><col style="width:7%"><col style="width:8%"><col style="width:8%"><col style="width:8%"><col style="width:8%"><col style="width:9%"></colgroup><thead><tr>'+headers+'</tr></thead><tbody>'+body+'</tbody></table><footer>Prepared by: __________________ &nbsp;&nbsp;&nbsp; Checked by: __________________</footer></body></html>';
+  document.body.append(frame);
  }catch(e){status('Combined print stopped: '+e.message+'; no data changed.')}
+ finally{button.disabled=false}
 };
+
 // Row action uses the same editable cloud daily plan, keyed by department/date/WO.
 // Inline department quantity is saved to the daily plan only; it never alters production stock.
 document.getElementById('list').addEventListener('click',async e=>{
@@ -210,20 +232,4 @@ body{background:#f4f7fb;color:#162a3b;font:15px/1.5 Arial,sans-serif}
 @media(max-width:1150px){#planner .task{grid-template-columns:repeat(4,minmax(0,1fr))!important}#planner .task label:nth-child(1),#planner .task label:nth-child(2),#planner .task label:nth-child(3){grid-column:auto!important}#planner .task label:nth-child(3){grid-column:span 2!important}}
 @media(max-width:650px){#planner .task{grid-template-columns:repeat(2,minmax(0,1fr))!important}#planner .task label:nth-child(1),#planner .task label:nth-child(2),#planner .task label:nth-child(3){grid-column:1/-1!important}}
 @media print{#cfmPrintSheet.combined-a4-print{font-size:8px!important}#cfmPrintSheet.combined-a4-print th,#cfmPrintSheet.combined-a4-print td{padding:2px 3px!important}}
-</style><style id="cfm-combined-a4-compact-v481">@media print{
-@page{size:A4 landscape;margin:5mm}
-#cfmPrintSheet.combined-a4-print{width:100%!important;font:8px/1.08 Arial,sans-serif!important;margin:0!important;padding:0!important}
-#cfmPrintSheet.combined-a4-print h2{font-size:12px!important;margin:0 0 2px!important}
-#cfmPrintSheet.combined-a4-print p{font-size:8px!important;margin:1px 0 3px!important}
-#cfmPrintSheet.combined-a4-print table{width:100%!important;min-width:0!important;table-layout:fixed!important;border-collapse:collapse!important}
-#cfmPrintSheet.combined-a4-print thead{display:table-header-group}
-#cfmPrintSheet.combined-a4-print tr{height:auto!important;min-height:0!important;max-height:30px!important;break-inside:avoid!important}
-#cfmPrintSheet.combined-a4-print th,#cfmPrintSheet.combined-a4-print td{font:8px/1.08 Arial,sans-serif!important;padding:2px 3px!important;height:auto!important;min-height:0!important;vertical-align:top!important;overflow:hidden!important;white-space:nowrap!important;text-overflow:ellipsis!important}
-#cfmPrintSheet.combined-a4-print th:nth-child(1){width:9%!important}
-#cfmPrintSheet.combined-a4-print th:nth-child(2){width:43%!important}
-#cfmPrintSheet.combined-a4-print th:nth-child(3){width:7%!important}
-#cfmPrintSheet.combined-a4-print th:nth-child(4),#cfmPrintSheet.combined-a4-print th:nth-child(5),#cfmPrintSheet.combined-a4-print th:nth-child(6),#cfmPrintSheet.combined-a4-print th:nth-child(7){width:8%!important}
-#cfmPrintSheet.combined-a4-print th:nth-child(8){width:9%!important}
-#cfmPrintSheet.combined-a4-print .cfm-print-party,#cfmPrintSheet.combined-a4-print .cfm-print-product{display:block!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;line-height:9px!important;height:9px!important;max-height:9px!important}
-#cfmPrintSheet.combined-a4-print .cfm-print-party{font-weight:bold!important}
-}</style></body></html>
+</style></body></html>
