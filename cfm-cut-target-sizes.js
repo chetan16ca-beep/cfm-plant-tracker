@@ -76,6 +76,35 @@ function deriveMasterTargets(text){
  }
  return {rows:[...seen].filter(([k])=>!conflicts.has(k)).map(([,pair])=>pair),conflicts:conflicts.size};
 }
+function repeatParty(v){
+ const s=norm(v).replace(/[^A-Z0-9]+/g,' ').trim();
+ return /^(ALIVUS|ALIVUS LIFE SCIENCES?(?: (?:PVT )?(?:LTD|LIMITED))?)$/.test(s)?'ALIVUS LIFE SCIENCES':s;
+}
+function repeatIdentity(r){
+ const desc=norm(r?.description),prefix=desc.match(/^(\d{5,12})\s*[-:]?\s+(?=\S)/);
+ return {party:repeatParty(r?.party),desc:prefix?desc.slice(prefix[0].length):desc,
+  detail:norm(r?.description2).split('|').map(s=>s.trim()).filter(s=>s&&!/^BUYER PO CODE\s*:/i.test(s)).join(' | '),
+  buyer:norm(r?.buyerItemCode||r?.partyProductCode||prefix?.[1]),eagle:norm(r?.eagleCode),cloth:norm(r?.cloth)};
+}
+function findRepeatTargets(order,history){
+ const a=repeatIdentity(order);
+ if(!a.party||!a.desc||!a.buyer&&!a.eagle)return {status:'empty'};
+ const found=[];
+ for(const h of Array.isArray(history)?history:[]){
+  if(!h?.workNo||['CANCELLED','CANCELED'].includes(norm(h.status)))continue;
+  const b=repeatIdentity(h);
+  if(a.party!==b.party||a.desc!==b.desc||a.detail!==b.detail||a.buyer&&b.buyer&&a.buyer!==b.buyer||a.eagle&&b.eagle&&a.eagle!==b.eagle||a.cloth&&b.cloth&&a.cloth!==b.cloth)continue;
+  if(!(a.eagle&&a.eagle===b.eagle||a.buyer&&a.buyer===b.buyer))continue;
+  let rows;try{rows=normalizeRows(h.cuttingTargetSizes,{strict:true});}catch(_){continue;}
+  if(!rows.length||new Set(rows.map(r=>partKey(r.part))).size!==rows.length)continue;
+  const signature=JSON.stringify(rows.map(r=>[partKey(r.part),Number(r.lengthIn),Number(r.widthIn)]).sort((x,y)=>x[0].localeCompare(y[0])));
+  found.push({wo:txt(h.workNo),eagle:b.eagle,rows,signature});
+ }
+ if(!found.length)return {status:'empty'};
+ if(new Set(found.map(x=>x.signature)).size>1||new Set(found.map(x=>x.eagle).filter(Boolean)).size>1)return {status:'conflict',workNos:found.slice(-5).map(x=>x.wo)};
+ found.sort((x,y)=>y.wo.localeCompare(x.wo,'en',{numeric:true}));
+ return {status:'ready',workNo:found[0].wo,rows:found[0].rows};
+}
 const hostState=new WeakMap();
 const getLines=host=>Array.from(host.querySelectorAll('[data-ct-line]'));
 function controls(line){return {part:line.querySelector('[data-ct-part]'),lengthIn:line.querySelector('[data-ct-length]'),widthIn:line.querySelector('[data-ct-width]')}}
@@ -110,13 +139,13 @@ function applyEagle(host,order,master){
  mount(host);
  const code=norm(master?.code),state=hostState.get(host)||{};
  const status=norm(master?.status),measurement=txt(master?.measurement),lines=getLines(host);
- const signature=JSON.stringify([code,status,measurement]);
+ const signature=JSON.stringify([code,status,measurement,master?.historyWorkNo,master?.conflictWorkNos,master?.historyRows]);
  if(state.signature!==signature){
   const codeChanged=!!state.code&&state.code!==code;
   removeUntouchedAuto(lines);
   host.querySelector('[data-ct-confirm]').checked=false;
   suggest(host,order);
-  const parsed=status==='READY'&&code?deriveMasterTargets(measurement):{rows:[],conflicts:0};
+  const parsed=master?.historyRows?.length?{rows:master.historyRows.map(r=>({...r,review:false})),conflicts:0}:status==='READY'&&code?deriveMasterTargets(measurement):{rows:[],conflicts:0};
   let used=0,preserved=0;
   for(const item of parsed.rows){
    const key=partKey(item.part);
@@ -137,7 +166,9 @@ function applyEagle(host,order,master){
    destination.cfmAutoTarget=item;used++;
   }
   const hint=host.querySelector('[data-ct-source]');
-  if(!code)hint.textContent='Choose Eagle Code for auto sizes, or type your own below.';
+  if(master?.conflictWorkNos?.length)hint.textContent='Saved sizes disagree ('+master.conflictWorkNos.join(', ')+'). Nothing filled. Verify the approved size.';
+  else if(master?.historyWorkNo)hint.textContent='Saved from '+master.historyWorkNo+' · '+used+' target '+(used===1?'row':'rows')+' filled'+(preserved?' · your manual entries kept':'')+'.';
+  else if(!code)hint.textContent='Choose Eagle Code for auto sizes, or type your own below.';
   else if(status==='VERIFY')hint.textContent='Multiple saved variants for '+code+'. Nothing filled automatically. Check the approved drawing or enter sizes manually.';
   else if(status!=='READY')hint.textContent='No verified sizes for '+code+'. Enter targets manually.';
   else if(!parsed.rows.length)hint.textContent='No clear part + size pairs for '+code+'. See the saved note below and enter confirmed targets manually.';
@@ -189,5 +220,5 @@ function collect(host){
  }));
  return normalizeRows(rows,{strict:true});
 }
-root.CFM_TARGET_SIZES={partsFor,normalizeRows,joinForPrint,deriveMasterTargets,mount,suggest,applyEagle,collect};
+root.CFM_TARGET_SIZES={partsFor,normalizeRows,joinForPrint,deriveMasterTargets,findRepeatTargets,mount,suggest,applyEagle,collect};
 })(typeof window==='undefined'?globalThis:window);

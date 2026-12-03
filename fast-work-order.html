@@ -56,7 +56,7 @@ label.check input{width:19px;height:19px;margin:0;flex:none}
 <link rel="stylesheet" href="./cfm-standalone-compact-v346.css?v=346">
 <script src="./cfm-efppl-master-v330.js?v=439" defer></script>
 <script src="./cfm-fast-eagle-measurements-v417.js?v=417" defer></script>
-<script src="./cfm-cut-target-sizes.js?v=eagle-auto-v2"></script>
+<script src="./cfm-cut-target-sizes.js?v=repeat-size1"></script>
 <meta name="cfm-release" content="r458"><link rel="stylesheet" href="./cfm-release-info.css?v=r458"><script defer src="./cfm-release-info.js?v=r458"></script></head><body>
 <header><h1>EAGLE CFM • Fast Work Order</h1><p>No heavy ERP dashboard • Direct Cloud Save • V417</p></header>
 <main>
@@ -95,7 +95,7 @@ const $=id=>document.getElementById(id);
 const norm=s=>String(s==null?'':s).trim().replace(/\s+/g,' ').toUpperCase();
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const headers=()=>({'apikey':ANON,'Authorization':'Bearer '+ANON,'Content-Type':'application/json','x-cfm-key':CODE});
-let reference=null,locked=false,pending=null,saved=false;
+let reference=null,locked=false,pending=null,saved=false,repeatRows=[],repeatLoadId=0;
 const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
 $('orderDate').value=today();
 function updateStatus(id,msg,type=''){
@@ -140,6 +140,17 @@ function measurementForCode(code){
   return {measurementAuto:'MEASUREMENT REQUIRED',measurementSource:'Eagle '+eagle+': '+(m.status==='VERIFY'?'Multiple measurements; verify in Master':'Measurement not recorded'),measurementStatus:m.status==='VERIFY'?'VERIFY':'REQUIRED'};
  return {measurementAuto:m.measurement,measurementSource:'Exact Eagle Code '+eagle+' · Master '+eagleVersion(),measurementStatus:'READY'};
 }
+async function loadRepeatSizes(){
+ const token=++repeatLoadId,ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),9000);
+ try{
+  const res=await fetch(CLOUD+'/rest/v1/cfm_shared_state?id=eq.main&select=pending%3Apayload-%3Epending',{method:'GET',headers:headers(),cache:'no-store',signal:ctrl.signal});
+  if(!res.ok)return;
+  const snap=await res.json();if(token!==repeatLoadId||locked||!Array.isArray(snap?.[0]?.pending))return;
+  repeatRows=snap[0].pending.filter(r=>Array.isArray(r?.cuttingTargetSizes)&&r.cuttingTargetSizes.length);
+  for(const row of document.querySelectorAll('[data-item]'))updateMeasurement(row);
+ }catch(_){}
+ finally{clearTimeout(timer);}
+}
 function updateMeasurement(row){
  const box=row?.querySelector('[data-measurement]');if(!box)return;
  const value=row.querySelector('[data-eagle]')?.value||'';
@@ -151,7 +162,21 @@ function updateMeasurement(row){
  if(!body){body=document.createElement('div');body.dataset.measureText='1';box.append(body)}
  body.textContent=(m.measurementStatus==='READY'?'✓ ':m.measurementStatus==='VERIFY'?'⚠ ':'')+m.measurementAuto+' · '+m.measurementSource;
  const product=row.querySelector('[data-desc]')?.value,details=row.querySelector('[data-extra]')?.value;
- window.CFM_TARGET_SIZES?.applyEagle(row.querySelector('[data-target-host]'),{description:product,description2:details},{code:value,status:m.measurementStatus,measurement:m.measurementAuto});
+ const target=window.CFM_TARGET_SIZES;
+ const probe={party:$('party').value,description:product,description2:details,eagleCode:value,buyerItemCode:row.querySelector('[data-buyer]')?.value,cloth:row.querySelector('[data-cloth]')?.value};
+ const match=target?.findRepeatTargets?.(probe,repeatRows);
+ const consistent=match?.status==='ready'&&m.measurementStatus==='READY'?target.deriveMasterTargets(m.measurementAuto).rows.filter(x=>!x.review).every(x=>!match.rows.some(y=>norm(x.part)===norm(y.part)&&(Number(x.lengthIn)!==Number(y.lengthIn)||Number(x.widthIn)!==Number(y.widthIn)))):true;
+ let choice={code:value,status:m.measurementStatus,measurement:m.measurementAuto};
+ if(match?.status==='conflict'||!consistent){
+  const ids=match.workNos||[match.workNo,'Eagle Master'];
+  choice={code:value,status:'VERIFY',measurement:'',conflictWorkNos:ids};
+  box.dataset.status='VERIFY';if(title)title.textContent='Saved Cutting Targets · Review';body.textContent='Sizes differ between '+ids.join(', ')+'. Choose the approved dimensions.';
+ }else if(match?.status==='ready'){
+  choice={code:value,status:'READY',historyRows:match.rows,historyWorkNo:match.workNo};
+  box.dataset.status='READY';if(title)title.textContent='Saved Cutting Targets · Ready';
+  body.textContent='Targets reused from '+match.workNo+' for this exact customer and item. Check them before saving.';
+ }
+ target?.applyEagle(row.querySelector('[data-target-host]'),probe,choice);
  return m;
 }
 function populateEagleCodes(row){
@@ -233,8 +258,7 @@ function addItem(){
  if(locked)return;const i=document.querySelectorAll('[data-item]').length;
  $('items').insertAdjacentHTML('beforeend',rowHtml(i));
  const row=$('items').lastElementChild;fillProducts(row);wireEagle(row);syncTargetParts(row);
- row.querySelector('[data-desc]').addEventListener('input',()=>syncTargetParts(row));
- row.querySelector('[data-extra]').addEventListener('input',()=>syncTargetParts(row));
+ for(const field of ['[data-desc]','[data-extra]','[data-buyer]','[data-cloth]'])row.querySelector(field)?.addEventListener('input',()=>{syncTargetParts(row);updateMeasurement(row)});
  row.querySelector('[data-code]').addEventListener('change',()=>syncTargetParts(row));
  renumber()
 }
@@ -270,6 +294,7 @@ async function loadReference(){
   const data=await rpc('cfm_fast_po_reference',{p_cloth:'',p_width:null});
   if(!data?.ok)throw Error('Cloud status unavailable');
   reference=data;
+  void loadRepeatSizes();
   $('parties').replaceChildren();
   for(const party of data.parties||[]){const opt=document.createElement('option');opt.value=party;$('parties').append(opt)}
   renumber();
