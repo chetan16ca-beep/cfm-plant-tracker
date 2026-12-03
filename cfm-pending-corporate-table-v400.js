@@ -71,7 +71,18 @@ const CSS=[
 '#view-pending .cfm400-native[open]>#pendingList{padding:10px}',
 '@media(max-width:1120px){#view-pending .cfm400-kpis{gap:7px}#view-pending .cfm400-kpi{padding:10px;gap:6px}#view-pending .cfm400-kpi .cfm400-kicon{flex-basis:39px;height:40px;font-size:20px}#view-pending .cfm400-kpi small{font-size:10px}#view-pending .cfm400-kpi strong{font-size:21px}}',
 '@media(max-width:800px){#view-pending .cfm400-heading h2{font-size:19px!important}#view-pending .cfm400-heading p{font-size:10px}#view-pending .cfm400-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}#view-pending .cfm400-filters{grid-template-columns:repeat(2,minmax(0,1fr))!important}#view-pending .cfm400-filters #pendingSearch{grid-column:1/-1}#view-pending .cfm400-filter-refresh{grid-column:auto}#view-pending .cfm400-bottom{grid-template-columns:1fr}#view-pending .cfm400-table{min-width:0}#view-pending .cfm400-table thead{display:none}#view-pending .cfm400-table tbody{display:grid;gap:9px;padding:8px;background:#f3f8fc}#view-pending .cfm400-table tbody tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border:1px solid #d0e2ee;background:#fff;border-radius:11px;overflow:hidden;padding:7px;gap:5px;min-width:0}#view-pending .cfm400-table tbody td{border:0;padding:5px 7px;min-width:0}#view-pending .cfm400-table tbody td:before{content:attr(data-label);display:block;color:#758a9b;font:650 10px/1.2 system-ui;margin-bottom:3px}#view-pending .cfm400-table tbody td[data-col="no"]{display:none}#view-pending .cfm400-table tbody td[data-col="wo"]{grid-column:1/3}#view-pending .cfm400-table tbody td[data-col="party"]{grid-column:1/4;font-size:13px!important;font-weight:800!important}#view-pending .cfm400-table tbody td[data-col="product"]{grid-column:2/4}#view-pending .cfm400-table tbody td[data-col="stages"]{grid-column:1/4;border-top:1px solid #e3edf4}#view-pending .cfm400-table tbody td[data-col="action"]{grid-column:1/4}#view-pending .cfm400-stages{min-width:0;justify-content:space-between;gap:2px}#view-pending .cfm400-stage{min-width:32px}#view-pending .cfm400-stage small{font-size:9px}#view-pending .cfm400-open{width:100%}}',
-'@media(max-width:440px){#view-pending .cfm400{margin:0}#view-pending .cfm400-head{flex-wrap:wrap}#view-pending .cfm400-kpi{min-height:68px;padding:8px}#view-pending .cfm400-kpi .cfm400-kicon{flex-basis:32px;height:32px;font-size:18px}#view-pending .cfm400-kpi strong{font-size:19px}#view-pending .cfm400-kpi small{font-size:10px}#view-pending .cfm400-panel h3{font-size:15px!important}}'
+'@media(max-width:440px){#view-pending .cfm400{margin:0}#view-pending .cfm400-head{flex-wrap:wrap}#view-pending .cfm400-kpi{min-height:68px;padding:8px}#view-pending .cfm400-kpi .cfm400-kicon{flex-basis:32px;height:32px;font-size:18px}#view-pending .cfm400-kpi strong{font-size:19px}#view-pending .cfm400-kpi small{font-size:10px}#view-pending .cfm400-panel h3{font-size:15px!important}}',
+"#view-pending #cfmPendingFinal400 .cfm400-kpi{min-height:60px;padding:8px 10px;gap:8px}#view-pending #cfmPendingFinal400 .cfm400-kpi strong{font-size:23px}",
+"#view-pending #cfmPendingFinal400 .cfm400-kpi .cfm400-kicon{flex-basis:34px;height:34px;font-size:19px}",
+"#view-pending #cfmPendingFinal400 .cfm400-table{min-width:760px}#view-pending #cfmPendingFinal400 .cfm400-table tbody td{padding:6px 8px;font-size:12px}",
+"#view-pending #cfmPendingFinal400 .cfm400-table thead th{white-space:normal}#view-pending #cfmPendingFinal400 td[data-col=product]{min-width:125px}#view-pending #cfmPendingFinal400 td[data-col=party]{min-width:115px}",
+".cfmPendingStageTag{display:inline-block;font-size:11px;line-height:1.32;padding:4px 6px;border-radius:5px;background:#edf1ef;color:#425951;font-weight:750}.cfmPendingStageTag.done{background:#e0f1e6;color:#185b43}.cfmPendingStageTag.partial{background:#fff0d7;color:#805013}",
+"#cfmPendingOrderDetail{width:min(680px,95vw);max-height:88dvh;padding:0;border:1px solid #c0d1c8;border-radius:12px;background:#fff;color:#202c28;overflow:auto;box-shadow:0 12px 36px #19372c30}#cfmPendingOrderDetail::backdrop{background:#192d2770}",
+"#cfmPendingOrderDetail>header,#cfmPendingOrderDetail>footer{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:12px 15px;background:#f2f7f4;border-bottom:1px solid #d1dfd8;color:#202c28}#cfmPendingOrderDetail>footer{justify-content:flex-end;border-top:1px solid #d1dfd8;border-bottom:0}#cfmPendingOrderDetail h2{margin:0;font:750 18px/1.3 system-ui;color:#202c28!important}#cfmPendingOrderDetail h3{margin:12px 0 8px;font:720 15px system-ui}",
+"#cfmPendingOrderDetail button{min-height:36px;border:1px solid #a8c3b7;border-radius:6px;background:#fff;color:#176b52;font:700 12px system-ui;padding:6px 10px;cursor:pointer}#cfmPendingOrderDetail button[data-action=native]{color:#fff;background:#176b52;border-color:#176b52}",
+"#cfmPendingDetailBody{padding:13px 15px}.cfmPendingDetailMeta{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:0}.cfmPendingDetailMeta>div{border:1px solid #d9e5de;background:#fbfdfc;padding:7px;border-radius:6px;overflow-wrap:anywhere}.cfmPendingDetailMeta dt,.cfmPendingNote{color:#52635b;font:12px system-ui}.cfmPendingDetailMeta dd{margin:3px 0 0;font:700 13px system-ui}",
+"#cfmPendingOrderDetail .cfmPendingStagesDetail{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;min-width:0}#cfmPendingOrderDetail .cfm400-stage{padding:6px 3px;border:1px solid #d9e5de;border-radius:6px;font:700 11px system-ui}#cfmPendingOrderDetail .cfm400-stage small{font-size:10px}",
+"@media(max-width:800px){#view-pending #cfmPendingFinal400 .cfm400-table{min-width:0}#view-pending #cfmPendingFinal400 td[data-col=product],#view-pending #cfmPendingFinal400 td[data-col=party]{min-width:0;grid-column:1/-1}#view-pending #cfmPendingFinal400 td[data-col=wo]{grid-column:1/-1}#view-pending #cfmPendingFinal400 td[data-col=stages]{grid-column:1/3}#view-pending #cfmPendingFinal400 td[data-col=action]{grid-column:3/4;align-self:end}#view-pending #cfmPendingFinal400 td[data-col=action]:before{display:none}#view-pending #cfmPendingFinal400 td.cfm400-empty{grid-column:1/-1}#cfmPendingOrderDetail .cfmPendingStagesDetail{grid-template-columns:repeat(2,minmax(0,1fr))}}"
 ].join('');
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const norm=x=>String(x??'').trim().toUpperCase();
@@ -112,37 +123,59 @@ function viewRows(all){
   return !q||JSON.stringify(r).toLowerCase().includes(q);
  }).sort((a,b)=>String(b.workNo||'').localeCompare(String(a.workNo||''),undefined,{numeric:true}));
 }
-function stageItems(r){
+function productionStages(r){
  const q=num(r.orderQty),c=num(r.cutQty);
- const parts=[
+ return [
   ['Cutting','✂',q&&c>=q?'done':c>0?'partial':''],
   ['Stitching','▤',r.stitchingDone===true?'done':''],
   ['Thread Cut','≋',r.threadCutDone===true?'done':''],
   ['Gun Finish','✧',r.gunFinishDone===true?'done':''],
   ['Packing','⬡',r.packingDone===true?'done':'']
  ];
- return '<div class="cfm400-stages" title="Green only when recorded as completed; cutting comes from verified cut quantity">'+
- parts.map((p,i)=>(i?'<span class="cfm400-stage-arrow">›</span>':'')+
- '<span class="cfm400-stage '+p[2]+'"><i>'+p[1]+'</i><small>'+p[0]+'</small></span>').join('')+'</div>';
+}
+function latestRecordedStage(r){
+ const stages=productionStages(r);
+ const done=stages.slice().reverse().find(s=>s[2]==='done');
+ if(done)return {label:done[0]+' recorded',tone:'done'};
+ if(stages[0][2]==='partial')return {label:'Cutting partial',tone:'partial'};
+ return {label:'No stage recorded',tone:'none'};
+}
+function stageItems(r){
+ return '<div class="cfm400-stages cfmPendingStagesDetail">'+productionStages(r).map(p=>
+  '<div class="cfm400-stage '+p[2]+'"><i aria-hidden="true">'+p[1]+'</i><strong>'+esc(p[0])+'</strong><small>'+
+  (p[2]==='done'?'Recorded done':p[2]==='partial'?'Partial cut recorded':'No completion recorded')+'</small></div>').join('')+'</div>';
 }
 function td(col,label,html,cls=''){
  return '<td data-col="'+col+'" data-label="'+esc(label)+'" class="'+cls+'">'+html+'</td>';
 }
-function tableRow(r,i){
- const qty=num(r.orderQty),cut=num(r.cutQty),balance=Math.max(0,qty-cut);
+function tableRow(r){
+ const qty=num(r.orderQty),cut=num(r.cutQty),balance=Math.max(0,qty-cut),stage=latestRecordedStage(r);
+ const wo=r.workNo||'—';
  return '<tr>'+
- td('no','#',String(i+1),'cfm400-center')+
- td('wo','Work Order','<b class="cfm400-workno">'+esc(r.workNo||'-')+'</b>')+
- td('po','PO No.',esc(r.poNo||'-'))+
- td('party','Party / Company',esc(r.party||'-'))+
- td('item','Item Code',esc(r.itemCode||r.eagleCode||'-'))+
- td('product','Product',esc(r.description||'-'))+
- td('qty','Order Qty','<span class="cfm400-q">'+fmt(qty)+'</span>')+
- td('cut','Cut Qty','<span class="cfm400-q cut">'+fmt(cut)+'</span>')+
- td('balance','Balance','<span class="cfm400-q bal">'+fmt(balance)+'</span>')+
- td('stages','Production Stage',stageItems(r))+
- td('action','Action','<button type="button" class="cfm400-open" data-cfm400-open="'+esc(r.workNo||'')+'">Open ›</button>')+
+ td('wo','Work Order','<b class="cfm400-workno">'+esc(wo)+'</b>')+
+ td('party','Party / Company',esc(r.party||'—'))+
+ td('product','Product',esc(r.description||'—'))+
+ td('qty','Order Qty','<span class="cfm400-q">'+fmt(qty)+'</span>','cfm400-center')+
+ td('cut','Cut Qty','<span class="cfm400-q cut">'+fmt(cut)+'</span>','cfm400-center')+
+ td('balance','Cutting Balance','<span class="cfm400-q bal">'+fmt(balance)+'</span>','cfm400-center')+
+ td('stages','Stage Status','<span class="cfmPendingStageTag '+stage.tone+'">'+esc(stage.label)+'</span>')+
+ td('action','Action','<button type="button" class="cfm400-open" aria-haspopup="dialog" aria-label="Open '+esc(wo)+' details" data-cfm400-open="'+esc(r.workNo||'')+'">Open ›</button>')+
  '</tr>';
+}
+let orderDialog,detailId='';
+function showOrderDetails(id){
+ const r=getOrder(id);if(!r||!orderDialog)return;
+ detailId=id;
+ orderDialog.querySelector('#cfmPendingOrderTitle').textContent=(r.workNo||'Work Order')+' · Order Details';
+ const field=(k,v)=>'<div><dt>'+esc(k)+'</dt><dd>'+esc(v||'Not recorded')+'</dd></div>';
+ const qty=num(r.orderQty),cut=num(r.cutQty);
+ orderDialog.querySelector('#cfmPendingDetailBody').innerHTML=
+  '<dl class="cfmPendingDetailMeta">'+field('Party / Company',r.party)+field('PO No.',r.poNo||r.customerPoNo)+
+  field('EFPPL / Item Code',r.efpplCode||r.itemCode||r.eagleCode)+field('Product',r.description)+
+  field('Order Qty',fmt(qty))+field('Cut Qty',fmt(cut))+field('Cutting Balance',fmt(Math.max(0,qty-cut)))+'</dl>'+
+  '<h3>Recorded production stages</h3>'+stageItems(r)+
+  '<p class="cfmPendingNote">Cutting Balance = Order Qty − Cut Qty. It is not the dispatch balance. A blank stage is not proof work has not started.</p>';
+ if(!orderDialog.open)orderDialog.showModal();
 }
 function nativeCard(id){
  return [...original.querySelectorAll('.data-card')].find(el=>norm(el.querySelector('.work')?.textContent)===norm(id))||null;
@@ -180,7 +213,7 @@ function draw(){
  const all=cloud(),error=(typeof cfmPendingCloudError!=='undefined'&&cfmPendingCloudError)||'';
  if(!all){
   board.querySelector('#cfm400Stats').innerHTML='';
-  board.querySelector('#cfm400Rows').innerHTML='<tr><td colspan="11" class="cfm400-empty">'+(error?'Cloud verification unavailable — reconnect and refresh.':'Verifying live Cloud Pending Orders…')+'</td></tr>';
+  board.querySelector('#cfm400Rows').innerHTML='<tr><td colspan="8" class="cfm400-empty">'+(error?'Cloud verification unavailable — reconnect and refresh.':'Verifying live Cloud Pending Orders…')+'</td></tr>';
   board.querySelector('#cfm400Status').textContent='Waiting for verified Cloud data. No local orders have been substituted.';
   return;
  }
@@ -189,16 +222,16 @@ function draw(){
  options(partySel,parties,'All Parties');
  options(productSel,products,'All Products');
  const display=viewRows(all);
- const fingerprint=JSON.stringify([all.map(x=>[x.workNo,x.poNo,x.party,x.itemCode,x.eagleCode,x.description,x.orderQty,x.cutQty,x.status,x.dispatchStatus,x.cutEntryPending,x.archived,x.stitchingDone,x.threadCutDone,x.gunFinishDone,x.packingDone]),partySel.value,productSel.value,searchEl?.value,statusEl?.value,selected,error]);
+ const fingerprint=JSON.stringify([all.map(x=>[x.workNo,x.poNo,x.customerPoNo,x.party,x.itemCode,x.efpplCode,x.eagleCode,x.description,x.orderQty,x.cutQty,x.status,x.dispatchStatus,x.cutEntryPending,x.archived,x.stitchingDone,x.threadCutDone,x.gunFinishDone,x.packingDone]),partySel.value,productSel.value,searchEl?.value,statusEl?.value,selected,error]);
  if(sig===fingerprint)return;
  sig=fingerprint;
  const opened=all.filter(isOpen),count=opened.length,ordered=opened.reduce((s,r)=>s+num(r.orderQty),0),cut=opened.reduce((s,r)=>s+num(r.cutQty),0),balance=opened.reduce((s,r)=>s+Math.max(0,num(r.orderQty)-num(r.cutQty)),0);
  board.querySelector('#cfm400Stats').innerHTML=[
- ['▱','Open Orders',count],['✂','Total Order Qty',ordered],['▥','Total Cut Qty',cut],['▤','Balance Qty',balance]
+ ['▱','Open Orders',count],['✂','Total Order Qty',ordered],['▥','Total Cut Qty',cut],['▤','Cutting Balance',balance]
  ].map(v=>'<div class="cfm400-kpi"><span class="cfm400-kicon">'+v[0]+'</span><span><small>'+v[1]+'</small><strong>'+fmt(v[2])+'</strong></span></div>').join('');
  const visible=display.slice(0,250);
- board.querySelector('#cfm400Rows').innerHTML=visible.length?visible.map(tableRow).join(''):'<tr><td colspan="11" class="cfm400-empty">No verified Work Orders match the selected filters.</td></tr>';
- board.querySelector('#cfm400Status').textContent=(error?'Last verified Cloud snapshot • recheck unavailable':'Verified Cloud Pending • no data changed')+' · '+display.length+' results'+(display.length>250?' · First 250 shown; use Search to narrow':'')+' · Stage ticks only from recorded fields';
+ board.querySelector('#cfm400Rows').innerHTML=visible.length?visible.map(tableRow).join(''):'<tr><td colspan="8" class="cfm400-empty">No verified Work Orders match the selected filters.</td></tr>';
+ board.querySelector('#cfm400Status').textContent=(error?'Last verified Cloud snapshot • recheck unavailable':'Verified Cloud Pending • no data changed')+' · '+display.length+' results'+(display.length>250?' · First 250 shown; use Search to narrow':'')+' · Cutting Balance = Order Qty − Cut Qty · Not dispatch balance';
  selectOptions(opened);
  allocation();
 }
@@ -232,9 +265,17 @@ function init(){
  board=document.createElement('section');board.id='cfmPendingFinal400';board.className='cfm400';
  board.innerHTML='<div class="cfm400-head"><div class="cfm400-heading"><span class="cfm400-icon">▤</span><div><h2>Pending Orders</h2><p>Open Production Orders (Cutting to Packing)</p></div></div><details class="cfm400-quick"><summary>⚡ Quick Actions ▾</summary><div class="cfm400-quick-panel"></div></details></div>'+
  '<div class="cfm400-kpis" id="cfm400Stats"></div><div class="cfm400-filterhost"></div><div class="cfm400-status" id="cfm400Status">Verifying Cloud Orders…</div>'+
- '<div class="cfm400-tablebox"><table class="cfm400-table"><thead><tr><th>#</th><th>Work Order</th><th>PO No.</th><th>Party / Company</th><th>Item Code</th><th>Product</th><th>Order Qty</th><th>Cut Qty</th><th>Balance</th><th>Production Stage (Cutting → Packing)</th><th>Action</th></tr></thead><tbody id="cfm400Rows"></tbody></table></div>'+
+ '<div class="cfm400-tablebox"><table class="cfm400-table"><thead><tr><th scope="col">Work Order</th><th scope="col">Party / Company</th><th scope="col">Product</th><th scope="col">Order Qty</th><th scope="col">Cut Qty</th><th scope="col">Cutting Balance</th><th scope="col">Stage Status</th><th scope="col">Action</th></tr></thead><tbody id="cfm400Rows"></tbody></table></div>'+
  '<div class="cfm400-bottom"><section class="cfm400-panel"><h3>▥ SRL Controls</h3><div class="cfm400-selected"><label for="cfm400WorkSelect">Work Order:</label><select id="cfm400WorkSelect"><option value="">Select Work Order</option></select></div><div class="cfm400-actions"><button type="button" data-cfm400-control="reserve">📌 Reserve SRL</button><button type="button" data-cfm400-control="best">🎯 Best SRL</button><button type="button" data-cfm400-control="sop">☑ Work Order SOP</button><button type="button" data-cfm400-control="track">📍 Track Work / Batch</button></div></section><section class="cfm400-panel"><h3>▱ Smart Cloth Allocation</h3><div class="cfm400-chiprow" id="cfm400Allocation"><span class="cfm400-chip">Select a Work Order</span></div></section></div>';
  header.before(board);
+ orderDialog=document.createElement('dialog');orderDialog.id='cfmPendingOrderDetail';orderDialog.setAttribute('aria-labelledby','cfmPendingOrderTitle');
+ orderDialog.innerHTML='<header><h2 id="cfmPendingOrderTitle">Order Details</h2><button type="button" data-action="close" autofocus>Close</button></header><div id="cfmPendingDetailBody"></div><footer><button type="button" data-action="native">Original Work Order Controls ›</button></footer>';
+ board.append(orderDialog);
+ orderDialog.addEventListener('click',e=>{
+  const b=e.target.closest('button[data-action]');if(!b)return;
+  const id=detailId;orderDialog.close();
+  if(b.dataset.action==='native'&&id)openNative(id);
+ });
  // Move, not duplicate, real ERP action buttons into the Quick Actions dropdown.
  const quick=board.querySelector('.cfm400-quick-panel');
  [...header.querySelectorAll('button')].forEach(btn=>quick.appendChild(btn));
@@ -255,7 +296,7 @@ function init(){
  }
  board.addEventListener('click',event=>{
   const b=event.target.closest('button');if(!b)return;
-  if(b.hasAttribute('data-cfm400-open')){openNative(b.getAttribute('data-cfm400-open'));return}
+  if(b.hasAttribute('data-cfm400-open')){showOrderDetails(b.getAttribute('data-cfm400-open'));return}
   const action=b.getAttribute('data-cfm400-control');if(action)control(action);
  });
  refresh.addEventListener('click',()=>{if(typeof window.cfmPendingVerifyCloud==='function')Promise.resolve(window.cfmPendingVerifyCloud()).finally(()=>{sig='';draw()});else{sig='';draw()}});
