@@ -56,3 +56,23 @@
 #cfmFactoryMotion .fm-tile:nth-child(5):not(.fm-playing) svg{animation-delay:6s}
 #cfmFactoryMotion .fm-tile:nth-child(6):not(.fm-playing) svg{animation-delay:7.5s}
 #cfmFactoryMotion .fm-tile:nth-child(7):not(.fm-playing) svg{animation-delay:9s}
+@media screen and (prefers-reduced-motion:no-preference){
+ #cfmFactoryMotion .fm-tile{border-color:#d9e9ef;background:linear-gradient(165deg,#fff 30%,#f3f8fa);transition:border-color .2s ease,box-shadow .2s ease}
+ #cfmFactoryMotion .fm-playing{border-color:var(--fm-accent);box-shadow:inset 0 -2px var(--fm-accent);background:#fff}
+ #cfmFactoryMotion .fm-tile.fm-cut:not(.fm-playing) svg .fm-cut{animation:cfm-idle-cut 11.9s ease-in-out 0s infinite}
+ #cfmFactoryMotion .fm-tile.fm-stitch:not(.fm-playing) svg .fm-needle{animation:cfm-idle-stitch 11.9s ease-in-out 1.7s infinite}
+ #cfmFactoryMotion .fm-tile.fm-thread:not(.fm-playing) svg .fm-cut{animation:cfm-idle-cut 11.9s ease-in-out 3.4s infinite}
+ #cfmFactoryMotion .fm-tile.fm-finish:not(.fm-playing) svg .fm-spark{animation:cfm-idle-spark 11.9s ease-in-out 5.1s infinite}
+ #cfmFactoryMotion .fm-tile.fm-pack:not(.fm-playing) svg .fm-left{animation:cfm-idle-flap 11.9s ease-in-out 6.8s infinite}
+ #cfmFactoryMotion .fm-tile.fm-pack:not(.fm-playing) svg .fm-right{animation:cfm-idle-flap 11.9s ease-in-out 6.8s infinite}
+ #cfmFactoryMotion .fm-tile.fm-label:not(.fm-playing) svg .fm-tag{animation:cfm-idle-tag 11.9s ease-in-out 8.5s infinite}
+ #cfmFactoryMotion .fm-tile.fm-send:not(.fm-playing) svg .fm-truck{animation:cfm-idle-truck 11.9s ease-in-out 10.2s infinite}
+ #cfmFactoryMotion .fm-left{transform-origin:29px 23px}
+ #cfmFactoryMotion .fm-right{transform-origin:75px 23px}
+ @keyframes cfm-idle-cut{0%,13%,100%{transform:translateX(0)}7%{transform:translateX(11px)}}
+ @keyframes cfm-idle-stitch{0%,7%,14%,100%{transform:translateY(0)}3%,10%{transform:translateY(5px)}}
+ @keyframes cfm-idle-spark{0%,12%,100%{opacity:1}6%{opacity:.25;transform:translateX(3px)}}
+ @keyframes cfm-idle-flap{0%,13%,100%{scale:1 1}7%{scale:1 .55}}
+ @keyframes cfm-idle-tag{0%,13%,100%{transform:translateY(0)}7%{transform:translateY(-8px)}}
+ @keyframes cfm-idle-truck{0%,14%,100%{transform:translateX(0)}8%{transform:translateX(18px)}}
+}
