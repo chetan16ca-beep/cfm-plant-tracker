@@ -151,13 +151,41 @@ function makeList(rows, cols, headings){
 function tick(){
  const dash=document.getElementById('view-dashboard');
  if(!dash||!dash.classList.contains('active')&&getComputedStyle(dash).display==='none')return;
+ const front=dash.querySelector('#cfmFinalFront');
+ const shortcuts=front?.querySelector('#cfmFrontShortcuts');
+ if(front&&!shortcuts)return; // Wait for the visible shortcut row, not the hidden legacy dashboard.
  if(!panel?.isConnected){
-  panel=node('details');panel.id='cfmMeasurementMaster';panel.className='cfmMM';
+  panel=node('details');panel.id='cfmMeasurementMaster';panel.className='cfmMM';panel.hidden=true;
   panel.append(node('summary','Measurement Master · Checking Cloud…'),node('div'));
-  panel.addEventListener('toggle',()=>{if(panel.open&&typeof global.cfmPendingVerifyCloud==='function')Promise.resolve().then(()=>global.cfmPendingVerifyCloud()).then(tick).catch(()=>{})});
-  const pos=dash.querySelector(':scope > .section-head');
-  if(pos)pos.after(panel);else dash.prepend(panel);
+  panel.addEventListener('toggle',()=>{
+   const shortcut=document.getElementById('cfmMeasurementLaunch');
+   shortcut?.setAttribute('aria-expanded',String(panel.open));
+   if(!panel.open){panel.hidden=true;return}
+   if(typeof global.cfmPendingVerifyCloud==='function')Promise.resolve().then(()=>global.cfmPendingVerifyCloud()).then(tick).catch(()=>{});
+  });
  }
+ if(shortcuts){if(panel.parentNode!==front)shortcuts.after(panel);}
+ else if(!panel.isConnected){const pos=dash.querySelector(':scope > .section-head');if(pos)pos.after(panel);else dash.prepend(panel);}
+ const target=shortcuts||dash;
+ let launch=document.getElementById('cfmMeasurementLaunch');
+ if(!launch){
+  launch=node('button','Measurement Master');
+  launch.type='button';launch.id='cfmMeasurementLaunch';launch.className='cfmMMButton';
+  launch.setAttribute('aria-controls',panel.id);
+  launch.setAttribute('aria-expanded',String(panel.open));
+  launch.onclick=()=>{
+   if(panel.open){panel.open=false;panel.hidden=true;launch.setAttribute('aria-expanded','false');return}
+   panel.hidden=false;panel.open=true;launch.setAttribute('aria-expanded','true');
+   if(typeof panel.scrollIntoView==='function')panel.scrollIntoView({block:'nearest'});
+  };
+ }
+ if(launch.parentNode!==target){
+  if(shortcuts){
+   const first=shortcuts.querySelector('[data-front-shortcut="departments"]');
+   if(first)first.after(launch);else shortcuts.prepend(launch);
+  }else panel.before(launch);
+ }
+
  let all=null, stale=false;
  try{all=typeof cfmPendingCloudRows!=='undefined'?cfmPendingCloudRows:null;stale=typeof cfmPendingCloudError!=='undefined'&&!!cfmPendingCloudError}catch(_){}
  if(!Array.isArray(all)){
@@ -186,9 +214,12 @@ function tick(){
  host.append(link);
 }
 function boot(){
- const css=node('style','.cfmMM{margin:12px 0;padding:11px 14px;border:1px solid #cbdce9;border-radius:12px;background:#f5f9fd;color:#16395a}.cfmMM summary{cursor:pointer;font-weight:750}.cfmMM h3{margin:14px 0 5px;font-size:15px}.cfmMM p,.cfmMM a{font-size:13px}.cfmMM a{display:inline-block;margin:10px 0 4px;color:#07569a}.cfmMMscroll{overflow:auto;max-height:328px}.cfmMM table{width:100%;min-width:520px;border-collapse:collapse;background:#fff;font-size:12px;text-align:left}.cfmMM th,.cfmMM td{padding:7px 8px;border-bottom:1px solid #d8e3ed}.cfmMM th{position:sticky;top:0;background:#e8f2fa}');
+ const css=node('style','.cfmMM{margin:12px 0;padding:11px 14px;border:1px solid #cbdce9;border-radius:12px;background:#f5f9fd;color:#16395a}.cfmMM[hidden]{display:none!important}.cfmMM summary{cursor:pointer;font-weight:750}.cfmMMButton{min-height:40px;font-weight:750}.cfmMMButton[aria-expanded=true]{outline:2px solid #0d699a;outline-offset:-2px}.cfmMM h3{margin:14px 0 5px;font-size:15px}.cfmMM p,.cfmMM a{font-size:13px}.cfmMM a{display:inline-block;margin:10px 0 4px;color:#07569a}.cfmMMscroll{overflow:auto;max-height:328px}.cfmMM table{width:100%;min-width:520px;border-collapse:collapse;background:#fff;font-size:12px;text-align:left}.cfmMM th,.cfmMM td{padding:7px 8px;border-bottom:1px solid #d8e3ed}.cfmMM th{position:sticky;top:0;background:#e8f2fa}');
  if(document.getElementById('view-dashboard'))document.head.append(css);
- tick();if(document.getElementById('view-dashboard'))setInterval(tick,5000);
+ tick();if(document.getElementById('view-dashboard')){
+  let n=0;const launchTimer=setInterval(()=>{tick();if(document.querySelector('#cfmFrontShortcuts #cfmMeasurementLaunch')||++n>=40)clearInterval(launchTimer)},250);
+  setInterval(tick,5000);
+ }
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot,{once:true});else boot();
 })(typeof window==='undefined'?globalThis:window);
