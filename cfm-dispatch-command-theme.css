@@ -1,0 +1,55 @@
+
+:root{--dc-navy:#102a3c;--dc-blue:#163f5c;--dc-bg:#f6f7f9;--dc-paper:#fff;--dc-ink:#101b31;--dc-sub:#36516a;--dc-steel:#dfE7ed;--dc-line:#bdcbd8;--dc-teal:#00848b;--dc-amber:#fff0d7;--dc-amber-text:#854100}
+#cfmWorkNav[data-placement=bottom]{background:var(--dc-steel);color:var(--dc-ink);border-top:1px solid var(--dc-line)}
+#cfmWorkNav .navTitle small{color:var(--dc-sub)}
+#cfmWorkNav :is(button,a,summary){background:#fff;color:var(--dc-ink);border-color:#a0b3c4}
+#cfmWorkNav a.navPrimary{background:var(--dc-blue);color:#fff;border-color:var(--dc-blue)}
+#cfmMoreTools .cfmToolsMenu{background:#fff;border-color:var(--dc-line)}
+html:has(body.cfmFactoryTheme),body.cfmFactoryTheme{background:var(--dc-bg)!important;color:var(--dc-ink)!important;color-scheme:light}
+body.cfmFactoryTheme .topbar{background:var(--dc-navy)!important;color:#fff!important;border-color:var(--dc-navy)!important;box-shadow:none!important}
+body.cfmFactoryTheme .topbar .brand :is(h1,p){color:#fff!important}
+body.cfmFactoryTheme .topbar .btn{color:#fff!important;background:var(--dc-navy)!important;border-color:#a1b7c9!important}
+body.cfmFactoryTheme .nav{background:#e9eef2!important;border-color:var(--dc-line)!important}
+body.cfmFactoryTheme .nav button:not(.active){background:transparent!important;color:var(--dc-ink)!important}
+body.cfmFactoryTheme .nav button.active{color:var(--dc-ink)!important;background:#fff!important;box-shadow:inset 0 -3px var(--dc-teal)!important}
+body.cfmFactoryTheme .btn-primary{background:var(--dc-blue)!important;border-color:var(--dc-blue)!important;color:#fff!important}
+body.cfmFactoryTheme :is(.panel,.data-card,.action-card,.kpi){border-color:var(--dc-line)!important}
+body.cfmFactoryTheme :is(button,a,input):focus-visible,#cfmWorkNav :is(button,a,summary):focus-visible{outline:2px solid var(--dc-teal);outline-offset:2px}
+body.cfmFactoryTheme #view-dashboard.cfmFinalHome #cfmFinalFront{border-color:var(--dc-line);border-radius:10px;background:var(--dc-bg);color:var(--dc-ink);box-shadow:none}
+body.cfmFactoryTheme #cfmFinalFront .cfmHomeTitle{background:var(--dc-navy);padding:12px 16px}
+#cfmFinalFront .cfmCommandBrand{display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:clamp(15px,2vw,23px);font-weight:650;color:white}
+body.cfmFactoryTheme #cfmFinalFront .cfmHomeTitle .cfmCommandBrand h2{margin:0!important;font-size:inherit!important;line-height:1.2}
+#cfmFinalFront .cfmCommandBrand>*+*{border-left:1px solid #9fb5c7;padding-left:12px}
+body.cfmFactoryTheme #cfmFinalFront .cfmFactoryHeaderActions :is(a,button){background:transparent;border-color:#c0cfdb}
+body.cfmFactoryTheme #cfmFinalFront .cfmHomeTabs{background:#e8edf1;gap:2px;padding:6px 12px;border-bottom:1px solid var(--dc-line)}
+body.cfmFactoryTheme #cfmFinalFront .cfmHomeTabs button{background:transparent;border:1px solid transparent;color:var(--dc-ink);border-radius:5px;box-shadow:none}
+body.cfmFactoryTheme #cfmFinalFront .cfmHomeTabs button[aria-pressed=true]{background:var(--dc-blue);border-color:var(--dc-blue);color:#fff;box-shadow:inset 0 -3px #39bec0}
+body.cfmFactoryTheme #cfmFinalFront .cfmQuickTools{display:flex;gap:12px;align-items:center;margin:12px 14px 0;padding:9px 11px;background:#fff;border:1px solid var(--dc-line);border-radius:8px;flex-wrap:wrap}
+body.cfmFactoryTheme #cfmFinalFront .cfmQuickTools h3{margin:0;color:var(--dc-ink);border-right:1px solid var(--dc-line);padding:4px 12px 4px 0;white-space:nowrap}
+body.cfmFactoryTheme #cfmFinalFront .cfmDailyTools{flex:1 1 550px}
+body.cfmFactoryTheme #cfmFinalFront .cfmDailyTools button{background:#fff;border-color:#9eb2c2;color:var(--dc-ink);border-radius:6px}
+body.cfmFactoryTheme #cfmFinalFront .cfmDailyTools button:hover{background:#ecf5f6}
+body.cfmFactoryTheme #cfmFinalFront .cfmDailyTools svg{color:#075262}
+body.cfmFactoryTheme #cfmFinalFront .cfmCommandSplit{background:#fff;border:1px solid var(--dc-line);border-radius:8px;gap:0;grid-template-columns:minmax(0,1.7fr) minmax(248px,1fr)}
+body.cfmFactoryTheme #cfmFinalFront .cfmCommandCard{background:#fff;border:0;border-radius:0;padding:clamp(10px,1.35vw,18px);color:var(--dc-ink)}
+body.cfmFactoryTheme #cfmFinalFront aside.cfmCommandCard{border-left:1px solid var(--dc-line);border-radius:0 8px 8px 0}
+body.cfmFactoryTheme #cfmFinalFront .cfmCommandHead h3{display:flex;gap:7px;align-items:center;font-size:clamp(18px,2vw,25px);color:var(--dc-ink)}
+#cfmFinalFront .cfmCommandHead h3 svg{width:25px;height:25px;color:#075262;flex:none}
+body.cfmFactoryTheme #cfmFinalFront .cfmCommandCard p{color:var(--dc-sub)}
+body.cfmFactoryTheme #cfmFinalFront .cfmCommandScroll{border-radius:6px}
+body.cfmFactoryTheme #cfmFinalFront .cfmCommandScroll th{background:var(--dc-steel)!important;color:var(--dc-ink)!important}
+body.cfmFactoryTheme #cfmFinalFront .cfmCommandScroll :is(th,td){border-color:#d0dae3}
+body.cfmFactoryTheme #cfmFinalFront :is(.cfmCommandScroll td:last-child b,.cfmCommandPill){background:var(--dc-amber);color:var(--dc-amber-text);border:1px solid #f4d8a9}
+body.cfmFactoryTheme #cfmFinalFront .cfmCommandScroll td:last-child b.cfmZeroSend{background:transparent;color:var(--dc-ink);border-color:transparent;font-weight:600}
+#cfmFinalFront .cfmCommandStagesTitle{background:var(--dc-steel);color:var(--dc-ink);margin:12px 0 0;padding:8px 9px;border-radius:6px 6px 0 0;font-size:14px}
+body.cfmFactoryTheme #cfmFinalFront .cfmCommandBreakdown{margin:0 0 8px;border:1px solid #d0dae3;border-top:0;border-radius:0 0 6px 6px;padding:0 8px}
+body.cfmFactoryTheme #cfmFinalFront .cfmCommandBreakdown div:first-child{border-top:0}
+body.cfmFactoryTheme #cfmFinalFront .cfmCommandBreakdown dd{color:var(--dc-blue)}
+body:has(.flow-header){background:var(--dc-bg);color:var(--dc-ink)}
+body .flow-header{background:var(--dc-navy);color:#fff}
+body #planner{border-color:var(--dc-line);box-shadow:none}
+body #planner .flow-stages button{background:var(--dc-steel);border-color:var(--dc-line);color:var(--dc-ink)}
+body #planner .flow-stages button[aria-pressed=true],body #planner .flow-toolbar button,body #planner .flow-row-action .flow-row-save,body #planner .flow-tools-row button{background:var(--dc-blue);border-color:var(--dc-blue);color:#fff}
+body #planner :is(h3,summary){color:var(--dc-ink)}
+@media(max-width:850px){body.cfmFactoryTheme #cfmFinalFront .cfmCommandSplit{grid-template-columns:minmax(0,1fr)}body.cfmFactoryTheme #cfmFinalFront aside.cfmCommandCard{border-left:0;border-top:1px solid var(--dc-line)}}
+@media(max-width:550px){#cfmFinalFront .cfmCommandBrand{gap:6px}#cfmFinalFront .cfmCommandBrand>*+*{padding-left:6px}body.cfmFactoryTheme #cfmFinalFront .cfmQuickTools{margin-inline:10px;gap:6px}body.cfmFactoryTheme #cfmFinalFront .cfmQuickTools h3{border-right:0}}
