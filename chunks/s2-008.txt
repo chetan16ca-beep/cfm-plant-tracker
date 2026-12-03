@@ -868,35 +868,39 @@ function renderDeviceLabel(){const i=$('deviceLabelInput'),s=$('deviceLabelStatu
 
 function getPending(workNo){return state.pending.find(r=>normalize(r.workNo)===normalize(workNo))}
 function getStore(srlNo){return state.store.find(r=>normalize(r.srlNo)===normalize(srlNo))}
-function cuttingUsedMtr(r){
+function stockBalanceSource(source){return source&&Array.isArray(source.store)&&Array.isArray(source.cutting)?source:state;}
+function cuttingUsedMtr(r,source=state){
+  source=stockBalanceSource(source);
   if(!r || r.wastage || normalize(r.srlNo)==='W') return 0;
   // Red-pen part quantities must never consume stock until an actual SRL and meter amount are verified.
   if(r._redPenPendingStock===true)return 0;
   if(r._redPenVerified===true && Number.isFinite(Number(r._redPenUsedMtr)) && Number(r._redPenUsedMtr)>=0)return Number(r._redPenUsedMtr);
   const q=num(r.cutQty), l=num(r.length), h=num(r.height), layer=Math.max(1,num(r.layer)||1);
-  const s=getStore(r.srlNo);
+  const s=(source.store||[]).find(x=>normalize(x.srlNo)===normalize(r.srlNo));
   // V242: Operator confirmed ERP Store SRL roll width is authoritative.
   // Planned width describes the Work Order, not the cloth roll.
   const width=num(s?.width)||num(r.plannedWidth);
   if(!(q>0&&l>0&&h>0&&width>0)) return 0;
   return (l*h*q*layer/width/39.37);
 }
-function srlNewUsedMtr(srlNo){return state.cutting.filter(r=>normalize(r.srlNo)===normalize(srlNo)&&!r.wastage&&(r._autoPendingLinked===true||r._trackSrl===true)).reduce((a,r)=>a+cuttingUsedMtr(r),0)}
-function srlUsedMtr(srlNo){const st=state.store.find(x=>normalize(x.srlNo)===normalize(srlNo));if(st&&st.excelLiveBalanceMtr!==''&&st.excelLiveBalanceMtr!=null){return Math.max(0,num(st.openingMtr)-num(st.excelLiveBalanceMtr))+srlNewUsedMtr(srlNo)}return state.cutting.filter(r=>normalize(r.srlNo)===normalize(srlNo)&&!r.wastage).reduce((a,r)=>a+cuttingUsedMtr(r),0)}
+function srlNewUsedMtr(srlNo,source=state){return source.cutting.filter(r=>normalize(r.srlNo)===normalize(srlNo)&&!r.wastage&&(r._autoPendingLinked===true||r._trackSrl===true)).reduce((a,r)=>a+cuttingUsedMtr(r,source),0)}
+function srlUsedMtr(srlNo,source=state){const st=source.store.find(x=>normalize(x.srlNo)===normalize(srlNo));if(st&&st.excelLiveBalanceMtr!==''&&st.excelLiveBalanceMtr!=null){return Math.max(0,num(st.openingMtr)-num(st.excelLiveBalanceMtr))+srlNewUsedMtr(srlNo,source)}return source.cutting.filter(r=>normalize(r.srlNo)===normalize(srlNo)&&!r.wastage).reduce((a,r)=>a+cuttingUsedMtr(r,source),0)}
 // V247: A single source of truth powers Dashboard, Physical SRL Tracker,
 // Store, Cutting, Width Report and Stock Summary. Historical cutting before
 // the 27-Oct physical count must not be deducted from that count a second time.
-function physicalStockRows(){
-  const store=Array.isArray(state.store)?state.store:[];
+function physicalStockRows(source=state){
+  source=stockBalanceSource(source);
+  const store=Array.isArray(source.store)?source.store:[];
   const reconciled=store.some(r=>r._physicalReconStatus);
   return reconciled?store.filter(r=>['COUNTED','ESTIMATED','METER_PENDING'].includes(r._physicalReconStatus)):store;
 }
-function physicalStockPostCountUsed(r){
-  if(!r||!['COUNTED','ESTIMATED','METER_PENDING'].includes(r._physicalReconStatus))return srlUsedMtr(r?.srlNo);
+function physicalStockPostCountUsed(r,source=state){
+  source=stockBalanceSource(source);
+  if(!r||!['COUNTED','ESTIMATED','METER_PENDING'].includes(r._physicalReconStatus))return srlUsedMtr(r?.srlNo,source);
   const cutDate=String(r._physicalCountDate||r._physicalEstimateBaselineDate||'2026-10-27');
   const srl=normalize(r.srlNo);
-  return (state.cutting||[]).filter(x=>normalize(x.srlNo)===srl&&!x.wastage&&String(x.date||x.cutDate||'')>cutDate)
-    .reduce((sum,x)=>sum+cuttingUsedMtr(x),0);
+  return (source.cutting||[]).filter(x=>normalize(x.srlNo)===srl&&!x.wastage&&String(x.date||x.cutDate||'')>cutDate)
+    .reduce((sum,x)=>sum+cuttingUsedMtr(x,source),0);
 }
 function physicalStockBaseline(r){
   if(r?._physicalReconStatus==='COUNTED')return num(r._physicalCountMtr??r.openingMtr);
@@ -904,15 +908,16 @@ function physicalStockBaseline(r){
   if(r?._physicalReconStatus==='METER_PENDING'||r?._physicalReconStatus==='NOT_PHYSICAL')return 0;
   return num(r?.openingMtr);
 }
-function srlBalance(r){
+function srlBalance(r,source=state){
+  source=stockBalanceSource(source);
   if(!r)return 0;
   // Physical reconciliation is authoritative, even on devices holding old Excel data.
   if(r._physicalReconStatus==='NOT_PHYSICAL'||r._physicalReconStatus==='METER_PENDING')return 0;
   if(r._physicalReconStatus==='COUNTED'||r._physicalReconStatus==='ESTIMATED')
-    return Math.max(0,physicalStockBaseline(r)-physicalStockPostCountUsed(r));
+    return Math.max(0,physicalStockBaseline(r)-physicalStockPostCountUsed(r,source));
   // Legacy records before physical reconciliation: fallback retained for recovery only.
-  if(r.excelLiveBalanceMtr!==''&&r.excelLiveBalanceMtr!=null)return Math.max(0,num(r.excelLiveBalanceMtr)-srlNewUsedMtr(r.srlNo));
-  return Math.max(0,num(r.openingMtr)-srlUsedMtr(r.srlNo));
+  if(r.excelLiveBalanceMtr!==''&&r.excelLiveBalanceMtr!=null)return Math.max(0,num(r.excelLiveBalanceMtr)-srlNewUsedMtr(r.srlNo,source));
+  return Math.max(0,num(r.openingMtr)-srlUsedMtr(r.srlNo,source));
 }
 function storeStatus(r){
   // V245: Display the user's physical-stock audit status distinctly from numeric zero.
