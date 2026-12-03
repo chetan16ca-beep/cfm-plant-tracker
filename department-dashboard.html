@@ -460,7 +460,7 @@ async function shiftShowNotice(title,body,date,tag,reg){
  notice.onclick=()=>{window.focus();notice.close();void shiftOpen(date);};
 }
 async function shiftNotifyIfDue(){
- if(shiftStored('cfm-shift-background-enabled-v1')==='yes'||shiftAttempt||!('Notification' in window)||Notification.permission!=='granted'||shiftStored(shiftEnabledKey)!=='yes')return;
+ if(window.cfmShiftBackgroundLinked===true||shiftStored('cfm-shift-background-enabled-v1')==='yes'||shiftAttempt||!('Notification' in window)||Notification.permission!=='granted'||shiftStored(shiftEnabledKey)!=='yes')return;
  const clock=shiftClock();
  if(clock.hour<17||shiftPageNotified===clock.date||shiftStored(shiftSentKey)===clock.date)return;
  shiftAttempt=true;
@@ -511,23 +511,44 @@ const bgApi='https://soluxixriexliipfnznc.supabase.co/functions/v1/cfm-shift-pus
 const bgPub='BFf2gaO0qQ5lIEhgnhbJnbc80Fmjy52-WL6J4hMN1uXylb2q6url47-fXWVNQ2PmlEUL_Hze7LCML_KjnlzDEtc';
 const bgDeviceKey='cfm-shift-background-device-v1';
 const bgEnabledKey='cfm-shift-background-enabled-v1';
-let bgBusy=false;
+let bgBusy=false,bgCredential=null,bgOn=shiftStored(bgEnabledKey)==='yes';
+window.cfmShiftBackgroundLinked=bgOn;
 const bgStatus=t=>$('cfmPushStatus').textContent=t;
 function bgPaint(){
- const token=shiftStored(bgDeviceKey),on=shiftStored(bgEnabledKey)==='yes';
+ const token=shiftStored(bgDeviceKey)||bgCredential,on=bgOn;
  $('cfmPushLink').disabled=bgBusy||on;
  $('cfmPushPairCode').disabled=bgBusy||on;
  $('cfmPushTest').disabled=bgBusy||!token;
- $('cfmPushOff').disabled=bgBusy||!on;
+ $('cfmPushOff').disabled=bgBusy||!token;
  if(!bgBusy&&!$('cfmPushStatus').textContent)bgStatus(on?'Linked on this phone. Use Send Background Test to check delivery.':'Not linked. Enter the code supplied for this phone.');
 }
 function bgFrom64(s){
  const p=s.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-s.length%4)%4);
  return Uint8Array.from(atob(p),c=>c.charCodeAt(0));
 }
-function bgToken(){
- const a=crypto.getRandomValues(new Uint8Array(32));
- return btoa(String.fromCharCode(...a)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+function bgBelongs(subscription){
+ if(!subscription)return false;
+ const key=bgFrom64(bgPub),existing=new Uint8Array(subscription.options?.applicationServerKey??[]);
+ return existing.length===key.length&&existing.every((n,i)=>n===key[i]);
+}
+async function bgToken(subscription){
+ const sub=subscription?.toJSON();
+ if(!sub?.endpoint||!sub.keys?.auth||!sub.keys?.p256dh)throw Error('This browser did not provide a complete device subscription.');
+ const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('CFM Shift Review v1\n'+sub.endpoint+'\n'+sub.keys.auth+'\n'+sub.keys.p256dh));
+ return Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
+}
+function bgRemember(ok){
+ bgOn=!!ok;window.cfmShiftBackgroundLinked=bgOn;
+ shiftSet(bgEnabledKey,ok?'yes':'no');
+}
+async function bgRestoreCredential(){
+ try{
+  const reg=await navigator.serviceWorker?.getRegistration();
+  const sub=await reg?.pushManager?.getSubscription();
+  if(bgBelongs(sub))bgCredential=shiftStored(bgDeviceKey)||await bgToken(sub);
+  if(bgCredential&&!bgOn)bgStatus('Browser subscription found. Send Background Test to verify the link.');
+ }catch(_){}
+ bgPaint();
 }
 async function bgPost(action,device,extra={}){
  const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),16000);
@@ -553,35 +574,34 @@ async function bgLink(){
   const key=bgFrom64(bgPub);
   subscription=await reg.pushManager.getSubscription();
   if(subscription){
-   const existing=new Uint8Array(subscription.options?.applicationServerKey??[]);
-   if(existing.length!==key.length||existing.some((n,i)=>n!==key[i]))throw Error('This browser has a different push setup. It was not changed.');
+   if(!bgBelongs(subscription))throw Error('This browser has a different push setup. It was not changed.');
   }else{subscription=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});created=true;}
-  const device=shiftStored(bgDeviceKey)||bgToken();
-  if(!shiftSet(bgDeviceKey,device))throw Error('This browser could not save the device setup.');
+  const device=shiftStored(bgDeviceKey)||await bgToken(subscription);
+  bgCredential=device;
   posted=true;
   await bgPost('enroll',device,{pair,subscription:subscription.toJSON()});
-  if(!shiftSet(bgEnabledKey,'yes'))throw Error('The phone linked, but this browser could not save its local status.');
+  bgRemember(true);
   field.value='';bgStatus('Phone linked. Tap Send Background Test, then lock the phone.');
  }catch(e){
-  if(created&&(!posted||[400,403].includes(e?.status)))await subscription?.unsubscribe().catch(()=>{});
+  if(created&&(!posted||[400,403].includes(e?.status))){await subscription?.unsubscribe().catch(()=>{});bgCredential=null;}
   bgStatus(e?.name==='AbortError'?'Link request timed out. Try Send Background Test to check whether pairing completed.':e?.message||'Could not link this phone.');
  }finally{bgBusy=false;bgPaint();}
 }
 async function bgAction(action){
  if(bgBusy)return;
- const device=shiftStored(bgDeviceKey);if(!device){bgStatus('Link this phone first.');return;}
+ const device=shiftStored(bgDeviceKey)||bgCredential;if(!device){bgStatus('Link this phone first.');return;}
  bgBusy=true;bgPaint();
  try{
   await bgPost(action,device);
   if(action==='remove'){
-   shiftSet(bgEnabledKey,'no');try{const r=await navigator.serviceWorker.getRegistration();await (await r?.pushManager?.getSubscription())?.unsubscribe();}catch(_){}
+   bgRemember(false);bgCredential=null;try{const r=await navigator.serviceWorker.getRegistration();await (await r?.pushManager?.getSubscription())?.unsubscribe();}catch(_){}
    try{localStorage.removeItem(bgDeviceKey);}catch(_){}
    bgStatus('Background notifications turned off on this phone.');
   }else{
-   shiftSet(bgEnabledKey,'yes');bgStatus('Test accepted by Android push service. Check your notification tray.');
+   bgRemember(true);bgStatus('Test accepted by Android push service. Check your notification tray.');
   }
  }catch(e){
-  if(e?.status===410)shiftSet(bgEnabledKey,'no');
+  if(e?.status===410)bgRemember(false);
   bgStatus(e?.message||'Background alert action failed.');
  }finally{bgBusy=false;bgPaint();}
 }
@@ -589,6 +609,7 @@ $('cfmPushLink').onclick=()=>void bgLink();
 $('cfmPushTest').onclick=()=>void bgAction('test');
 $('cfmPushOff').onclick=()=>void bgAction('remove');
 bgPaint();
+void bgRestoreCredential();
 
 const oldRender=render;render=function(){oldRender();refreshOrders()};refreshOrders();window.cfmLoadWorkOnOpen=loadPlan;
 })();
