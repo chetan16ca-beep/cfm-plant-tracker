@@ -55,7 +55,7 @@ async function load(){try{const r=await fetch(URL,{headers:{apikey:KEY,Authoriza
 <style>
 #planner input,#planner select,#planner button{font:inherit;padding:8px;border-radius:6px;border:1px solid #bdcbd6}#planner button{cursor:pointer;background:#126484;color:white;border:0;margin:3px}#planner .task{border:1px solid #d6e2ea;padding:10px;margin:8px 0;border-radius:9px;display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:7px}#planner .task label{display:flex;flex-direction:column;font-size:12px}#planner .task input{width:100%;box-sizing:border-box}#planner .danger{background:#a43d36}#printFrame{position:absolute;width:0;height:0;border:0}
 </style>
-<style>.quickActions{position:sticky;bottom:0;background:#fff;padding:10px;border:1px solid #ddd;z-index:2}.quickActions button{padding:9px;background:#176b89;color:white;border:0;border-radius:6px;margin:3px}</style><div class="quickActions"><button onclick="document.getElementById('psave').click()">Save Work Plan</button><button onclick="document.getElementById('pprint').click()">A4 Print Selected Work</button></div><section id="planner"><h3>Daily Department Work • Order / Ready / Done / Balance</h3><label>Date <input id="pdate" type="date"></label> <label>Department <select id="pdept"><option>Cutting</option><option>Stitching</option><option>Packing</option><option>Delivery</option></select></label><p><label>Pending Work Order <select id="pwo"><option value="">Select WO…</option></select></label> <button id="paddwo">+ Add Selected WO</button> <button id="padd">+ Manual Entry</button></p><div id="ptasks"></div><p><button id="psave">☁ Save / Update Cloud</button> <button id="pload">↻ Load Cloud Plan</button> <button id="pprint">🖨 Department A4 Print</button> <button id="pcombined" type="button">🖨 All 4 Departments · Compact A4</button></p><div id="pstatus" role="status"></div><p id="pStageReview" class="warn" hidden></p><small>Editing a plan changes only the daily plan, not Cutting, Stitching, Packing, Dispatch, Stock or Bill OK records. Plans are shared across devices when Cloud Save succeeds.</small></section><section id="cfmShiftReview" style="max-width:1380px;margin:12px auto;padding:14px">
+<style>.quickActions{position:sticky;bottom:0;background:#fff;padding:10px;border:1px solid #ddd;z-index:2}.quickActions button{padding:9px;background:#176b89;color:white;border:0;border-radius:6px;margin:3px}</style><div class="quickActions"><button onclick="document.getElementById('psave').click()">Save Work Plan</button><button onclick="document.getElementById('pprint').click()">A4 Print Selected Work</button></div><section id="planner"><h3>Daily Department Work • Order / Ready / Done / Balance</h3><label>Date <input id="pdate" type="date"></label> <label>Department <select id="pdept"><option>Cutting</option><option>Stitching</option><option>Packing</option><option>Delivery</option></select></label><p><label>Pending Work Order <select id="pwo"><option value="">Select WO…</option></select></label> <button id="paddwo">+ Add Selected WO</button> <button id="padd">+ Manual Entry</button></p><div id="ptasks"></div><p><button id="psave">☁ Save / Update Cloud</button> <button id="pload">↻ Load Cloud Plan</button> <button id="pprint">🖨 Department A4 Print</button> <button id="pcombined" type="button">🖨 All 4 Departments · Compact A4</button></p><div id="pstatus" role="status"></div><p id="pStageReview" class="warn" hidden></p><details id="pSavedDetails"><summary id="pSavedTitle">Saved entries</summary><div id="pSavedRows" style="max-height:240px;overflow:auto"></div></details><small>Editing a plan changes only the daily plan, not Cutting, Stitching, Packing, Dispatch, Stock or Bill OK records. Plans are shared across devices when Cloud Save succeeds.</small></section><section id="cfmShiftReview" style="max-width:1380px;margin:12px auto;padding:14px">
 <h3 style="margin:0 0 6px">5 PM Shift Review · Cutting &amp; Stitching</h3>
 <p style="margin:4px 0">Choose a work date below in the Daily Work Plan. Review saved assigned and done quantities, then enter today's total once per WO.</p>
 <button type="button" id="shiftRefresh" class="primary">Open / Refresh Shift Review</button>
@@ -106,14 +106,26 @@ function updateStageReview(){
 function refreshOrders(){const sel=$('pwo'),old=sel.value;sel.replaceChildren(new Option('Select WO…',''));(Array.isArray(state.pending)?state.pending:[]).filter(x=>!['DISPATCHED','CLOSED','CANCELLED','DELIVERED'].includes(String(x.status||'').toUpperCase())).forEach(x=>sel.append(new Option((x.workNo||'')+' • '+(x.party||'')+' • '+(x.description||'').slice(0,40),x.workNo)));sel.value=old}
 $('padd').onclick=()=>task();$('paddwo').onclick=()=>{const wo=$('pwo').value,x=(state.pending||[]).find(x=>x.workNo===wo);if(!x)return status('Select a Work Order');const qty=autoReady(x,$('pdept').value);if(rows().some(r=>String(r[0])===String(wo)))return status('This Work Order is already in today’s plan');task([x.workNo,x.party,x.description,qty,'',0,qty]);status('Added '+wo+' — edit any field before saving')};
 const filter=()=>'?plan_date=eq.'+encodeURIComponent($('pdate').value)+'&department=eq.'+encodeURIComponent($('pdept').value);
+function showSavedEntries(saved,dept,date){
+ const fmt=v=>v==null||String(v).trim()===''?'—':esc(v);
+ $('pSavedTitle').textContent='Saved '+dept+' entries · '+date+' ('+saved.length+')';
+ $('pSavedRows').innerHTML=saved.length?'<table><thead><tr><th>Work Order</th><th>Assigned</th><th>Done</th><th>Plan Balance</th></tr></thead><tbody>'+saved.map(row=>'<tr><td>'+fmt(row[0])+'</td><td>'+fmt(row[3])+'</td><td>'+fmt(row[5])+'</td><td>'+fmt(row[6])+'</td></tr>').join('')+'</tbody></table>':'<p>No saved plan for this date.</p>';
+}
+let planLoadTicket=0;
 async function loadPlan(){
+ const ticket=++planLoadTicket,chosenDate=$('pdate').value,chosenDept=$('pdept').value;
  status('Loading '+$('pdept').value+' active work…');
+ $('pSavedTitle').textContent='Loading saved entries…';$('pSavedRows').textContent='';
  try{
   await refreshCutPlans();
+  if(ticket!==planLoadTicket)return;
   const response=await fetch(api+filter(),{headers:hdr(),cache:'no-store'});
   if(!response.ok)throw Error('HTTP '+response.status);
-  const stored=await response.json(), saved=Array.isArray(stored[0]?.plan)?stored[0].plan:[];
+  const stored=await response.json();
+  if(ticket!==planLoadTicket||chosenDate!==$('pdate').value||chosenDept!==$('pdept').value)return;
+  const saved=Array.isArray(stored[0]?.plan)?stored[0].plan:[];
   const dept=$('pdept').value, ready=autoRows(dept), old=new Map(saved.map(v=>[String(v[0]),v]));
+  showSavedEntries(saved,dept,$('pdate').value);
   plan.replaceChildren();
   ready.forEach(v=>{
    const previous=old.get(String(v[0]));
@@ -129,7 +141,7 @@ async function loadPlan(){
   });
   updateStageReview();
   status('✓ '+dept+': '+plan.querySelectorAll('.task').length+' active WOs. Completed daily rows hidden; Cloud history unchanged.');
- }catch(e){status('Cloud load failed: '+e.message)}
+ }catch(e){if(ticket===planLoadTicket){$('pSavedTitle').textContent='Saved entries unavailable';status('Cloud load failed: '+e.message)}}
 }
 async function savePlan(){const data=rows();if(data.some(x=>num(x[5])>num(x[3])))return status('Done Qty cannot exceed Plan Qty');if(data.some(x=>!String(x[0]||'').trim()||!Number.isFinite(Number(x[3]))||Number(x[3])<0))return status('Check Work Order and target Qty');if(!data.some(x=>x.some(v=>String(v).trim())))return status('Add work before saving');status('Saving…');try{const r=await fetch(api+'?on_conflict=plan_date,department',{method:'POST',headers:{...hdr(),Prefer:'resolution=merge-duplicates,return=representation'},body:JSON.stringify({plan_date:$('pdate').value,department:$('pdept').value,plan:[...new Map([...(await (async()=>{const previous=await fetch(api+filter(),{headers:hdr(),cache:'no-store'});if(!previous.ok)throw Error('Cannot preserve Cloud history');return ((await previous.json())[0]?.plan||[]);})()).map(v=>[String(v[0]),v]),...data.map(v=>[String(v[0]),v])]).values()],updated_at:new Date().toISOString()})});if(!r.ok)throw Error('HTTP '+r.status+' '+(await r.text()).slice(0,100));await refreshCutPlans();status('✓ Cloud Plan saved. Other devices can Load Cloud Plan.');}catch(e){status('Cloud Save failed: '+e.message)}}
 $('pload').onclick=loadPlan;$('psave').onclick=savePlan;$('pdate').onchange=loadPlan;$('pdept').onchange=loadPlan;
@@ -170,8 +182,9 @@ $('pcombined').onclick=async()=>{
   const work=active.map(x=>({x,ready:['Cutting','Stitching','Packing','Delivery'].map(d=>autoReady(x,d))})).filter(z=>z.ready.some(n=>n>0));
   if(!work.length)return status('No active department work to print.');
   const checked=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date())+' IST';
-  const headers=['WO','Company / Product','Order Qty','Cutting','Stitching','Packing','Delivery','Remark'].map(x=>'<th scope="col">'+esc(x)+'</th>').join('');
-  const body=work.map(({x,ready})=>'<tr><td class="wo">'+esc(x.workNo)+'</td><td><b>'+esc(x.party||'')+'</b><div>'+esc(x.description||'')+'</div></td><td>'+esc(num(x.orderQty))+'</td>'+ready.map(n=>'<td>'+(n?esc(n):'–')+'</td>').join('')+'<td></td></tr>').join('');
+  const headers=['WO','Company / Product','Order / Delivery','Cutting','Stitching','Packing','Delivery Ready','Remark'].map(x=>'<th scope="col">'+esc(x)+'</th>').join('');
+  const printOrder=x=>{const order=num(x.orderQty),prev=previousDeliveryQty(deliveryHistory,x.workNo,planDate);return '<b>'+esc(order)+'</b><br><small>Prev '+esc(prev)+'<br>Left '+esc(openingDeliveryBalance(order,prev))+'</small>';};
+  const body=work.map(({x,ready})=>'<tr><td class="wo">'+esc(x.workNo)+'</td><td><b>'+esc(x.party||'')+'</b><div>'+esc(x.description||'')+'</div></td><td>'+printOrder(x)+'</td>'+ready.map(n=>'<td>'+(n?esc(n):'–')+'</td>').join('')+'<td></td></tr>').join('');
   const frame=document.createElement('iframe');
   document.getElementById('cfmCompactCombinedFrame')?.remove();
   frame.id='cfmCompactCombinedFrame';
@@ -190,7 +203,7 @@ $('pcombined').onclick=async()=>{
   },{once:true});
   frame.srcdoc='<!doctype html><html lang="en"><head><meta charset="utf-8"><title>CFM Compact Combined Production Plan</title><style>'+
    '@page{size:A4 landscape;margin:6mm 8mm}*{box-sizing:border-box}body{margin:0;font:10.5px/1.24 Arial,sans-serif;color:#141414}h1{font-size:15px;line-height:1.2;margin:0 0 4px}p{margin:0 0 6px}.note{font-size:9.5px}table{width:100%;border-collapse:collapse;table-layout:fixed}thead{display:table-header-group}tr{break-inside:avoid;page-break-inside:avoid}th,td{border:.7px solid #737373;padding:2px 4px;vertical-align:middle;text-align:center}th{font-weight:700}th:nth-child(2),td:nth-child(2),td:last-child{text-align:left}td:nth-child(2){overflow-wrap:anywhere}.wo{white-space:nowrap}footer{margin-top:6px;break-inside:avoid}'+
-   '</style></head><body><h1>EAGLE FILTRATION · DAILY COMBINED PRODUCTION PLAN</h1><p><b>Plan:</b> '+esc(planDate)+' &nbsp; | &nbsp; <b>Work orders:</b> '+work.length+' &nbsp; | &nbsp; <b>Cloud checked:</b> '+esc(checked)+'</p><p class="note">Department quantities show work ready to assign from the latest saved progress. A dash means none ready.</p><table><colgroup><col style="width:9%"><col style="width:43%"><col style="width:7%"><col style="width:8%"><col style="width:8%"><col style="width:8%"><col style="width:8%"><col style="width:9%"></colgroup><thead><tr>'+headers+'</tr></thead><tbody>'+body+'</tbody></table><footer>Prepared by: __________________ &nbsp;&nbsp;&nbsp; Checked by: __________________</footer></body></html>';
+   '</style></head><body><h1>EAGLE FILTRATION · DAILY COMBINED PRODUCTION PLAN</h1><p><b>Plan:</b> '+esc(planDate)+' &nbsp; | &nbsp; <b>Work orders:</b> '+work.length+' &nbsp; | &nbsp; <b>Cloud checked:</b> '+esc(checked)+'</p><p class="note">Department columns show work ready to assign from the latest saved progress. Prev / Left are opening Delivery Plan amounts, not actual Dispatch. A dash means none ready.</p><table><colgroup><col style="width:9%"><col style="width:40%"><col style="width:10%"><col style="width:8%"><col style="width:8%"><col style="width:8%"><col style="width:8%"><col style="width:9%"></colgroup><thead><tr>'+headers+'</tr></thead><tbody>'+body+'</tbody></table><footer>Prepared by: __________________ &nbsp;&nbsp;&nbsp; Checked by: __________________</footer></body></html>';
   document.body.append(frame);
  }catch(e){status('Combined print stopped: '+e.message+'; no data changed.')}
  finally{button.disabled=false}
