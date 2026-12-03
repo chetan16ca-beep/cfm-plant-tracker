@@ -1,5 +1,5 @@
 
-:root{--dc-navy:#242321;--dc-blue:#3b342b;--dc-bg:#f7f4ee;--dc-paper:#fff;--dc-ink:#27241f;--dc-sub:#63594d;--dc-steel:#ebe4d8;--dc-line:#d7cdbd;--dc-teal:#a35b05;--dc-amber:#fff0d1;--dc-amber-text:#7f4100;--cfm-gold:#efb24c;--cfm-coal-edge:#524638}
+:root{--dc-navy:#203531;--dc-blue:#176b52;--dc-bg:#f4f7f6;--dc-paper:#fff;--dc-ink:#202c28;--dc-sub:#52635b;--dc-steel:#e8efec;--dc-line:#ccd9d3;--dc-teal:#167454;--dc-amber:#fff0d7;--dc-amber-text:#805013;--cfm-logo-white:#fff}
 #cfmWorkNav[data-placement=bottom]{background:var(--dc-steel);color:var(--dc-ink);border-top:1px solid var(--dc-line)}
 #cfmWorkNav .navTitle small{color:var(--dc-sub)}
 #cfmWorkNav :is(button,a,summary){background:#fff;color:var(--dc-ink);border-color:#a0b3c4}
@@ -145,81 +145,93 @@ html body :is(#cfm408Dialog,#cfm409Dialog) table thead th{background:var(--dc-st
 html body :is(#packSlipDialog,#cfm408Dialog,#cfm409Dialog) :is(button,input,select,textarea):focus-visible{outline:2px solid var(--dc-teal);outline-offset:2px}
 @media(max-width:690px){html body #packSlipDialog .pbody{grid-template-columns:minmax(0,1fr);padding:7px;gap:8px}html body #packSlipDialog .pbody>div{padding:8px}}
 
-/* Charcoal / amber workspace. Scoped to screen so documents print as before. */
+
+/* White-first ERP screen theme. Real warning colors and document print layouts stay separate. */
 @media screen{
-html:has(#cfmWorkNav),html body:has(#cfmWorkNav),#app{background:var(--dc-bg)}
-html body.cfm-forge,html body.cfmFactoryTheme,body.cfm-coal-standalone{background:var(--dc-bg)!important;color:var(--dc-ink)!important}
-html body.cfm-forge::after{background-image:none}
-html body:is(.cfm-forge,.cfmFactoryTheme) header.topbar{
- background:var(--dc-navy)!important;background-image:none!important;color:#fff!important;
- border-bottom:2px solid var(--cfm-gold)!important;box-shadow:none!important;
+html:has(#cfmWorkNav),html body:has(#cfmWorkNav),#app,html body.cfm-forge,html body.cfmFactoryTheme,body.cfm-coal-standalone{
+ background:var(--dc-bg)!important;color:var(--dc-ink)!important;
 }
-html body:is(.cfm-forge,.cfmFactoryTheme) .topbar .brand :is(h1,p,span){color:#f6efe3!important}
-html body:is(.cfm-forge,.cfmFactoryTheme) .topbar .brand .app-version-badge{background:#3a342c!important;border-color:#70604e!important;color:#ffdda5!important}
+html body.cfm-forge::after{background-image:none}
+html body:is(.cfm-forge,.cfmFactoryTheme) header.topbar,body:has(#view-pending.active) header.topbar{
+ background:#fff!important;background-image:none!important;color:var(--dc-ink)!important;
+ border-bottom:1px solid var(--dc-line)!important;box-shadow:0 2px 8px #2035310a!important;
+}
+html body:is(.cfm-forge,.cfmFactoryTheme) .topbar .brand :is(h1,p,span){color:var(--dc-ink)!important}
+html body:is(.cfm-forge,.cfmFactoryTheme) .topbar .brand .app-version-badge{
+ background:#edf5f0!important;border-color:#c8dfd2!important;color:#235f49!important;
+}
+html body:is(.cfm-forge,.cfmFactoryTheme) .topbar .brand :is(.logo,img){
+ background:#fff!important;background-image:none!important;filter:none!important;box-shadow:none!important;
+}
+html body:is(.cfm-forge,.cfmFactoryTheme) .topbar .brand img{
+ padding:3px 7px!important;object-fit:contain!important;object-position:center!important;
+ width:132px!important;height:60px!important;max-width:100%!important;
+ border:0!important;border-radius:4px!important;flex:none;
+}
+html body:is(.cfm-forge,.cfmFactoryTheme) .topbar .brand .logo:has(img){width:auto!important;height:auto!important}
 html body:is(.cfm-forge,.cfmFactoryTheme) .topbar :is(.btn,button):not([id*="SyncBadge"]):not([class*="sync-pause"]){
- background:#3d362d!important;background-image:none!important;border-color:#78634e!important;color:#fff8ee!important;
+ background:#fff!important;background-image:none!important;border-color:#aabfb6!important;color:var(--dc-blue)!important;
 }
 html body:is(.cfm-forge,.cfmFactoryTheme) #nav.nav{
- background:var(--dc-navy)!important;background-image:none!important;border-color:var(--cfm-coal-edge)!important;box-shadow:none!important;
+ background:#fff!important;background-image:none!important;border-color:var(--dc-line)!important;box-shadow:none!important;
 }
-html body:is(.cfm-forge,.cfmFactoryTheme) #nav.nav::before{color:#f1be70!important}
-html body:is(.cfm-forge,.cfmFactoryTheme) #nav.nav button:not(.active){color:#f3e9da!important;background:transparent!important}
-html body:is(.cfm-forge,.cfmFactoryTheme) #nav.nav button:not(.active):hover{background:#453a2e!important}
-html body:is(.cfm-forge,.cfmFactoryTheme) #nav.nav button .ico{background:#ffffff12!important;color:#f1bd74!important}
+html body:is(.cfm-forge,.cfmFactoryTheme) #nav.nav::before{color:var(--dc-sub)!important}
+html body:is(.cfm-forge,.cfmFactoryTheme) #nav.nav button:not(.active){color:var(--dc-ink)!important;background:transparent!important}
+html body:is(.cfm-forge,.cfmFactoryTheme) #nav.nav button:not(.active):hover{background:#eef5f1!important}
+html body:is(.cfm-forge,.cfmFactoryTheme) #nav.nav button .ico{background:transparent!important;color:var(--dc-blue)!important}
 html body:is(.cfm-forge,.cfmFactoryTheme) #nav.nav button.active{
- background:var(--cfm-gold)!important;background-image:none!important;color:#241d12!important;border-color:#b77923!important;box-shadow:none!important;
+ background:#dbeee4!important;background-image:none!important;color:#164a37!important;border-color:var(--dc-teal)!important;box-shadow:none!important;
 }
-html body:is(.cfm-forge,.cfmFactoryTheme) #nav.nav button.active .ico{background:#3a250d18!important;color:#241d12!important}
 html body:is(.cfm-forge,.cfmFactoryTheme) .view .section-head :is(h1,h2,h3){color:var(--dc-ink)!important}
 html body:is(.cfm-forge,.cfmFactoryTheme) :is(.panel,.data-card,.action-card,.kpi,.cfm-sap-dialog){border-color:var(--dc-line)!important}
 html body:is(.cfm-forge,.cfmFactoryTheme) :is(.sap-intro,.cfm-sap-dialog-header){
- background:var(--dc-navy)!important;background-image:none!important;color:#fff!important;border-color:var(--cfm-coal-edge)!important
+ background:#fff!important;background-image:none!important;color:var(--dc-ink)!important;border-color:var(--dc-line)!important;
 }
+html body:is(.cfm-forge,.cfmFactoryTheme) .sap-intro :is(h1,h2,h3,p){color:var(--dc-ink)!important}
 html body:is(.cfm-forge,.cfmFactoryTheme) :is(main,dialog) .btn-primary:not(.danger){
- background:var(--cfm-gold)!important;background-image:none!important;border-color:#bd812b!important;color:#281d0e!important
+ background:var(--dc-blue)!important;background-image:none!important;border-color:var(--dc-blue)!important;color:#fff!important
 }
 html body #view-dashboard.cfmFinalHome #cfmFinalFront{background:var(--dc-bg);border-color:var(--dc-line);color:var(--dc-ink)}
-html body.cfmFactoryTheme #cfmFinalFront .cfmHomeTitle{background:var(--dc-navy);border-bottom:2px solid var(--cfm-gold)}
-html body #cfmFinalFront .cfmHomeTitle .cfmCommandBrand>*+*{border-color:#9e866b}
-html body #cfmFinalFront .cfmFactoryHeaderActions :is(a,button){border-color:#ad9373}
-html body.cfmFactoryTheme #cfmFinalFront .cfmHomeTabs{background:var(--dc-steel);border-color:var(--dc-line)}
-html body.cfmFactoryTheme #cfmFinalFront .cfmHomeTabs button[aria-pressed=true]{
- background:var(--cfm-gold);border-color:#c98729;color:#281d0e;box-shadow:none;
+html body.cfmFactoryTheme #cfmFinalFront .cfmHomeTitle{background:#fff;color:var(--dc-ink);border-bottom:1px solid var(--dc-line)}
+html body.cfmFactoryTheme #cfmFinalFront .cfmHomeTitle .cfmCommandBrand,
+html body.cfmFactoryTheme #cfmFinalFront .cfmHomeTitle .cfmCommandBrand h2{color:var(--dc-ink)!important}
+html body.cfmFactoryTheme #cfmFinalFront .cfmHomeTitle .cfmCommandBrand>*+*{border-color:var(--dc-line)}
+html body.cfmFactoryTheme #cfmFinalFront .cfmFactoryHeaderActions :is(a,button){background:#fff;border-color:#aabfb6;color:var(--dc-blue)!important}
+html body.cfmFactoryTheme #cfmFinalFront .cfmHomeTabs{background:var(--dc-steel)}
+html body.cfmFactoryTheme #cfmFinalFront .cfmHomeTabs button[aria-pressed=true]{background:var(--dc-blue);color:#fff;box-shadow:none;border-color:var(--dc-blue)}
+html body.cfmFactoryTheme #cfmFinalFront .cfmDailyTools button:hover{background:#eef6f1}
+html body.cfmFactoryTheme #cfmFinalFront :is(.cfmDailyTools,.cfmCommandHead) svg{color:var(--dc-blue)}
+html body.cfmFactoryTheme #cfmFinalFront :is(.cfmFactoryQueue a,.cfmCommandActions button,.cfmCommandBreakdown){border-color:var(--dc-line);color:var(--dc-ink)}
+html body.cfmFactoryTheme #cfmFinalFront :is(.cfmQueueCount,.cfmQueueIcon){color:#16533d;background:#e1efe6}
+#cfmWorkNav[data-placement=bottom]{background:#fff;border-color:var(--dc-line);color:var(--dc-ink)}
+#cfmWorkNav .navTitle small{color:var(--dc-sub)}
+#cfmWorkNav :is(button,a,summary){color:var(--dc-ink);background:#fff;border-color:var(--dc-line)}
+#cfmWorkNav a.navPrimary{background:var(--dc-blue);color:#fff;border-color:var(--dc-blue)}
+#cfmPOPanel>header{background:#fff;color:var(--dc-ink);border-bottom:1px solid var(--dc-line)}
+#cfmPOPanel #cfmPOClose{background:#fff;color:var(--dc-ink);border:1px solid var(--dc-line);border-radius:6px}
+html body #view-pending #cfmPendingFinal400 .cfm400-head{background:#fff;border-color:var(--dc-line);color:var(--dc-ink)}
+html body #view-pending #cfmPendingFinal400 .cfm400-heading h2{color:var(--dc-ink)!important}
+html body #view-pending #cfmPendingFinal400 .cfm400-heading p{color:var(--dc-sub)}
+html body #view-pending #cfmPendingFinal400 .cfm400-icon{background:var(--dc-steel);color:var(--dc-blue);border-color:var(--dc-line)}
+html body #view-pending #cfmPendingFinal400 .cfm400-quick summary{background:#fff;color:var(--dc-blue);border-color:#aabfb6}
+html body #packSlipDialog .phead,html body #cfm408Dialog .cfm408-head,html body #cfm409Dialog .cfm409-head{
+ background:#fff;border-bottom:1px solid var(--dc-line);color:var(--dc-ink);
 }
-html body.cfmFactoryTheme #cfmFinalFront .cfmDailyTools button{border-color:#b5a38e;color:var(--dc-ink);background:#fff}
-html body #cfmFinalFront .cfmDailyTools button:hover{background:var(--dc-amber)}
-html body #cfmFinalFront :is(.cfmDailyTools,.cfmCommandHead) svg{color:var(--dc-teal)}
-html body #cfmFinalFront .cfmCommandScroll :is(th,td){border-color:var(--dc-line)}
-html body #cfmFinalFront :is(.cfmFactoryQueue a,.cfmCommandActions button,.cfmCommandBreakdown){border-color:var(--dc-line);color:var(--dc-ink)}
-html body #cfmFinalFront :is(.cfmQueueCount,.cfmQueueIcon){color:var(--dc-amber-text);background:var(--dc-amber)}
-#cfmWorkNav[data-placement=bottom]{background:var(--dc-navy);border-color:var(--cfm-coal-edge);color:#f7efe4}
-#cfmWorkNav .navTitle small{color:#e8bd78}
-#cfmWorkNav :is(button,a,summary){color:#faf1e5;background:#3b342c;border-color:#79634b}
-#cfmWorkNav a.navPrimary{background:var(--cfm-gold);color:#241d12;border-color:#c98729}
-#cfmWorkNav .cfmToolsMenu{background:var(--dc-bg)}
-#cfmWorkNav .cfmToolsMenu :is(button,a){background:#fff;color:var(--dc-ink);border-color:var(--dc-line)}
-#cfmPOPanel>header{background:var(--dc-navy);color:white;border-bottom:2px solid var(--cfm-gold)}
-#cfmPOPanel #cfmPOClose{background:#3d362d;color:white;border:1px solid #ad9373;border-radius:6px}
-html body #view-pending #cfmPendingFinal400 .cfm400-stage.done i{background:#16775f;color:white}
-html body :is(#packSlipDialog,#cfm408Dialog,#cfm409Dialog) :is(#packSlipSave,#cfm408Save,#cfm409Save){
- background:var(--cfm-gold);border-color:#bd812b;color:#281d0e;
-}
-html body #planner .flow-stages button[aria-pressed=true],html body #planner .flow-row-action .flow-row-save{
- background:var(--cfm-gold);border-color:#bd812b;color:#281d0e;
-}
-.flow-header{border-bottom:2px solid var(--cfm-gold)}
+html body #packSlipDialog .cfmPackingSub{color:var(--dc-sub)}
+body .flow-header{background:#fff;color:var(--dc-ink);border-bottom:1px solid var(--dc-line)}
+body .flow-header :is(h1,p,small){color:var(--dc-ink)}
 body.cfm-coal-standalone :is(section,.card){border-color:var(--dc-line)}
-body.cfm-coal-standalone :is(header,h1.cfm-po-heading){background:var(--dc-navy);color:white;border-bottom:2px solid var(--cfm-gold)}
-body.cfm-coal-standalone header p{color:#f0dfc7}
+body.cfm-coal-standalone :is(header,h1.cfm-po-heading){background:#fff;color:var(--dc-ink);border-bottom:1px solid var(--dc-line)}
+body.cfm-coal-standalone header p{color:var(--dc-sub)}
 body.cfm-coal-standalone button:not(.danger):not(.secondary):not(.remove){background:var(--dc-blue);color:#fff}
-body.cfm-coal-standalone :is(input,select,textarea){border-color:#b9a68e;color:var(--dc-ink)}
+body.cfm-coal-standalone :is(input,select,textarea){border-color:var(--dc-line);color:var(--dc-ink)}
 body.cfm-coal-standalone th{background:var(--dc-steel);color:var(--dc-ink)}
 }
 @media screen and (max-width:760px){
- #cfmWorkNav[data-placement=bottom]{background:var(--dc-navy);color:#fff}
- #cfmWorkNav :is(.cfmPhoneMain,#cfmMoreTools summary){color:#fbefe0}
+ html body:is(.cfm-forge,.cfmFactoryTheme) .topbar .brand img{width:98px!important;height:46px!important;padding:2px 4px!important}
+ #cfmWorkNav[data-placement=bottom]{background:#fff;color:var(--dc-ink)}
+ #cfmWorkNav :is(.cfmPhoneMain,#cfmMoreTools summary){color:var(--dc-ink)}
  #cfmWorkNav .cfmPhoneMain[aria-current=page],#cfmWorkNav #cfmMoreTools[open] summary,#cfmWorkNav #cfmMoreTools[data-current=page] summary{
-  background:var(--cfm-gold);border-color:#c98729;color:#241d12;
+  background:var(--dc-blue);border-color:var(--dc-blue);color:#fff;
  }
- #cfmWorkNav #cfmMoreTools .cfmToolsMenu{background:var(--dc-bg)}
 }
