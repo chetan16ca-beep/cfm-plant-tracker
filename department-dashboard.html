@@ -2,7 +2,7 @@
 const URL='https://soluxixriexliipfnznc.supabase.co/rest/v1/cfm_shared_state?id=eq.main&select=version,payload';
 const KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InNvbHV4aXhyaWV4bGlpcGZuem5jIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTA1NTM3OTgsImV4cCI6MjEwNjEyOTc5OH0.Jnk36EO3AYNBXufFuMr2zotXEIDYIOM2NVwPkuhTDa0';let state={},selected='Pending Orders',cutPlanTotals={},stageTotals={Cutting:{},Stitching:{},Packing:{},Delivery:{}};
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const num=x=>Math.max(0,Number(x)||0);const cutDone=x=>Math.min(num(x.orderQty),num(x.cutQty));const cutBalance=x=>Math.max(0,num(x.orderQty)-cutDone(x));const stageBalance=(x,d)=>Math.max(0,num(x.orderQty)-num(stageTotals[d]?.[String(x.workNo)]));
+const num=x=>Math.max(0,Number(x)||0);const cutDone=x=>Math.min(num(x.orderQty),Math.max(num(x.cutQty),num(stageTotals.Cutting[deliveryHistoryKey(x.workNo)])));const cutBalance=x=>Math.max(0,num(x.orderQty)-cutDone(x));const stageBalance=(x,d)=>Math.max(0,num(x.orderQty)-num(stageTotals[d]?.[deliveryHistoryKey(x.workNo)]));
 function render(){const pending=Array.isArray(state.pending)?state.pending:[];const open=pending.filter(x=>!['DISPATCHED','CLOSED','CANCELLED','DELIVERED'].includes(String(x.status||'').toUpperCase()));const cut=open.filter(x=>cutBalance(x)>0);const requests=Array.isArray(state.accountsQtyRequests)?state.accountsQtyRequests:[];const slips=Array.isArray(state.packingSlips)?state.packingSlips:[];const stitch=open.filter(x=>stageBalance(x,'Stitching')>0),pack=open.filter(x=>stageBalance(x,'Packing')>0),delivery=open.filter(x=>stageBalance(x,'Delivery')>0);const sections={'Pending Orders':open,'Cutting Pending':cut,'Stitching Review':stitch,'Packing Review':pack,'Dispatch Pending':delivery,'Bill / Challan Requests':requests};const items=[['Pending Orders',open.length],['Cutting Pending',cut.length],['Stitching Review',stitch.length],['Packing Review',pack.length],['Dispatch Pending',delivery.length],['Bill / Challan Requests',requests.length]];document.getElementById('cards').innerHTML=items.map(([n,v])=>'<button class="card" data-name="'+esc(n)+'">'+esc(n)+'<strong>'+v+'</strong><small>'+ (n.includes('Review')||n==='Dispatch Pending'?'Needs stage confirmation':'Cloud records')+'</small></button>').join('');document.querySelectorAll('[data-name]').forEach(b=>b.onclick=()=>{selected=b.dataset.name;const dept={'Cutting Pending':'Cutting','Stitching Review':'Stitching','Packing Review':'Packing','Dispatch Pending':'Delivery'}[selected];const picker=document.getElementById('pdept');if(dept&&picker&&picker.value!==dept){picker.value=dept;picker.dispatchEvent(new Event('change'));}draw(sections[selected]||[])});draw(sections[selected]||[])}
 function draw(rows){document.getElementById('heading').textContent=selected+' ('+rows.length+')';let req=selected==='Bill / Challan Requests';document.getElementById('list').innerHTML='<table><thead><tr>'+(req?['Request','Type','Created','Items','Status']:['Work Order','Company','Product','Order Qty','Cut Qty','Cut Pending','Status','Manual Done Qty','Save']).map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+rows.map(x=>'<tr>'+(req?[x.requestNo,x.type,x.createdAt,Array.isArray(x.items)?x.items.length:0,x.status||'Confirmation not verified']:[x.workNo,x.party,x.description,x.orderQty,cutDone(x),cutBalance(x),x.status]).map(v=>'<td>'+esc(v)+'</td>').join('')+(req?'':'<td><input class="inlineQty" type="number" min="0" step="1" aria-label="Today Done Qty '+esc(x.workNo)+'" data-wo="'+esc(x.workNo)+'" placeholder="Today Qty"></td><td><button type="button" class="inlineSave" data-wo="'+esc(x.workNo)+'">Save</button></td>')+'</tr>').join('')+'</tbody></table>'+(selected.includes('Review')||selected==='Dispatch Pending'?'<p class="warn">These are open-order review candidates, not confirmed stage-wise pending quantities.</p>':'')}
 let deliveryHistory=null;
@@ -46,7 +46,7 @@ async function refreshCutPlans(){
   if(!r.ok)throw Error('HTTP '+r.status);
   const records=await r.json(), totals={}, all={Cutting:{},Stitching:{},Packing:{},Delivery:{}};
   records.forEach(rec=>(Array.isArray(rec.plan)?rec.plan:[]).forEach(row=>{
-   const wo=String(row[0]||'').trim(),done=num(row[5]);if(wo&&all[rec.department]){all[rec.department][wo]=(all[rec.department][wo]||0)+done;if(rec.department==='Cutting')totals[wo]=(totals[wo]||0)+done;}
+   const wo=deliveryHistoryKey(row[0]),done=num(row[5]);if(wo&&all[rec.department]){all[rec.department][wo]=(all[rec.department][wo]||0)+done;if(rec.department==='Cutting')totals[wo]=(totals[wo]||0)+done;}
   }));
   cutPlanTotals=totals;stageTotals=all;deliveryHistory=buildDeliveryHistory(records);
  }catch(e){document.getElementById('status').textContent='Cutting plan load failed: '+e.message;throw e}
@@ -55,7 +55,7 @@ async function load(){try{const r=await fetch(URL,{headers:{apikey:KEY,Authoriza
 <style>
 #planner input,#planner select,#planner button{font:inherit;padding:8px;border-radius:6px;border:1px solid #bdcbd6}#planner button{cursor:pointer;background:#126484;color:white;border:0;margin:3px}#planner .task{border:1px solid #d6e2ea;padding:10px;margin:8px 0;border-radius:9px;display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:7px}#planner .task label{display:flex;flex-direction:column;font-size:12px}#planner .task input{width:100%;box-sizing:border-box}#planner .danger{background:#a43d36}#printFrame{position:absolute;width:0;height:0;border:0}
 </style>
-<style>.quickActions{position:sticky;bottom:0;background:#fff;padding:10px;border:1px solid #ddd;z-index:2}.quickActions button{padding:9px;background:#176b89;color:white;border:0;border-radius:6px;margin:3px}</style><div class="quickActions"><button onclick="document.getElementById('psave').click()">Save Work Plan</button><button onclick="document.getElementById('pprint').click()">A4 Print Selected Work</button></div><section id="planner"><h3>Daily Department Work • Order / Ready / Done / Balance</h3><label>Date <input id="pdate" type="date"></label> <label>Department <select id="pdept"><option>Cutting</option><option>Stitching</option><option>Packing</option><option>Delivery</option></select></label><p><label>Pending Work Order <select id="pwo"><option value="">Select WO…</option></select></label> <button id="paddwo">+ Add Selected WO</button> <button id="padd">+ Manual Entry</button></p><div id="ptasks"></div><p><button id="psave">☁ Save / Update Cloud</button> <button id="pload">↻ Load Cloud Plan</button> <button id="pprint">🖨 Department A4 Print</button> <button id="pcombined" type="button">🖨 All 4 Departments · Compact A4</button></p><div id="pstatus" role="status"></div><small>Editing a plan changes only the daily plan, not Cutting, Stitching, Packing, Dispatch, Stock or Bill OK records. Plans are shared across devices when Cloud Save succeeds.</small></section><section id="cfmShiftReview" style="max-width:1380px;margin:12px auto;padding:14px">
+<style>.quickActions{position:sticky;bottom:0;background:#fff;padding:10px;border:1px solid #ddd;z-index:2}.quickActions button{padding:9px;background:#176b89;color:white;border:0;border-radius:6px;margin:3px}</style><div class="quickActions"><button onclick="document.getElementById('psave').click()">Save Work Plan</button><button onclick="document.getElementById('pprint').click()">A4 Print Selected Work</button></div><section id="planner"><h3>Daily Department Work • Order / Ready / Done / Balance</h3><label>Date <input id="pdate" type="date"></label> <label>Department <select id="pdept"><option>Cutting</option><option>Stitching</option><option>Packing</option><option>Delivery</option></select></label><p><label>Pending Work Order <select id="pwo"><option value="">Select WO…</option></select></label> <button id="paddwo">+ Add Selected WO</button> <button id="padd">+ Manual Entry</button></p><div id="ptasks"></div><p><button id="psave">☁ Save / Update Cloud</button> <button id="pload">↻ Load Cloud Plan</button> <button id="pprint">🖨 Department A4 Print</button> <button id="pcombined" type="button">🖨 All 4 Departments · Compact A4</button></p><div id="pstatus" role="status"></div><p id="pStageReview" class="warn" hidden></p><small>Editing a plan changes only the daily plan, not Cutting, Stitching, Packing, Dispatch, Stock or Bill OK records. Plans are shared across devices when Cloud Save succeeds.</small></section><section id="cfmShiftReview" style="max-width:1380px;margin:12px auto;padding:14px">
 <h3 style="margin:0 0 6px">5 PM Shift Review · Cutting &amp; Stitching</h3>
 <p style="margin:4px 0">Choose a work date below in the Daily Work Plan. Review saved assigned and done quantities, then enter today's total once per WO.</p>
 <button type="button" id="shiftRefresh" class="primary">Open / Refresh Shift Review</button>
@@ -69,19 +69,42 @@ const d=new Date();$('pdate').value=d.getFullYear()+'-'+String(d.getMonth()+1).p
 const api='https://soluxixriexliipfnznc.supabase.co/rest/v1/cfm_department_daily_plans',hdr=()=>({apikey:KEY,Authorization:'Bearer '+KEY,'x-cfm-key':'EAGLE-CFM-28','Content-Type':'application/json'});
 function task(values=[]){const row=document.createElement('div');row.className='task';fields.forEach(([key,title],i)=>{const label=document.createElement('label');label.textContent=key==='pending'?$('pdept').value+' Balance':title;if(key==='worker')label.style.display='none';const input=document.createElement('input');input.dataset.key=key;input.value=values[i]??'';if(['qty','done','pending'].includes(key)){input.type='number';input.min='0'}label.append(input);if(key==='pending'){input.readOnly=true;input.title='Current department only: Ready Qty minus Done Qty. This is not total delivery remaining.';}row.append(label)});const original=document.createElement('label');original.className='cfm-original-order';original.textContent='Order Qty';const orderValue=document.createElement('strong');original.append(orderValue);const previous=document.createElement('small');previous.className='cfm-prev-delivery';previous.title='Delivery Plan Done before the selected date. This is not a dispatch slip or a confirmation of physical dispatch.';const woInput=row.querySelector('[data-key="wo"]');const remaining=document.createElement('small');remaining.className='cfm-prev-delivery';remaining.title='Order Qty minus Prev. Delivery before the selected date. Includes work still in production; not dispatch-ready quantity.';const setDelivery=()=>{const key=deliveryHistoryKey(woInput.value),master=key&&(state.pending||[]).find(x=>deliveryHistoryKey(x.workNo)===key),raw=master?.orderQty,order=raw==null||String(raw).trim()===''?NaN:Number(raw);const prev=previousDeliveryQty(deliveryHistory,woInput.value,$('pdate').value);orderValue.textContent=Number.isSafeInteger(order)&&order>=0?String(order):'—';previous.textContent='Prev. Delivery: '+prev;remaining.textContent='Delivery Left (start): '+openingDeliveryBalance(order,prev)};setDelivery();woInput.addEventListener('input',setDelivery);original.append(previous,remaining);row.insertBefore(original,row.querySelector('[data-key="qty"]').parentElement);const qtyInput=row.querySelector('[data-key="qty"]'),doneInput=row.querySelector('[data-key="done"]'),pendingInput=row.querySelector('[data-key="pending"]');const calc=()=>{const q=Math.max(0,Number(qtyInput.value)||0),done=Math.max(0,Number(doneInput.value)||0);pendingInput.value=String(Math.max(0,q-done));};qtyInput.addEventListener('input',calc);doneInput.addEventListener('input',calc);calc();const remove=document.createElement('button');remove.className='danger';remove.textContent='Remove Row';remove.onclick=()=>row.remove();row.append(remove);plan.append(row);return row}
 function rows(){return [...plan.querySelectorAll('.task')].map(r=>[...r.querySelectorAll('input')].map(i=>i.value))}
-function autoReady(x,dept){
- const wo=String(x.workNo||''),order=num(x.orderQty),cut=Math.min(order,Math.max(num(x.cutQty),num(stageTotals.Cutting[wo])));
- const stitch=Math.min(cut,num(stageTotals.Stitching[wo])),pack=Math.min(stitch,num(stageTotals.Packing[wo])),delivered=Math.min(pack,num(stageTotals.Delivery[wo]));
- return dept==='Cutting'?Math.max(0,order-cut):dept==='Stitching'?Math.max(0,cut-stitch):dept==='Packing'?Math.max(0,stitch-pack):Math.max(0,pack-delivered);
+function workProgress(x){
+ const wo=deliveryHistoryKey(x.workNo),order=num(x.orderQty),cut=cutDone(x);
+ const stitchLogged=num(stageTotals.Stitching[wo]),packLogged=num(stageTotals.Packing[wo]),deliveryLogged=num(stageTotals.Delivery[wo]);
+ const pack=Math.min(cut,packLogged);
+ // Verified packed pieces must not be sent through stitching again.
+ // This affects readiness only; it does not fill the actual Stitching record.
+ const stitch=Math.min(cut,Math.max(stitchLogged,pack));
+ return {order,cut,stitch,pack,stitchLogged,packLogged,deliveryLogged,packingReview:deliveryLogged>packLogged};
+}
+function autoReady(x,dept,manualPacking=false){
+ const {order,cut,stitch,pack,deliveryLogged,packingReview}=workProgress(x);
+ if(dept==='Cutting')return order-cut;
+ if(dept==='Stitching')return cut-stitch;
+ if(dept==='Packing')return packingReview&&!manualPacking?0:stitch-pack;
+ if(dept==='Delivery')return Math.max(0,pack-deliveryLogged);
+ return 0;
+}
+function activePlanOrders(){
+ return (Array.isArray(state.pending)?state.pending:[])
+ .filter(x=>!['DISPATCHED','CLOSED','CANCELLED','CANCELED','DELIVERED','ARCHIVED'].includes(String(x.status||'').trim().toUpperCase()));
 }
 function autoRows(dept){
- return (Array.isArray(state.pending)?state.pending:[])
- .filter(x=>!['DISPATCHED','CLOSED','CANCELLED','DELIVERED'].includes(String(x.status||'').toUpperCase()))
- .filter(x=>autoReady(x,dept)>0)
- .map(x=>[x.workNo||'',x.party||'',x.description||'',autoReady(x,dept),'',0,autoReady(x,dept)]);
+ return activePlanOrders().map(x=>({x,ready:autoReady(x,dept)})).filter(v=>v.ready>0)
+ .map(({x,ready})=>[x.workNo||'',x.party||'',x.description||'',ready,'',0,ready]);
+}
+function updateStageReview(){
+ const reconcile=activePlanOrders().map(x=>({wo:x.workNo,...workProgress(x)}));
+ const stitch=reconcile.filter(x=>x.packLogged>x.stitchLogged).map(x=>x.wo);
+ const packing=reconcile.filter(x=>x.packingReview).map(x=>x.wo);
+ const notes=[];
+ if(stitch.length)notes.push('Stitching record to verify (packed qty not assigned to Stitching again): '+stitch.join(', ')+'.');
+ if(packing.length)notes.push('Packing review (Delivery Plan Done exceeds recorded Packing; no automatic Packing assignment): '+packing.join(', ')+'.');
+ const out=$('pStageReview');out.textContent=notes.join(' ');out.hidden=!notes.length;
 }
 function refreshOrders(){const sel=$('pwo'),old=sel.value;sel.replaceChildren(new Option('Select WO…',''));(Array.isArray(state.pending)?state.pending:[]).filter(x=>!['DISPATCHED','CLOSED','CANCELLED','DELIVERED'].includes(String(x.status||'').toUpperCase())).forEach(x=>sel.append(new Option((x.workNo||'')+' • '+(x.party||'')+' • '+(x.description||'').slice(0,40),x.workNo)));sel.value=old}
-$('padd').onclick=()=>task();$('paddwo').onclick=()=>{const wo=$('pwo').value,x=(state.pending||[]).find(x=>x.workNo===wo);if(!x)return status('Select a Work Order');const qty=$('pdept').value==='Cutting'?cutBalance(x):stageBalance(x,$('pdept').value);if(rows().some(r=>String(r[0])===String(wo)))return status('This Work Order is already in today’s plan');task([x.workNo,x.party,x.description,qty,'',0,qty]);status('Added '+wo+' — edit any field before saving')};
+$('padd').onclick=()=>task();$('paddwo').onclick=()=>{const wo=$('pwo').value,x=(state.pending||[]).find(x=>x.workNo===wo);if(!x)return status('Select a Work Order');const qty=autoReady(x,$('pdept').value);if(rows().some(r=>String(r[0])===String(wo)))return status('This Work Order is already in today’s plan');task([x.workNo,x.party,x.description,qty,'',0,qty]);status('Added '+wo+' — edit any field before saving')};
 const filter=()=>'?plan_date=eq.'+encodeURIComponent($('pdate').value)+'&department=eq.'+encodeURIComponent($('pdept').value);
 async function loadPlan(){
  status('Loading '+$('pdept').value+' active work…');
@@ -104,6 +127,7 @@ async function loadPlan(){
    const newTarget=Math.min(order||Infinity,completed+available);
    task([v[0],v[1],v[2],newTarget,previous[4]||'',completed,Math.max(0,newTarget-completed)]);
   });
+  updateStageReview();
   status('✓ '+dept+': '+plan.querySelectorAll('.task').length+' active WOs. Completed daily rows hidden; Cloud history unchanged.');
  }catch(e){status('Cloud load failed: '+e.message)}
 }
@@ -196,7 +220,7 @@ async function saveOneDailyDone(date,dept,wo,done,keepAssigned=false){
  if(prior&&Number(prior[5])>done)throw Error('Today Done is already '+prior[5]+'. Review before reducing a saved quantity');
  await refreshCutPlans();
  const dailyBefore=Math.max(0,num(prior?.[5]));
- const ready=Math.min(num(w.orderQty),autoReady(w,dept)+dailyBefore);
+ const ready=Math.min(num(w.orderQty),autoReady(w,dept,dept==='Packing')+dailyBefore);
  if(done>ready)throw Error('Today Done Qty exceeds available '+dept+' qty ('+ready+')');
  const planQty=keepAssigned&&prior?Number(prior[3]):ready;
  if(!Number.isSafeInteger(planQty)||planQty<done)throw Error('Done Qty exceeds the saved assigned qty');
