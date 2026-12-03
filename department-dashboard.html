@@ -160,9 +160,10 @@ function showSavedEntries(saved,dept,date){
  $('pSavedTitle').textContent='Saved '+dept+' entries · '+date+' ('+saved.length+')';
  $('pSavedRows').innerHTML=saved.length?'<table><thead><tr><th>Work Order</th><th>Assigned</th><th>Done</th><th>Plan Balance</th></tr></thead><tbody>'+saved.map(row=>'<tr><td>'+fmt(row[0])+'</td><td>'+fmt(row[3])+'</td><td>'+fmt(row[5])+'</td><td>'+fmt(row[6])+'</td></tr>').join('')+'</tbody></table>':'<p>No saved plan for this date.</p>';
 }
-let planLoadTicket=0;
+let planLoadTicket=0,loadedPlanKey='';
 async function loadPlan(){
  const ticket=++planLoadTicket,chosenDate=$('pdate').value,chosenDept=$('pdept').value;
+ loadedPlanKey='';plan.replaceChildren();$('flowEmpty').hidden=true;
  status('Loading '+$('pdept').value+' active work…');
  $('pSavedTitle').textContent='Loading saved entries…';$('pSavedRows').textContent='';
  try{
@@ -188,6 +189,7 @@ async function loadPlan(){
    const newTarget=Math.min(order||Infinity,completed+available);
    task([v[0],v[1],v[2],newTarget,previous[4]||'',completed,Math.max(0,newTarget-completed)]);
   });
+  loadedPlanKey=chosenDate+'|'+chosenDept;
   updateStageReview();syncFlowCards();filterFlowRows();
   status('✓ '+dept+': '+plan.querySelectorAll('.task').length+' active WOs. Completed daily rows hidden; Cloud history unchanged.');
  }catch(e){if(ticket===planLoadTicket){$('pSavedTitle').textContent='Saved entries unavailable';status('Cloud load failed: '+e.message)}}
@@ -312,6 +314,7 @@ async function saveFlowRow(row,button){
  const wo=String(row.querySelector('[data-key="wo"]')?.value||'').trim(),input=row.querySelector('[data-key="done"]'),done=Number(input?.value);
  const date=$('pdate').value,dept=$('pdept').value;
  if(date!==plantDay())return status('Quick Save is for the current India work date.');
+ if(loadedPlanKey!==date+'|'+dept)return status('Wait until the selected work plan has loaded.');
  if(!wo||!input||input.value.trim()===''||!Number.isSafeInteger(done)||done<0)return status('Enter a Work Order and a whole Done Qty.');
  if(input.value===input.defaultValue&&done===0)return status('Enter today’s Done Qty before saving.');
  quickBusy=true;button.disabled=true;input.disabled=true;button.textContent='Saving…';
