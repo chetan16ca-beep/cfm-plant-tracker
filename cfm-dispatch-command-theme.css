@@ -53,3 +53,62 @@ body #planner .flow-stages button[aria-pressed=true],body #planner .flow-toolbar
 body #planner :is(h3,summary){color:var(--dc-ink)}
 @media(max-width:850px){body.cfmFactoryTheme #cfmFinalFront .cfmCommandSplit{grid-template-columns:minmax(0,1fr)}body.cfmFactoryTheme #cfmFinalFront aside.cfmCommandCard{border-left:0;border-top:1px solid var(--dc-line)}}
 @media(max-width:550px){#cfmFinalFront .cfmCommandBrand{gap:6px}#cfmFinalFront .cfmCommandBrand>*+*{padding-left:6px}body.cfmFactoryTheme #cfmFinalFront .cfmQuickTools{margin-inline:10px;gap:6px}body.cfmFactoryTheme #cfmFinalFront .cfmQuickTools h3{border-right:0}}
+
+/* Pending Orders uses the same approved Dispatch Command palette. */
+body:has(#view-pending.active) header.topbar{
+  background:var(--dc-navy)!important;background-image:none!important;box-shadow:none!important;
+  border-color:var(--dc-navy)!important;color:#fff!important;
+}
+#view-pending:has(#cfmPendingFinal400){color:var(--dc-ink)}
+#view-pending #cfmPendingFinal400 .cfm400-head{
+  margin:0 0 10px;padding:10px 13px;gap:8px;border:1px solid var(--dc-navy);
+  border-radius:8px;background:var(--dc-navy);color:#fff;
+}
+#view-pending #cfmPendingFinal400 .cfm400-heading{min-width:0}
+#view-pending #cfmPendingFinal400 .cfm400-heading h2{color:#fff!important}
+#view-pending #cfmPendingFinal400 .cfm400-heading p{color:#d9e5ee}
+#view-pending #cfmPendingFinal400 .cfm400-icon{background:#21475e;color:#d9f0f4;border-color:#66869c;border-radius:7px;flex:none;width:38px;height:38px}
+#view-pending #cfmPendingFinal400 .cfm400-quick summary{
+  background:var(--dc-navy);color:#fff;border:1px solid #c0cfdb;box-shadow:none;border-radius:6px;
+}
+#view-pending #cfmPendingFinal400 .cfm400-quick-panel{border-color:var(--dc-line)}
+#view-pending #cfmPendingFinal400 .cfm400-kpi{
+  background:#fff;border:1px solid var(--dc-line);border-radius:7px;min-height:66px;
+}
+#view-pending #cfmPendingFinal400 .cfm400-kpi .cfm400-kicon{background:var(--dc-steel);color:var(--dc-blue);border-radius:7px}
+#view-pending #cfmPendingFinal400 .cfm400-kpi :is(small,strong){color:var(--dc-ink)}
+#view-pending #cfmPendingFinal400 .cfm400-kpi:last-child .cfm400-kicon{background:var(--dc-amber);color:var(--dc-amber-text)}
+#view-pending #cfmPendingFinal400 .cfm400-filters{
+  grid-template-columns:minmax(160px,1.9fr) minmax(135px,1.2fr) repeat(3,minmax(92px,1fr)) 42px!important;
+  padding:8px!important;border:1px solid var(--dc-line)!important;background:#fff!important;border-radius:7px!important;margin-bottom:7px!important;
+}
+#view-pending #cfmPendingFinal400 .cfm400-filters :is(input,select){border-color:var(--dc-line)!important;color:var(--dc-ink)!important;border-radius:6px!important}
+#view-pending #cfmPendingFinal400 .cfm400-filters button{border-color:#a1b7c9!important;border-radius:6px!important}
+#view-pending #cfmPendingFinal400 .cfm400-status{color:var(--dc-sub)}
+#view-pending #cfmPendingFinal400 .cfm400-tablebox{border-color:var(--dc-line);border-radius:7px;box-shadow:none}
+#view-pending #cfmPendingFinal400 .cfm400-table thead th{
+  background:var(--dc-steel)!important;color:var(--dc-ink)!important;border-radius:0;padding:9px 8px;
+  border-right-color:#d3dde6;border-bottom:1px solid var(--dc-line);
+}
+#view-pending #cfmPendingFinal400 .cfm400-table tbody td{padding:8px;color:var(--dc-ink);border-color:#d8e1e8}
+#view-pending #cfmPendingFinal400 .cfm400-table tbody tr:nth-child(even){background:#f7f9fb}
+#view-pending #cfmPendingFinal400 .cfm400-table tbody tr:hover{background:#eff5f7}
+#view-pending #cfmPendingFinal400 .cfm400-workno,#view-pending #cfmPendingFinal400 .cfm400-q{background:var(--dc-steel);color:var(--dc-blue)}
+#view-pending #cfmPendingFinal400 .cfm400-q.cut{background:#e2f3f0;color:#15544e}
+#view-pending #cfmPendingFinal400 .cfm400-q.bal{background:var(--dc-amber);color:var(--dc-amber-text)}
+#view-pending #cfmPendingFinal400 .cfm400-stage i{background:#f3f6f8;color:var(--dc-sub);border-color:var(--dc-line)}
+#view-pending #cfmPendingFinal400 .cfm400-stage.done i{background:#16775f;color:#fff;border-color:#16775f}
+#view-pending #cfmPendingFinal400 .cfm400-stage.partial i{background:var(--dc-amber);color:var(--dc-amber-text);border-color:#e0bd83}
+#view-pending #cfmPendingFinal400 .cfm400-stage small{color:var(--dc-sub)}
+#view-pending #cfmPendingFinal400 .cfm400-open{background:#fff;color:var(--dc-blue);border-color:#a1b7c9;border-radius:6px}
+#view-pending #cfmPendingFinal400 .cfm400-open:hover{background:var(--dc-blue);color:#fff}
+#view-pending #cfmPendingFinal400 .cfm400-panel{border-color:var(--dc-line);border-radius:7px;box-shadow:none}
+#view-pending #cfmPendingFinal400 .cfm400-panel h3{color:var(--dc-ink)!important}
+#view-pending #cfmPendingFinal400 .cfm400-actions button:is(:first-child,:last-child){background:var(--dc-blue);border-color:var(--dc-blue);color:#fff}
+#view-pending #cfmPendingFinal400 :is(button,input,select,summary):focus-visible{outline:2px solid var(--dc-teal);outline-offset:2px}
+@media(max-width:970px){#view-pending #cfmPendingFinal400 .cfm400-filters{grid-template-columns:repeat(3,minmax(0,1fr))!important}}
+@media(max-width:800px){#view-pending #cfmPendingFinal400 .cfm400-filters{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+#view-pending #cfmPendingFinal400 .cfm400-table tbody{background:var(--dc-bg)}
+#view-pending #cfmPendingFinal400 .cfm400-head{flex-wrap:wrap;padding:8px}
+#view-pending #cfmPendingFinal400 .cfm400-kpi{min-height:58px}
+}
