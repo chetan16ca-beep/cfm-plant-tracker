@@ -28,6 +28,37 @@
   }
   return totals;
  }
+ function mergedStageTotals(records,people,day){
+  const daily=new Map(),person=new Map(),ids=new Map(),legacy=new Set(),cutEntries=new Set(),notes=new Map();
+  const stages={'CUTTING':'Cutting','STITCHING':'Stitching','THREAD CUTTING':'Thread Cutting','GUN':'Gun Finish','GUN / FINISHING':'Gun Finish','PACKING':'Packing'};
+  const warn=(wo,reason)=>{const a=notes.get(wo)||[];if(!a.includes(reason))a.push(reason);notes.set(wo,a)};
+  for(const r of records){
+   if(!stageNames.includes(r?.department)||!dayPat.test(r.plan_date)||r.plan_date>=day||!Array.isArray(r.plan))continue;
+   for(const a of r.plan){if(!Array.isArray(a)||a[5]==null||String(a[5]).trim()==='')continue;const wo=workKey(a[0]);if(!wo)continue;
+    const k=[r.plan_date,r.department,wo].join('|');daily.set(k,daily.has(k)?null:qty(a[5]));}
+  }
+  for(const r of Array.isArray(people)?people:[]){
+   const date=r?.date,wo=workKey(r?.workNo),stage=stages[normalize(r?.process)],n=qty(r?.doneQty);
+   if(!wo||!stage||!dayPat.test(date)||date>=day||r.reconstructed===true)continue;
+   const k=[date,stage,wo].join('|');
+   if(r.cfmPlanCountV1!==true){if(n>0&&stage!=='Cutting')legacy.add(k);continue;}
+   const id=r.cfmDailyEntryId;
+   if(r.reportOnly!==true||r.employeeDashboardV1!==true||!/^CFM-DW-[A-Za-z0-9-]{10,100}$/.test(id||'')||n===null||n<1){person.set(k,null);continue;}
+   if(stage==='Cutting')cutEntries.add(wo);
+   if(ids.has(id)){const prev=ids.get(id);if(prev.k!==k||prev.n!==n){person.set(prev.k,null);person.set(k,null);}continue;}
+   ids.set(id,{k,n});const prev=person.get(k);person.set(k,prev===null||!Number.isSafeInteger((prev??0)+n)?null:(prev??0)+n);
+  }
+  const totals=new Map(), unknown=new Set();
+  for(const k of new Set([...daily.keys(),...person.keys(),...legacy])){
+   const [date,stage,wo]=k.split('|'),j=stage+'|'+wo,a=daily.get(k),b=person.get(k);
+   if(a===undefined&&b===undefined){unknown.add(j);warn(wo,stage+': older entry not confirmed as complete pieces');continue;}
+   const n=a!==undefined&&b!==undefined&&a!==b?null:a!==undefined?a:b;
+   if(n===null){unknown.add(j);warn(wo,stage+' '+date+': saved quantities do not agree');}
+   const prev=totals.get(j);totals.set(j,n===null||prev===null||!Number.isSafeInteger((prev??0)+n)?null:(prev??0)+n);
+  }
+  for(const k of unknown)totals.set(k,null);
+  return {totals,cutEntries,notes,dailyCut:planTotals(records,day)};
+ }
  function actualDispatch(x,day){
   const history=x.manualDispatchHistory;
   if(Array.isArray(history)&&history.length){
@@ -48,14 +79,14 @@
  }
  function build(snapshot,records,day,options={}){
   if(!Array.isArray(snapshot?.pending)||!Array.isArray(records)||!dayPat.test(day))throw new Error('Cloud planning data is incomplete.');
-  const totals=planTotals(records,day), prior=options.deliveryPlanDay&&options.deliveryPlanDay!==day?planTotals(records,options.deliveryPlanDay):totals, seen=new Map(), rows=[];
+  const flow=mergedStageTotals(records,snapshot.departmentWork,day),totals=flow.totals, prior=options.deliveryPlanDay&&options.deliveryPlanDay!==day?planTotals(records,options.deliveryPlanDay):totals, seen=new Map(), rows=[];
   for(const x of snapshot.pending){const n=workKey(x?.workNo);if(n)seen.set(n,(seen.get(n)??0)+1);}
   for(const x of snapshot.pending){
    const wo=workKey(x?.workNo);
    if(!wo||closed.has(normalize(x.status))||x.archived===true||x.isDummy===true||['755','756'].includes(wo))continue;
    const order=qty(x.orderQty), shipped=actualDispatch(x,day);
    if(order!==null&&order>0&&shipped===order&&seen.get(wo)===1)continue;
-   const row={wo:x.workNo,party:x.party,product:x.description,order,cut:null,stitch:null,pack:null,waiting:null,ready:null,shipped,deliveryPlan:prior.get('Delivery|'+wo)??null,notes:[]};
+   const row={wo:x.workNo,party:x.party,product:x.description,order,cut:null,stitch:null,pack:null,waiting:null,ready:null,shipped,deliveryPlan:prior.get('Delivery|'+wo)??null,thread:null,finish:null,unlocated:null,notes:[...(flow.notes.get(wo)||[])]};
    if(['DISPATCHED','DELIVERED'].includes(normalize(x.status))||['DISPATCHED','DELIVERED'].includes(normalize(x.dispatchStatus))){
     row.reviewOnly=true;row.notes.push('Marked dispatched; verify older shipment quantity. Not in active planning.');
     if(!rows.some(r=>workKey(r.wo)===wo))rows.push(row);continue;
@@ -63,26 +94,41 @@
    if(seen.get(wo)!==1){row.notes.push('Duplicate WO; review before planning');if(rows.some(r=>workKey(r.wo)===wo))continue;rows.push(row);continue;}
    if(order===null||order<1){row.notes.push('Order quantity not verified');rows.push(row);continue;}
    const cuts=totals.get('Cutting|'+wo), stitches=totals.get('Stitching|'+wo), packs=totals.get('Packing|'+wo), delivery=totals.get('Delivery|'+wo);
-   const master=qty(x.cutQty), cut=cuts===null?null:master===null?(cuts??null):Math.max(master,cuts??0);
+   const master=qty(x.cutQty), normalCut=flow.dailyCut.get('Cutting|'+wo);
+   const overlap=flow.cutEntries.has(wo)&&master>0&&cuts!==master&&!(normalCut===master&&cuts>master);
+   const cut=overlap||cuts===null?null:master===null?(cuts??null):Math.max(master,cuts??0);
+   if(overlap)row.notes.push('Cutting Log and Person Work may overlap; check before recutting.');
    row.waiting=shipped===null||shipped>order?null:order-shipped;
    if(shipped===null||shipped>order)row.notes.push('Verify actual dispatch history');
    if(cut===null||cut>order||shipped!==null&&shipped>cut){row.notes.push('Verify cutting totals');rows.push(row);continue;}
    row.cut=order-cut;
+   if(row.cut>0&&!Array.isArray(x.cuttingTargetSizes)||row.cut>0&&!x.cuttingTargetSizes?.length)row.notes.push('Target size not attached to WO; verify before cutting.');
    if(x._photoCuttingQtyReview){row.cut=null;row.notes.push('Cutting photo total needs review');rows.push(row);continue;}
-   const stitch=stitches===undefined?null:stitches, pack=packs===undefined?null:packs;
-   const contradictory=stitch!==null&&stitch>cut||pack!==null&&pack>cut||stitch!==null&&pack!==null&&pack>stitch||shipped!==null&&pack!==null&&shipped>pack;
+   const t=totals.get('Thread Cutting|'+wo), g=totals.get('Gun Finish|'+wo);
+   const stitch=stitches??null, thread=t??null, finish=g??null, pack=packs??null;
+   const seq=[cut,stitch,thread,finish,pack,shipped].filter(n=>n!==null);
+   const contradictory=seq.some((n,i)=>i>0&&n>seq[i-1]);
    if(contradictory){row.notes.push('Stage totals conflict; verify stitching, packing or dispatch');rows.push(row);continue;}
-   if(cut===0){row.stitch=0;row.pack=0;row.ready=0;}
+   if(cut===0){row.stitch=0;row.thread=0;row.finish=0;row.pack=0;row.ready=0;}
    else {
     if(stitch!==null)row.stitch=cut-Math.max(stitch,pack??0,shipped??0);
     else if(pack===cut||shipped===cut)row.stitch=0;
     else row.notes.push('No verified stitching total');
-    if(stitch!==null&&pack!==null)row.pack=stitch-pack;
-    else if(stitch===0&&pack===null||pack===cut)row.pack=0;
-    else row.notes.push('No verified packing balance');
+    row.thread=stitch===0?0:stitch!==null&&thread!==null?stitch-thread:null;
+    row.finish=thread===0?0:thread!==null&&finish!==null?thread-finish:null;
+    row.pack=finish===0||pack===cut?0:finish!==null&&pack!==null?finish-pack:null;
+    if(row.thread===null)row.notes.push((stitch!==null?stitch+' stitched · ':'')+'Thread Cutting balance not verified');
+    if(row.finish===null)row.notes.push((thread!==null?thread+' thread cut · ':'')+'Gun Finish balance not verified');
+    if(row.pack===null)row.notes.push('Packing balance not verified');
     if(pack!==null&&shipped!==null&&(delivery===undefined||delivery!==null&&delivery<=shipped))row.ready=Math.max(0,pack-shipped);
     else if(delivery===null||delivery!==undefined&&shipped!==null&&delivery>shipped)row.notes.push('Verify planned deliveries against actual dispatch before sending');
     else row.notes.push('Dispatch-ready quantity not verified');
+   }
+   if(row.waiting!==null){
+    const located=[row.cut,row.stitch,row.thread,row.finish,row.pack,row.ready].reduce((sum,n)=>sum+(n??0),0);
+    if(located>row.waiting)row.notes.push('Stage balances exceed order balance; verify');
+    else if(located<row.waiting){row.unlocated=row.waiting-located;row.notes.push(row.unlocated+' pieces not placed in a verified stage');}
+    else row.unlocated=0;
    }
    rows.push(row);
   }
@@ -128,16 +174,19 @@
   const title=make('h3','Next-day Auto Plan'), help=make('p','Latest Cloud snapshot, not past-date history. A dash means not verified. Cutting balance is not an instruction to cut without approved dimensions.');
   const refresh=make('button','Refresh Cloud Plan','primary'), status=make('p',''), tableWrap=make('div');
   refresh.type='button';status.setAttribute('role','status');tableWrap.style.overflowX='auto';
-  target.append(title,help,refresh,status,tableWrap);
+  const search=make('input');search.type='search';search.placeholder='Find Work Order';search.setAttribute('aria-label','Find Work Order');let lastRows=[];
+  target.append(title,help,refresh,search,status,tableWrap);
+  search.addEventListener('input',()=>draw(lastRows));
   function draw(rows){
+   const q=normalize(search.value);if(q)rows=rows.filter(r=>normalize([r.wo,r.party,r.product].join(' ')).includes(q));
    const table=make('table');table.style.minWidth='980px';
    const thead=make('thead'), heading=make('tr');
-   ['Work Order','Company / Product','Order Qty','Cutting Balance','Ready for Stitching','Ready for Packing','Packed, Not Dispatched','Actual Dispatched','Dispatch Balance','Prior Delivery Plan Done*','Review'].forEach(x=>{const th=make('th',x);th.scope='col';heading.append(th);});
+   ['Work Order','Company / Product','Order Qty','Cutting Balance','Ready for Stitching','Ready for Thread Cutting','Ready for Gun Finish','Ready for Packing','Packed, Not Dispatched','Actual Dispatched','Dispatch Balance','Prior Delivery Plan Done*','Review'].forEach(x=>{const th=make('th',x);th.scope='col';heading.append(th);});
    thead.append(heading);table.append(thead);
    const tbody=make('tbody');
    for(const row of rows.filter(r=>!r.reviewOnly)){
     const line=make('tr');
-    [row.wo,[row.party,row.product].filter(Boolean).join(' · '),row.order,row.cut,row.stitch,row.pack,row.ready,row.shipped,row.waiting,row.deliveryPlan,row.notes.join('; ')].forEach(x=>line.append(make('td',x??'—')));
+    [row.wo,[row.party,row.product].filter(Boolean).join(' · '),row.order,row.cut,row.stitch,row.thread,row.finish,row.pack,row.ready,row.shipped,row.waiting,row.deliveryPlan,row.notes.join('; ')].forEach(x=>line.append(make('td',x??'—')));
     tbody.append(line);
    }
    table.append(tbody);tableWrap.replaceChildren(table,make('small','* Prior Delivery Plan Done is planning history, not proof of shipment. Dispatch Balance = Order Qty minus actual dispatch, including pieces still in production. Check labels and dispatch documents before sending.'));
@@ -158,12 +207,12 @@
     const {snapshot,plans}=await source();
     if(request!==token)return;
     const cutoff=datePicker.value==='tomorrow'?day:nextDay();
-    const rows=build(snapshot,plans,cutoff,{deliveryPlanDay:day});draw(rows);
+    const rows=build(snapshot,plans,cutoff,{deliveryPlanDay:day});lastRows=rows;draw(rows);
     const active=rows.filter(r=>!r.reviewOnly).length;
     status.textContent=active?active+' open work orders · checked '+new Date().toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata'})+' IST':'No open work orders in the verified Cloud snapshot.';
    }catch(err){
     if(request!==token)return;
-    tableWrap.replaceChildren();status.textContent='Plan not ready: '+(err?.message||'Could not load Cloud data.');
+    lastRows=[];tableWrap.replaceChildren();status.textContent='Plan not ready: '+(err?.message||'Could not load Cloud data.');
    }finally{if(request===token)refresh.disabled=false;}
   }
   refresh.addEventListener('click',refreshPlan);
