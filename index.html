@@ -192,7 +192,7 @@ registerSW().then(()=>refreshNotifyButton());
    try{
     controller=new AbortController();
     timeout=setTimeout(()=>controller.abort(),25000);
-    const r=await fetch('./'+u+'?v='+(u==='chunks/s4-000.txt'?ver+'-store-direct2':ver),{
+    const r=await fetch('./'+u+'?v='+(u==='chunks/s4-000.txt'?ver+'-store-direct2':u==='chunks/s3-000.txt'?ver+'-store-stock-tile':ver),{
      cache:'no-store',signal:controller.signal
     });
     if(!r.ok)throw new Error('HTTP '+r.status);

@@ -679,7 +679,7 @@ function renderStore(){
   const liveSerial=rows.reduce((a,r)=>a+srlBalance(r),0);
   const measured=rows.filter(r=>r._physicalReconStatus==='COUNTED').length, estimated=rows.filter(r=>r._physicalReconStatus==='ESTIMATED').length;
   if($('storeWorkbookKpis'))$('storeWorkbookKpis').innerHTML=
-    kpi('Physical Live MTR',fmt(liveSerial),'After Cutting','dashboard')+
+    kpi('Live Stock',fmt(liveSerial),'Meters after cutting · Open SRL Tracker','srltracker')+
     kpi('SRL Available',rows.filter(r=>srlBalance(r)>0).length)+
     kpi('Measured SRL',measured)+kpi('Estimated SRL',estimated);
   $('storeList').innerHTML=rows.map(r=>storeCard(r)).join('')||
