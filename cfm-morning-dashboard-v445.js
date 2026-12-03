@@ -70,6 +70,7 @@ function collectDailyWork(records,orders,date){
 }
 
 const dashStages=[['Cutting','CUTTING'],['Stitching','STITCHING'],['Thread Cutting','THREAD CUTTING'],['Gun Finish','GUN'],['Packing','PACKING']];
+const noPersonWO='__PERSON_ONLY__', manualProcess='GENERAL WORK';
 function personStage(p){
  const v=N(p);if(v.includes('THREAD'))return 'Thread Cutting';
  if(v.includes('GUN')||v==='FINISHING')return 'Gun Finish';
@@ -96,9 +97,17 @@ function employeeStitchOps(wo){
 const employeeRecordKey=r=>N(r.process)+'|'+N(r.subDepartment);
 function verifyDashboardPerson(record,payload){
  const reject=msg=>{const e=new Error(msg);e.code='CFM_ENTRY_CHECK';throw e};
+ if(!employeeChoices(payload).includes(record.person))reject('Employee list changed. Refresh Dashboard.');
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(record.date)||record.date>plantWorkDay())reject('Select a valid work date.');
+ if(!record.workNo){
+  if(record.manualPersonWork!==true||T(record.poNo)||record.givenQty!==''||record.pendingQty!==''||T(record.subDepartment))reject('Check the No Work Order entry.');
+  if(record.process!==manualProcess&&!dashStages.some(x=>x[1]===record.process))reject('Select a valid stage.');
+  if(!T(record.description)||T(record.description).length>160)reject('Enter the work done, up to 160 characters.');
+  if(!Number.isSafeInteger(record.doneQty)||record.doneQty<1)reject('Enter a whole Done Qty of 1 or more.');
+  return;
+ }
  const w=employeeOrders(payload).find(x=>T(x.workNo)===record.workNo);
  if(!w)reject('Work Order is closed, duplicated or no longer available. Refresh Dashboard.');
- if(!employeeChoices(payload).includes(record.person))reject('Employee list changed. Refresh Dashboard.');
  if(Number(w.orderQty)!==record.givenQty||savedPO(w)!==record.poNo)reject('Order Qty or PO changed. Refresh Dashboard and check the Work Order.');
  if(!dashStages.some(x=>x[1]===record.process))reject('Select a valid stage.');
  if(record.process==='STITCHING'){
@@ -120,16 +129,17 @@ function dashboardPersonRows(recs,orders,date){
   if(r?.reportOnly!==true||r.date!==date||!T(r.person)||r.reconstructed===true)continue;
   if(r.cfmDailyEntryId){if(ids.has(r.cfmDailyEntryId))continue;ids.add(r.cfmDailyEntryId)}
   const k=key(r.workNo),w=byWO.get(k),validQty=r.doneQty!==null&&r.doneQty!==undefined&&T(r.doneQty)!==''&&Number.isSafeInteger(Number(r.doneQty))&&Number(r.doneQty)>=0;
-  out.push({wo:T(w?.workNo)||T(r.workNo)||'—',po:T(r.poNo)||savedPO(w),poConflict:byWO.has(k)&&!w,
+  out.push({wo:T(w?.workNo)||T(r.workNo),po:T(r.poNo)||savedPO(w),poConflict:byWO.has(k)&&!w,loggedAt:T(r.updatedAt),
    worker:T(r.person),department:personStage(r.process||r.department),task:[T(r.subDepartment),T(r.description)].filter(Boolean).join(' · '),qty:validQty?Number(r.doneQty):'—'});
  }
- return out;
+ return out.sort((a,b)=>b.loggedAt.localeCompare(a.loggedAt));
 }
 let employeeSnapshot=null,employeeDraft=null,employeeSaving=false,employeeFormSignature='';
 function employeeFormData(){
- const w=employeeOrders(employeeSnapshot).find(x=>T(x.workNo)===$('cfmEmpWO').value);
+ const pick=$('cfmEmpWO').value,manual=pick===noPersonWO;
+ const w=manual?null:employeeOrders(employeeSnapshot).find(x=>T(x.workNo)===pick);
  const proc=$('cfmEmpStage').value;
- return {w,proc,ops:proc==='STITCHING'?employeeStitchOps(w):[]};
+ return {w,manual,proc,ops:proc==='STITCHING'?employeeStitchOps(w):[]};
 }
 function syncEmployeeForm(){
  const person=$('cfmEmpPerson'),wo=$('cfmEmpWO'),stage=$('cfmEmpStage'),op=$('cfmEmpSub'),qty=$('cfmEmpQty'),button=$('cfmEmpSave');
@@ -140,11 +150,11 @@ function syncEmployeeForm(){
   const curPerson=person.value,curWO=wo.value;
   person.replaceChildren(new Option('Select employee',''),...names.map(name=>new Option(name,name)));
   if(names.includes(curPerson))person.value=curPerson;
-  wo.replaceChildren(new Option('Select Work Order',''),...orders.map(w=>new Option(T(w.workNo)+' · '+T(w.party)+(savedPO(w)?' · PO '+savedPO(w):''),T(w.workNo))));
-  if(orders.some(w=>T(w.workNo)===curWO))wo.value=curWO;
+  wo.replaceChildren(new Option('Select Work Order',''),new Option('No Work Order (Manual)',noPersonWO),...orders.map(w=>new Option(T(w.workNo)+' · '+T(w.party)+(savedPO(w)?' · PO '+savedPO(w):''),T(w.workNo))));
+  if(curWO===noPersonWO||orders.some(w=>T(w.workNo)===curWO))wo.value=curWO;
   employeeFormSignature=fingerprint;
  }
- const {w,proc,ops}=employeeFormData();
+ const {w,manual,proc,ops}=employeeFormData(),activity=$('cfmEmpActivity');
  const sig=JSON.stringify(ops);
  if(op.dataset.ops!==sig){
   op.replaceChildren(new Option('Select stitching step',''),...ops.map(l=>new Option(l,l)));op.dataset.ops=sig;
@@ -153,13 +163,16 @@ function syncEmployeeForm(){
  const locked=employeeSaving||!!employeeDraft;
  person.disabled=locked||!employeeSnapshot;
  wo.disabled=locked||!person.value;
- stage.disabled=locked||!w||!person.value;
+ stage.disabled=locked||(!w&&!manual)||!person.value;
+ $('cfmEmpGeneral').disabled=!manual;
  op.disabled=locked||!ops.length;
- qty.disabled=locked||!w||!proc||(ops.length&&!op.value);
- qty.max=w?String(w.orderQty):'';
+ $('cfmEmpActivityWrap').hidden=!manual;
+ activity.disabled=locked||!manual;
+ qty.disabled=locked||(!w&&!manual)||!proc||(ops.length&&!op.value);
+ if(w)qty.max=String(w.orderQty);else qty.removeAttribute('max');
  const detail=$('cfmEmpOrder');
- detail.textContent=w?'PO: '+(savedPO(w)||'Not recorded')+' · Order Qty: '+w.orderQty+(T(w.description)?' · '+T(w.description):''):'';
- button.disabled=employeeSaving||(!employeeDraft&&(!employeeSnapshot||!person.value||!w||!proc||(ops.length&&!op.value)));
+ detail.textContent=w?'PO: '+(savedPO(w)||'Not recorded')+' · Order Qty: '+w.orderQty+(T(w.description)?' · '+T(w.description):''):(manual?'Employee entry only. No Work Order or PO will be linked.':'');
+ button.disabled=employeeSaving||(!employeeDraft&&(!employeeSnapshot||!person.value||(!w&&!manual)||!proc||(ops.length&&!op.value)));
  button.textContent=employeeSaving?'Saving…':employeeDraft?'Retry same entry':'Save Person Work';
 }
 function mountEmployeeEntry(section){
@@ -169,7 +182,7 @@ function mountEmployeeEntry(section){
  #cfmEmpEntry summary{cursor:pointer;color:#165740;font:750 13px system-ui;padding:3px}
  #cfmEmpEntry form{margin:6px 0 0}
  #cfmEmpEntry .cfmEmpFields{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
- #cfmEmpEntry .cfmEmpFields select,#cfmEmpEntry .cfmEmpFields input{width:100%;min-width:0}
+ #cfmEmpEntry .cfmEmpFields select,#cfmEmpEntry .cfmEmpFields input{width:100%;min-width:0}#cfmEmpEntry #cfmEmpActivityWrap{grid-column:span 2}
  #cfmEmpEntry #cfmEmpWoWrap{grid-column:span 2}
  #cfmEmpEntry #cfmEmpOrder{min-height:15px}
  #cfmEmpEntry #cfmEmpResult{display:inline-block;margin-left:6px}
@@ -178,29 +191,31 @@ function mountEmployeeEntry(section){
  <div class="cfmEmpFields">
  <label id="cfmEmpPersonWrap">1. Employee<select id="cfmEmpPerson" required><option value="">Select employee</option></select></label>
  <label id="cfmEmpWoWrap">2. Work Order<select id="cfmEmpWO" required><option value="">Select Work Order</option></select></label>
- <label>3. Stage<select id="cfmEmpStage" required><option value="">Select stage</option><option value="CUTTING">Cutting</option><option value="STITCHING">Stitching</option><optgroup label="Packing • 3 stages"><option value="THREAD CUTTING">Thread Cutting</option><option value="GUN">Gun Finish</option><option value="PACKING">Packing</option></optgroup></select></label>
+ <label>3. Stage<select id="cfmEmpStage" required><option value="">Select stage</option><option value="CUTTING">Cutting</option><option value="STITCHING">Stitching</option><optgroup label="Packing • 3 stages"><option value="THREAD CUTTING">Thread Cutting</option><option value="GUN">Gun Finish</option><option value="PACKING">Packing</option></optgroup><option id="cfmEmpGeneral" value="GENERAL WORK" disabled>General Work</option></select></label>
  <label id="cfmEmpSubWrap" hidden>Stitching step<select id="cfmEmpSub" required></select></label>
+ <label id="cfmEmpActivityWrap" hidden>Work done<input id="cfmEmpActivity" placeholder="e.g. packing cartons prepared" maxlength="160" required disabled></label>
  <label>4. Done Qty<input id="cfmEmpQty" type="number" inputmode="numeric" min="1" step="1" required></label>
  </div>
- <p id="cfmEmpOrder"></p><p>Uses the selected work date. Enter Done Qty in the Work Order unit. This logs the employee’s work, not a dispatch or production handover.</p>
+ <p id="cfmEmpOrder"></p><p>Uses the selected work date. Enter the actual Done Qty. For a linked Work Order, use its order unit. This does not change stock or dispatch.</p>
  <button id="cfmEmpSave" type="submit" disabled>Save Person Work</button><div id="cfmEmpResult" role="status" aria-live="polite"></div>
  </form>`;
  section.querySelector('.cfmPersonDashHead').after(panel);
  const person=$('cfmEmpPerson'),wo=$('cfmEmpWO'),stage=$('cfmEmpStage'),op=$('cfmEmpSub'),qty=$('cfmEmpQty'),date=$('cfmPersonDashboardDate');
  const result=$('cfmEmpResult');
  const clearQty=()=>{qty.value='';result.textContent='';syncEmployeeForm()};
- person.onchange=()=>{wo.value='';stage.value='';clearQty()};
- wo.onchange=()=>{stage.value='';clearQty()};
+ const activity=$('cfmEmpActivity');
+ person.onchange=()=>{wo.value='';stage.value='';activity.value='';clearQty()};
+ wo.onchange=()=>{stage.value='';activity.value='';clearQty()};
  stage.onchange=clearQty;op.onchange=clearQty;
  $('cfmEmpForm').onsubmit=async e=>{
   e.preventDefault();if(employeeSaving)return;
   if(!employeeDraft){
-   const {w,proc,ops}=employeeFormData(),q=Number(qty.value),selectedDate=date.value;
-   if(!w||!person.value||!proc||(ops.length&&!op.value)||!Number.isSafeInteger(q)||q<1||q>Number(w.orderQty)||!selectedDate||selectedDate>plantWorkDay()){result.textContent='Check employee, Work Order, stage, work date and Done Qty.';return}
-   const rec={cfmDailyEntryId:'CFM-DW-'+(crypto.randomUUID?.()||Date.now()+'-'+Math.random().toString(36).slice(2)),employeeDashboardV1:true,reportOnly:true,
-    date:selectedDate,process:proc,subDepartment:ops.length?op.value:'',person:person.value,workNo:T(w.workNo),poNo:savedPO(w),
-    party:T(w.party),description:T(w.description)||personStage(proc),description2:T(w.description2),shift:'GENERAL',
-    givenQty:Number(w.orderQty),doneQty:q,pendingQty:Number(w.orderQty)-q,updatedAt:new Date().toISOString()};
+   const {w,manual,proc,ops}=employeeFormData(),q=Number(qty.value),selectedDate=date.value;
+   if((!w&&!manual)||!person.value||!proc||(ops.length&&!op.value)||(manual&&!T(activity.value))||!Number.isSafeInteger(q)||q<1||(w&&q>Number(w.orderQty))||!selectedDate||selectedDate>plantWorkDay()){result.textContent='Check employee, Work Order or manual activity, stage, date and Done Qty.';return}
+   const rec={cfmDailyEntryId:'CFM-DW-'+(crypto.randomUUID?.()||Date.now()+'-'+Math.random().toString(36).slice(2)),employeeDashboardV1:true,reportOnly:true,manualPersonWork:manual,
+    date:selectedDate,process:proc,subDepartment:ops.length?op.value:'',person:person.value,workNo:T(w?.workNo),poNo:savedPO(w),
+    party:T(w?.party),description:manual?T(activity.value):T(w?.description)||personStage(proc),description2:T(w?.description2),shift:'GENERAL',
+    givenQty:w?Number(w.orderQty):'',doneQty:q,pendingQty:w?Number(w.orderQty)-q:'',updatedAt:new Date().toISOString()};
    try{verifyDashboardPerson(rec,employeeSnapshot)}catch(err){result.textContent=err.message;return}
    employeeDraft=rec;
   }
@@ -213,7 +228,7 @@ function mountEmployeeEntry(section){
    // reading Cloud, before each compare-and-swap attempt.
    await send(rec,verifyDashboardPerson);
    if(personSource){personSource.people=[...A(personSource.people).filter(r=>r?.cfmDailyEntryId!==rec.cfmDailyEntryId),rec];paintDailyPeople()}
-   employeeDraft=null;qty.value='';result.textContent='Saved · '+rec.person+' · '+rec.workNo+' · '+(rec.subDepartment||personStage(rec.process))+' · '+rec.doneQty;
+   employeeDraft=null;qty.value='';activity.value='';result.textContent='Saved · '+rec.person+' · '+(rec.workNo||'No Work Order')+' · '+(rec.subDepartment||personStage(rec.process))+' · '+rec.doneQty;
    void refresh();
   }catch(err){
    if(err?.code==='CFM_ENTRY_CHECK')employeeDraft=null;
@@ -224,17 +239,61 @@ function mountEmployeeEntry(section){
 }
 
 let personSource=null,personError=false,personAll=false;
+
+function getPersonReportRows(date,selected=''){
+ if(!personSource)return [];
+ const logged=dashboardPersonRows(personSource.people,personSource.orders,date);
+ const loggedKeys=new Set(logged.filter(r=>key(r.wo)).map(r=>r.department+'|'+key(r.wo)));
+ return [...logged,...collectDailyWork(personSource.records,personSource.orders,date).filter(r=>!loggedKeys.has(r.department+'|'+key(r.wo)))].filter(r=>!selected||r.department===selected);
+}
+function employeePrintLabel(r){
+ return r.po||(r.poConflict?'Verify WO':'Not recorded');
+}
+function personPrintHTML(shown,date,department,logo=''){
+ const groups=new Map();
+ for(const r of shown){
+  const name=T(r.worker),key=N(name);
+  if(!groups.has(key))groups.set(key,{name,rows:[]});
+  groups.get(key).rows.push(r);
+ }
+ const body=[...groups.values()].sort((a,b)=>Number(!a.name)-Number(!b.name)||a.name.localeCompare(b.name)).map(group=>
+ '<tr class="employee"><th colspan="5" scope="rowgroup">'+E(group.name||'Employee not recorded')+' <span>· '+group.rows.length+' '+(group.rows.length===1?'entry':'entries')+'</span></th></tr>'+
+ group.rows.map(r=>'<tr><td>'+E(r.department)+'</td><td>'+E(r.task||'—')+'</td><td>'+E(r.wo||'No Work Order')+'</td><td>'+E(r.wo?employeePrintLabel(r):'—')+'</td><td class="qty">'+E(r.qty)+'</td></tr>').join('')).map(rows=>'<tbody>'+rows+'</tbody>').join('');
+ return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CFM Daily Person Work · ${E(date)}</title><style>
+ @page{size:A4 portrait;margin:10mm}*{box-sizing:border-box}body{font:11px/1.32 Arial,sans-serif;color:#111;margin:0}header{border-bottom:2px solid #222;display:flex;align-items:center;gap:12px;padding:0 0 8px;margin:0 0 8px}
+ img{width:72px;height:44px;object-fit:contain;background:white}.company{font-weight:700;letter-spacing:.02em}h1{font-size:19px;margin:3px 0 0}
+ .meta{display:flex;flex-wrap:wrap;gap:6px 16px;margin:7px 0 8px}table{width:100%;border-collapse:collapse;table-layout:fixed}
+ thead{display:table-header-group}th,td{border:0.6px solid #777;padding:4px 5px;text-align:left;vertical-align:top;overflow-wrap:anywhere}
+ thead th,.employee th{background:#eee}tr{break-inside:avoid;page-break-inside:avoid}.employee{break-after:avoid;page-break-after:avoid}.employee span{font-size:10px;font-weight:400}.qty{text-align:right;font-weight:700}
+ footer{margin-top:12px;break-inside:avoid;line-height:1.5}.toolbar{margin:0 0 10px}.toolbar button{padding:6px 10px}
+ @media screen{body{max-width:210mm;margin:12px auto;padding:10px 12px}}@media print{.toolbar{display:none}}
+ </style></head><body>
+ <div class="toolbar"><button type="button" onclick="window.print()">Print / Save as PDF</button></div>
+ <header>${logo?'<img src="'+E(logo)+'" alt="Eagle logo">':''}<div><div class="company">Eagle Filtration Product Pvt. Ltd.</div><h1>Daily Person Work Report</h1></div></header>
+ <div class="meta"><span><b>Work Date:</b> ${E(date.split('-').reverse().join('/'))}</span><span><b>Department:</b> ${E(department||'All Departments')}</span><span><b>Entries:</b> ${shown.length}</span></div>
+ <table><colgroup><col style="width:17%"><col style="width:38%"><col style="width:17%"><col style="width:17%"><col style="width:11%"></colgroup><thead><tr><th>Stage</th><th>Work / Stitching Step</th><th>Work Order</th><th>PO No.</th><th>Done Qty</th></tr></thead>${body}</table>
+ <footer>Prepared by: ____________________ &nbsp; &nbsp; Supervisor: ____________________</footer></body></html>`;
+}
+function openPersonDailyPrint(){
+ const date=$('cfmPersonDashboardDate').value,department=$('cfmPersonDashboardDept').value;
+ const list=getPersonReportRows(date,department);
+ if(!list.length)return;
+ const popup=window.open('','_blank');
+ if(!popup){$('cfmPersonDashboardStatus').textContent='Print preview was blocked. Allow pop-ups for CFM ERP and retry.';return}
+ const logo=new URL('./icons/eagle-logo.svg?v=161',document.baseURI).href;
+ popup.document.open();popup.document.write(personPrintHTML(list,date,department,logo));popup.document.close();
+}
+
 function paintDailyPeople(){
- const rows=$('cfmPersonDashboardRows'),date=$('cfmPersonDashboardDate'),status=$('cfmPersonDashboardStatus'),more=$('cfmPersonDashboardMore');
- if(!rows||!date||!status||!more)return;
- more.hidden=true;
+ const rows=$('cfmPersonDashboardRows'),date=$('cfmPersonDashboardDate'),status=$('cfmPersonDashboardStatus'),more=$('cfmPersonDashboardMore'),print=$('cfmPersonDashboardPrint');
+ if(!rows||!date||!status||!more||!print)return;
+ more.hidden=true;print.disabled=true;
  if(!personSource){rows.innerHTML='';status.textContent=personError?'Daily Work could not load. Refresh the dashboard to retry.':'Loading saved Daily Work…';return}
- const logged=dashboardPersonRows(personSource.people,personSource.orders,date.value);
- const loggedKeys=new Set(logged.filter(r=>key(r.wo)&&r.wo!=='—').map(r=>r.department+'|'+key(r.wo)));
- const saved=[...logged,...collectDailyWork(personSource.records,personSource.orders,date.value).filter(r=>!loggedKeys.has(r.department+'|'+key(r.wo)))],selected=$('cfmPersonDashboardDept').value;
- const shown=saved.filter(r=>!selected||r.department===selected),named=shown.filter(r=>r.worker).length;
+ const selected=$('cfmPersonDashboardDept').value;
+ const shown=getPersonReportRows(date.value,selected),named=shown.filter(r=>r.worker).length;
+ print.disabled=shown.length===0;
  status.textContent=shown.length?named+' with employee name · '+(shown.length-named)+' without a saved name':(date.value?(personError?'No person logs found; daily plans are temporarily unavailable.':'No completed work saved for this date'+(selected?' in '+selected:'')+'.'):'Select a work date.');
- rows.innerHTML=(personAll?shown:shown.slice(0,5)).map(r=>'<tr><td><b>'+E(r.worker||'Not recorded')+'</b></td><td>'+E(r.department)+'</td><td><b>'+E(r.wo)+'</b><small>PO: '+E(r.po||(r.poConflict?'Verify WO':'Not recorded'))+'</small>'+(r.task?'<small>'+E(r.task)+'</small>':'')+'</td><td><b>'+E(r.qty)+'</b></td></tr>').join('');
+ rows.innerHTML=(personAll?shown:shown.slice(0,5)).map(r=>'<tr><td><b>'+E(r.worker||'Not recorded')+'</b></td><td>'+E(r.department)+'</td><td><b>'+E(r.wo||'No Work Order')+'</b>'+(r.wo?'<small>PO: '+E(employeePrintLabel(r))+'</small>':'')+(r.task?'<small>'+E(r.task)+'</small>':'')+'</td><td><b>'+E(r.qty)+'</b></td></tr>').join('');
  more.hidden=shown.length<=5;more.textContent=personAll?'Show first 5':'Show all '+shown.length;
 }
 function mountDailyPeople(root){
@@ -260,7 +319,7 @@ function mountDailyPeople(root){
  #cfmPersonDashboard button{margin-top:5px;cursor:pointer}
  @media(max-width:600px){#cfmPersonDashboard{padding:9px 8px}#cfmPersonDashboard :is(th,td){padding:4px 3px}#cfmPersonDashboard th:last-child{width:42px}}
  </style>
- <div class="cfmPersonDashHead"><h3>Daily Department Work</h3><div class="cfmPersonControls"><label>Work date<input type="date" id="cfmPersonDashboardDate"></label><label>Department<select id="cfmPersonDashboardDept"><option value="">All departments</option></select></label><a class="cfmPersonEntryLink" target="_top" href="./department-dashboard.html?rev=employee-daily">Department Plan</a></div></div>
+ <div class="cfmPersonDashHead"><h3>Daily Department Work</h3><div class="cfmPersonControls"><label>Work date<input type="date" id="cfmPersonDashboardDate"></label><label>Department<select id="cfmPersonDashboardDept"><option value="">All departments</option></select></label><a class="cfmPersonEntryLink" target="_top" href="./department-dashboard.html?rev=employee-daily">Department Plan</a><button type="button" id="cfmPersonDashboardPrint" disabled>Daily Print A4</button></div></div>
  <p id="cfmPersonDashboardStatus" role="status" aria-live="polite"></p>
  <div class="cfmPersonTable"><table aria-label="Saved Daily Department Work by employee"><thead><tr><th scope="col">Employee</th><th scope="col">Department</th><th scope="col">Work Order / PO</th><th scope="col">Done Qty</th></tr></thead><tbody id="cfmPersonDashboardRows"></tbody></table></div>
  <button type="button" id="cfmPersonDashboardMore" hidden>Show all</button>`;
@@ -270,6 +329,7 @@ function mountDailyPeople(root){
  for(const name of new Set([...dashStages.map(x=>x[0]),...Object.values(personDeptNames).map(personStage),'General Work','OTHER / NO DEPARTMENT']))dep.add(new Option(name,name));
  for(const control of [date,dep])control.addEventListener('change',()=>{personAll=false;paintDailyPeople()});
  $('cfmPersonDashboardMore').onclick=()=>{personAll=!personAll;paintDailyPeople()};
+ $('cfmPersonDashboardPrint').onclick=openPersonDailyPrint;
  mountEmployeeEntry(section);paintDailyPeople();
 }
 
