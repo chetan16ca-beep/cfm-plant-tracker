@@ -134,7 +134,7 @@ function read(raw){
    continue;
   }
   if(id==='sun'&&pageContinuation&&headerMode){
-   if(/(?:IND\.\s*NO\s*\/\s*PR|FILTER[, ]|MICRON|INPUT SIZE)/i.test(l)&&!/ITEM\s+CODE/i.test(l)){headerMode=false;section=true;}
+   if(/(?:IND\.?\s*NO\.?\s*\/\s*PR|\b(?:FILTER|CARTRIDGE|MICRON|PTFE|MEMBRANE|GASKET|POLYESTER|INPUT SIZE)\b)/i.test(l)&&!/ITEM\s+CODE/i.test(l)){headerMode=false;section=true;}
    else if(stop.test(l)){flush();pageContinuation=false;headerMode=false;section=false;continue;}
    else continue;
   }
