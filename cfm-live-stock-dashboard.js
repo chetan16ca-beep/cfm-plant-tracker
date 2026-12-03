@@ -54,7 +54,8 @@ function paint(){
  $('cfmStockDashLatest').textContent=last?'Latest saved SRL: '+last.serial:'';
  const eligible=data.filter(r=>r.included&&r.qty>0&&r.badge!=='review');
  const total=eligible.reduce((n,r)=>n+r.qty,0), measured=eligible.filter(x=>x.badge==='measured').reduce((n,r)=>n+r.qty,0);
- summary.textContent='Live Stock · '+length(total)+' · '+eligible.length+' rolls'+(problem?' (last check)':'');
+ if(summary.closest('.cfmDeptFrontStatus'))summary.innerHTML='<span>Live Stock</span><strong>'+E(length(total))+'</strong><small>'+eligible.length+' rolls'+(problem?' · Last check':'')+'</small>';
+ else summary.textContent='Live Stock · '+length(total)+' · '+eligible.length+' rolls'+(problem?' (last check)':'');
  $('cfmStockDashTotals').innerHTML='<span><b>'+E(length(total))+'</b> balance</span><span><b>'+E(length(measured))+'</b> measured</span><span><b>'+E(length(Math.max(0,total-measured)))+'</b> estimated / legacy</span><span><b>'+eligible.length+'</b> rolls with balance</span>';
  const q=K($('cfmStockDashQuery').value),mode=$('cfmStockDashFilter').value;
  const hits=data.filter(r=>(mode==='all'||(mode==='verify'?(r.qty==null||r.badge==='review'):r.included&&r.qty>0&&r.badge!=='review'))&&(!q||K([r.serial,r.cloth,r.code,r.width,r.rack].join(' ')).includes(q)));

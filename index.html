@@ -402,7 +402,7 @@ html,body{background:#f4faff!important;color:#13233b!important}
  // V418: All-company Cloud Packing Slip Register (read-only; visible inside Packing Slip & Label).
  src=src.replace('</head>','<script defer src="./sync/bill-dispatch-ledger.js?v=447"></scr'+'ipt></head>');
  src=src.replace('</head>','<script defer src="./cfm-advanced-bill-request-v444.js?v=455"></scr'+'ipt></head>');
- src=src.replace('</head>','<script defer src="./cfm-live-stock-dashboard.js?v=1"></scr'+'ipt><link rel="stylesheet" href="./cfm-live-stock-dashboard.css?v=1"><script defer src="./cfm-morning-dashboard-v445.js?v=live-stock-1"></scr'+'ipt><link rel="stylesheet" href="./cfm-dispatch-command-theme.css?v=eagle-white"></head>');
+ src=src.replace('</head>','<script defer src="./cfm-live-stock-dashboard.js?v=dashboard-shortcuts"></scr'+'ipt><link rel="stylesheet" href="./cfm-live-stock-dashboard.css?v=1"><script defer src="./cfm-department-first-dashboard.js?v=1"></scr'+'ipt><link rel="stylesheet" href="./cfm-department-first-dashboard.css?v=1"><script defer src="./cfm-morning-dashboard-v445.js?v=dashboard-shortcuts"></scr'+'ipt><link rel="stylesheet" href="./cfm-dispatch-command-theme.css?v=eagle-white"></head>');
  src=src.replace('</head>','<script defer src="./cfm-manual-dispatch-v447.js?v=450"></scr'+'ipt></head>');
  src=src.replace('</head>','<script defer src="./cfm-morning-dispatch-v445.js?v=445"></scr'+'ipt></head>');
  src=src.replace('</head>','<script defer src="./cfm-packing-history-all-v418.js?v=432"></scr'+'ipt></head>');
@@ -414,7 +414,7 @@ html,body{background:#f4faff!important;color:#13233b!important}
  src=src.replace('</head>','<script defer src="./cfm-workorder-save-verification-v419.js?v=419"></scr'+'ipt></head>');
  src=src.replaceAll('./cutting-print-live.html?v=190','./cutting-print-live.html?v=design03-wo-target');
  // V400: Approved Pending Orders corporate TABLE design. Cloud-verified; legacy controls preserved.
- src=src.replace('</head>','<script defer src="./cfm-pending-corporate-table-v400.js?v=visible-po"></scr'+'ipt></head>');
+ src=src.replace('</head>','<script defer src="./cfm-pending-corporate-table-v400.js?v=dashboard-shortcuts"></scr'+'ipt></head>');
 
  // A real runtime/module check: do not call the ERP LIVE merely because
  // index.html carries a newer version number.
@@ -1138,7 +1138,7 @@ frame.addEventListener('load',install);setInterval(install,12000);install();
  const jump=(view)=>{const old=doc()?.querySelector('#nav button[data-view="'+view+'"]');if(old){old.click();return true;}const w=frame.contentWindow;if(view==='srltracker'&&doc()?.getElementById('view-srltracker')&&typeof w?.showView==='function'){w.showView(view);return true;}return false;};
  const active=()=>{const key=doc()?.querySelector('#nav button[data-view].active')?.dataset.view;if(!key)return;let hit=false;nav.querySelectorAll('.cfmPhoneMain').forEach(b=>{if(b.dataset.frameView===key){b.setAttribute('aria-current','page');hit=true;}else b.removeAttribute('aria-current');});if(hit)delete tools.dataset.current;else tools.dataset.current='page';};
  const route=new URLSearchParams(location.search).get('view');let openedStockRoute=false;
- const bind=()=>{activeObserver?.disconnect();const original=doc()?.getElementById('nav');if(!original)return;activeObserver=new MutationObserver(active);activeObserver.observe(original,{subtree:true,attributes:true,attributeFilter:['class']});if(!openedStockRoute&&['store','srltracker','livestock'].includes(route))openedStockRoute=jump(route==='livestock'?'dashboard':route);active();};
+ const bind=()=>{activeObserver?.disconnect();const original=doc()?.getElementById('nav');if(!original)return;activeObserver=new MutationObserver(active);activeObserver.observe(original,{subtree:true,attributes:true,attributeFilter:['class']});if(!openedStockRoute&&['store','srltracker','livestock','dashboard'].includes(route))openedStockRoute=jump(route==='livestock'?'dashboard':route);active();};
  frame.addEventListener('load',bind);bind();
  nav.addEventListener('click',e=>{
   const b=e.target.closest('[data-frame-view],[data-phone-reports],[data-frame-refresh]');if(!b)return;

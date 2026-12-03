@@ -90,6 +90,7 @@ const num=x=>Math.max(0,Number(x)||0);
 const fmt=x=>new Intl.NumberFormat('en-IN',{maximumFractionDigits:2}).format(x);
 const isDispatch=r=>!!r&&(!!r.archived||!!r.dispatchDoneAt||norm(r.dispatchStatus)==='DISPATCHED'||['DISPATCHED','ARCHIVED'].includes(norm(r.status)));
 const isOpen=r=>!!r&&!isDispatch(r)&&!r.cutEntryPending&&norm(r.status)==='PENDING'&&num(r.orderQty)>num(r.cutQty);
+window.cfmPendingOpenOrder=isOpen;
 let root,board,details,original,filter,partySel,productSel,workSel,statusEl,searchEl,selected='',sig='';
 function cloud(){try{return typeof cfmPendingCloudRows!=='undefined'&&Array.isArray(cfmPendingCloudRows)?cfmPendingCloudRows:null}catch(_){return null}}
 function matchesLocal(r){

@@ -1,0 +1,28 @@
+#view-dashboard.cfmFinalHome[data-cfm-mode=home]>:not(#cfmFinalFront),#view-dashboard.cfmFinalHome[data-cfm-mode=tools]>:not(#cfmFinalFront){display:none!important}
+#cfmFinalFront .cfmHomeTabs{display:none!important}
+#cfmFinalFront .cfmDeptFrontStatus{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:10px 12px 5px}
+#cfmFinalFront .cfmDeptFrontStatus button{min-width:0;min-height:63px;padding:8px 10px;text-align:left;border:1px solid #c5ddce;border-radius:9px;background:#f0f9f3;color:#164c38;font-weight:740;margin:0}
+#cfmFinalFront .cfmDeptFrontStatus :is(span,strong,small){display:block;overflow-wrap:anywhere}
+#cfmFinalFront .cfmDeptFrontStatus strong{font-size:clamp(15px,2.5vw,20px);margin:2px 0}
+#cfmFinalFront .cfmDeptFrontStatus small{font-size:11px;color:#345c4a}
+#cfmDeptFirst{padding:4px 12px 9px;background:#fff}
+#cfmDeptFirst h3{margin:2px 0 6px;font-size:16px;color:#193a30}
+#cfmDeptFirst .cfmDeptGrid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;align-items:stretch}
+#cfmDeptFirst .cfmDeptTile{min-height:39px;display:flex;align-items:center;justify-content:space-between;gap:3px;min-width:0;background:#fff;color:#244237;border:1px solid #d3e2da;border-radius:7px;padding:6px 7px;text-align:left;text-decoration:none;font-size:12px;line-height:1.15;font-family:inherit}
+#cfmDeptFirst .cfmDeptTile strong{overflow-wrap:anywhere}
+#cfmDeptFirst .cfmDeptArrow{font-size:16px;color:#527d67}#cfmDeptFirst .cfmDeptTile:hover{background:#edf6f1}
+#cfmDeptFirst .cfmDeptSecondary{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
+#cfmDeptFirst .cfmDeptSecondary button{background:#f1f6f3;border:1px solid #cdded4;color:#254c3b;border-radius:7px;padding:5px 8px;font:700 11px system-ui;min-height:34px}
+#cfmDeptFirst .cfmDeptSecondary button[aria-pressed=true]{background:#1a6549;color:#fff;border-color:#1a6549}
+#cfmDeptFrontAlert{margin:5px 0;font-size:12px;color:#805227}#cfmDeptFrontAlert:empty{display:none}
+@media(max-width:720px){#cfmDeptFirst .cfmDeptGrid{grid-template-columns:repeat(3,minmax(0,1fr))}#cfmDeptFirst .cfmDeptTile{min-height:43px;font-size:11px}}
+@media(max-width:350px){#cfmDeptFirst .cfmDeptGrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+#view-dashboard.cfmFinalHome[data-cfm-mode=departments]>:not(#cfmFinalFront){display:none!important}
+#cfmFrontShortcuts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;padding:5px 12px 10px}
+#cfmFrontShortcuts button{background:#fff;border:1px solid #cbded3;color:#214e3b;padding:6px 7px;font:750 12px system-ui;border-radius:7px;min-height:40px;min-width:0;white-space:normal}
+#cfmFrontShortcuts button:hover,#cfmFrontShortcuts button[aria-pressed=true]{background:#e5f4eb;border-color:#87b49c;color:#154e34}
+#cfmFrontShortcuts #cfmFrontClose{grid-column:1/-1;min-height:32px;font-weight:650}
+#cfmDeptFrontAlert:not(:empty){padding:0 12px}
+@media(max-width:440px){#cfmFrontShortcuts{gap:4px;padding:5px 8px 8px}#cfmFrontShortcuts button{padding:5px 3px;font-size:11px}#cfmFinalFront .cfmDeptFrontStatus{padding-inline:8px}}
+
+#view-dashboard.cfmFinalHome:not([data-cfm-mode=tools]) #cfmFinalFront .cfmFactoryHeaderActions{display:none!important}
