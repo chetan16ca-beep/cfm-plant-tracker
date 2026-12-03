@@ -33,10 +33,10 @@ function day(){
  const p=Object.fromEntries(dateFmt.formatToParts(new Date()).map(x=>[x.type,x.value]));
  return p.year+"-"+p.month+"-"+p.day;
 }
-async function push(cfg,sub,test,plantDay){
+async function push(cfg,sub,test,plantDay,update=null){
  if(!normalizeSub(sub))return "invalid";
  const url=app+"department-dashboard.html?dept=Cutting&shiftDate="+plantDay+"#cfmShiftReview";
- const text=JSON.stringify({title:test?"CFM · Background Test":"CFM · 5 PM Shift Review",body:test?"Background alerts are linked to this device.":"Open Daily Work to review Cutting and Stitching.",url,tag:test?"cfm-shift-push-test":"cfm-shift-review-"+plantDay,renotify:false,data:{kind:"cfm-shift-review",url}});
+ const text=update?JSON.stringify({title:"CFM · Saved ERP Update",body:update.kinds.slice(0,4).join(" · ")+(update.kinds.length>4?" · +"+(update.kinds.length-4)+" more":"")+" updated.",url,tag:"cfm-erp-update-"+update.claim,renotify:false,data:{kind:"cfm-shift-review",url}}):JSON.stringify({title:test?"CFM · Background Test":"CFM · 5 PM Shift Review",body:test?"Background alerts are linked to this device.":"Open Daily Work to review Cutting and Stitching.",url,tag:test?"cfm-shift-push-test":"cfm-shift-review-"+plantDay,renotify:false,data:{kind:"cfm-shift-review",url}});
  const details=webpush.generateRequestDetails(sub,text,{TTL:7200,urgency:"normal",contentEncoding:"aes128gcm",vapidDetails:{subject:app,publicKey:cfg.vapid_public,privateKey:cfg.vapid_private}});
  const headers=new Headers(details.headers);headers.delete("content-length");headers.delete("host");
  const r=await fetch(details.endpoint,{method:"POST",headers,body:new Uint8Array(details.body),redirect:"error",signal:AbortSignal.timeout(8000)});
@@ -56,6 +56,20 @@ Deno.serve(async req=>{
    const cfg=(await db("cfm_shift_push_config?id=eq.1&select=cron_secret,vapid_public,vapid_private"))?.[0];
    if(!cfg||!same(key,cfg.cron_secret))return response(403,{error:"Not authorized."});
    if(input.action==="health")return response(200,{ok:true});
+   if(input.action==="updates"){
+    const device=(await db("cfm_shift_push_devices?id=eq.1&select=device_hash,subscription"))?.[0];
+    if(!device)return response(200,{ok:true,result:"no_device"});
+    const claim=crypto.randomUUID(),records=await db("rpc/cfm_shift_push_claim_updates","POST",{p_claim:claim});
+    if(!records?.length)return response(200,{ok:true,result:"no_changes"});
+    const allow=new Set(["Work Orders","Cutting","Stitching","Thread Cutting","Gun Finish","Packing","Labeling","Dispatch","Stock / SRL","Department Work","Delivery Plan","Packing Slips","PO Inbox","SOP","Bill / Challan"]);
+    const kinds=[...new Set(records.flatMap(x=>Array.isArray(x.kinds)?x.kinds:[]).filter(k=>allow.has(k)))];
+    let result="invalid";
+    try{if(kinds.length)result=await push(cfg,device.subscription,false,day(),{claim,kinds});}catch(_){result="retry";}
+    if(result==="expired")await db("cfm_shift_push_devices?id=eq.1&device_hash=eq."+device.device_hash,"DELETE");
+    const state=result==="accepted"?"sent":(result==="not_accepted"||result==="retry")?"pending":"discarded";
+    await db("cfm_shift_push_outbox?claim=eq."+claim,"PATCH",{state,claim:null,lease_until:null});
+    return response(200,{ok:true,result});
+   }
    if(input.action!=="scheduled")return response(400,{error:"Unknown action."});
    const plantDay=day();
    const claim=await db("cfm_shift_push_runs?on_conflict=plant_day","POST",{plant_day:plantDay},{prefer:"resolution=ignore-duplicates,return=representation"});
