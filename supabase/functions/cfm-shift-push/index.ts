@@ -42,6 +42,19 @@ async function push(cfg,sub,test,plantDay,update=null){
  const r=await fetch(details.endpoint,{method:"POST",headers,body:new Uint8Array(details.body),redirect:"error",signal:AbortSignal.timeout(8000)});
  return r.ok?"accepted":[404,410].includes(r.status)?"expired":"not_accepted";
 }
+async function pushAll(cfg,devices,plantDay,update=null){
+ if(!devices.length)return {result:"no_device",accepted:0};
+ const each=await Promise.all(devices.map(async d=>{
+  try{
+   const result=await push(cfg,d.subscription,false,plantDay,update);
+   if(result==="expired")await db("cfm_shift_push_devices?device_hash=eq."+d.device_hash,"DELETE");
+   return result;
+  }catch(_){return "retry";}
+ }));
+ const accepted=each.filter(v=>v==="accepted").length;
+ return {result:accepted===devices.length?"accepted":accepted?"partial":each.some(v=>v==="retry"||v==="not_accepted")?"retry":"expired",accepted};
+}
+const devicesForPush=()=>db("cfm_shift_push_devices?select=device_hash,subscription&order=id.asc&limit=5");
 Deno.serve(async req=>{
  const cors=req.headers.get("origin")===origin;
  const key=req.headers.get("x-cfm-cron");
@@ -57,16 +70,15 @@ Deno.serve(async req=>{
    if(!cfg||!same(key,cfg.cron_secret))return response(403,{error:"Not authorized."});
    if(input.action==="health")return response(200,{ok:true});
    if(input.action==="updates"){
-    const device=(await db("cfm_shift_push_devices?id=eq.1&select=device_hash,subscription"))?.[0];
-    if(!device)return response(200,{ok:true,result:"no_device"});
+    const devices=await devicesForPush();
+    if(!devices?.length)return response(200,{ok:true,result:"no_device"});
     const claim=crypto.randomUUID(),records=await db("rpc/cfm_shift_push_claim_updates","POST",{p_claim:claim});
     if(!records?.length)return response(200,{ok:true,result:"no_changes"});
     const allow=new Set(["Work Orders","Cutting","Stitching","Thread Cutting","Gun Finish","Packing","Labeling","Dispatch","Stock / SRL","Department Work","Delivery Plan","Packing Slips","PO Inbox","SOP","Bill / Challan"]);
     const kinds=[...new Set(records.flatMap(x=>Array.isArray(x.kinds)?x.kinds:[]).filter(k=>allow.has(k)))];
-    let result="invalid";
-    try{if(kinds.length)result=await push(cfg,device.subscription,false,day(),{claim,kinds});}catch(_){result="retry";}
-    if(result==="expired")await db("cfm_shift_push_devices?id=eq.1&device_hash=eq."+device.device_hash,"DELETE");
-    const state=result==="accepted"?"sent":(result==="not_accepted"||result==="retry")?"pending":"discarded";
+    const delivery=kinds.length?await pushAll(cfg,devices,day(),{claim,kinds}):{result:"invalid",accepted:0};
+    const {result,accepted}=delivery;
+    const state=accepted>0?"sent":result==="retry"?"pending":"discarded";
     await db("cfm_shift_push_outbox?claim=eq."+claim,"PATCH",{state,claim:null,lease_until:null});
     return response(200,{ok:true,result});
    }
@@ -76,8 +88,8 @@ Deno.serve(async req=>{
    if(!claim?.length)return response(200,{ok:true,result:"already_checked"});
    let result="no_device";
    try{
-    const device=(await db("cfm_shift_push_devices?id=eq.1&select=device_hash,subscription"))?.[0];
-    if(device){result=await push(cfg,device.subscription,false,plantDay);if(result==="expired")await db("cfm_shift_push_devices?id=eq.1&device_hash=eq."+device.device_hash,"DELETE");}
+    const devices=await devicesForPush();
+    result=(await pushAll(cfg,devices??[],plantDay)).result;
    }catch(_){result="retry_setup";}
    await db("cfm_shift_push_runs?plant_day=eq."+plantDay,"PATCH",{result,updated_at:new Date().toISOString()});
    return response(200,{ok:true,result});
@@ -87,19 +99,19 @@ Deno.serve(async req=>{
   if(input.action==="enroll"){
    const pair=typeof input.pair==="string"?input.pair.trim().toUpperCase():"";
    const subscription=normalizeSub(input.subscription);
-   if(!subscription||!/^CFM-[A-F0-9]{20}$/.test(pair))return response(400,{error:"Use the setup code and Android Chrome."},true);
+   if(!subscription||!/^CFM-[A-F0-9]{20}$/.test(pair))return response(400,{error:"Use the setup code and Google Chrome."},true);
    const ok=await db("rpc/cfm_shift_push_enroll","POST",{p_pair:await hash(pair),p_device:device,p_sub:subscription});
    return ok===true?response(200,{ok:true},true):response(403,{error:"Setup code is invalid, expired or already used."},true);
   }
   if(input.action==="remove"){
-   await db("cfm_shift_push_devices?id=eq.1&device_hash=eq."+device,"DELETE");return response(200,{ok:true},true);
+   await db("cfm_shift_push_devices?device_hash=eq."+device,"DELETE");return response(200,{ok:true},true);
   }
   if(input.action!=="test")return response(400,{error:"Unknown action."},true);
   const sub=await db("rpc/cfm_shift_push_take_test","POST",{p_device:device});
   if(!sub)return response(409,{error:"This device is not linked, or a test was just sent. Wait 45 seconds before trying again."},true);
   const cfg=(await db("cfm_shift_push_config?id=eq.1&select=vapid_public,vapid_private"))?.[0];
   const result=await push(cfg,sub,true,day());
-  if(result==="expired"){await db("cfm_shift_push_devices?id=eq.1&device_hash=eq."+device,"DELETE");return response(410,{error:"Device permission expired. Pair this phone again."},true);}
-  return result==="accepted"?response(200,{ok:true,accepted:true},true):response(503,{error:"Android push service did not accept the test."},true);
+  if(result==="expired"){await db("cfm_shift_push_devices?device_hash=eq."+device,"DELETE");return response(410,{error:"Device permission expired. Pair this device again."},true);}
+  return result==="accepted"?response(200,{ok:true,accepted:true},true):response(503,{error:"The push service did not accept the test."},true);
  }catch(_){return response(503,{error:"Could not complete the alert request."},cors);}
 });
