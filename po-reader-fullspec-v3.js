@@ -242,7 +242,12 @@ function enlarge(tr){
   input.dataset.poItemCode=codeEdit.value.trim();
   input.dispatchEvent(new Event('input',{bubbles:true}));
  });
- area.after(codeCaption,codeEdit);
+ const dateLabel=document.createElement('label');
+ dateLabel.textContent='Delivery Date for this item (optional)';
+ dateLabel.className='po-spec-caption';
+ const due=document.createElement('input');due.type='date';due.className='po-line-delivery';due.value=input.dataset.poDeliveryDate||'';
+ dateLabel.append(due);
+ area.after(codeCaption,codeEdit,dateLabel);
 }
 function enhance(){for(const row of table.querySelectorAll('tr'))enlarge(row)}
 new MutationObserver(enhance).observe(table,{childList:true});enhance();

@@ -555,7 +555,7 @@ $('mrPrintBtn').onclick=()=>{const a=meters(),total=Number($('mrTotal').value);i
  const p=document.getElementById('cfmPOPanel'),f=document.getElementById('cfmPOFrame');
  window.openCFMPOWorkOrders=function(){
    p.hidden=false;
-   if(!f.getAttribute('src'))f.src='./po-workorder.html?v=eagle-white';
+   if(!f.getAttribute('src'))f.src='./po-workorder.html?v=acutaas-1';
  };
  document.getElementById('cfmPOOpen').addEventListener('click',window.openCFMPOWorkOrders);
  if(new URLSearchParams(location.search).get('openPO')==='1')setTimeout(window.openCFMPOWorkOrders,100);
@@ -580,7 +580,7 @@ window.addEventListener('message',async function(event){
   const party=String(d.party||'').trim(),po=String(d.poNumber||'').trim(),date=String(d.poDate||'');
   if(d.verified!==true||!party||party.length>160||!po||po.length>110||!/[0-9]/.test(po)||!/^\d{4}-\d{2}-\d{2}$/.test(date))return fail('Missing verified PO details. Return to PO Reader.');
   if(!Array.isArray(d.lines)||d.lines.length<1||d.lines.length>40)return fail('PO must contain 1–40 verified product lines');
-  const rows=d.lines.map(x=>({description:String(x.description||'').trim(),quantity:Number(x.quantity),customerCode:String(x.customerCode||'').trim(),efpplCode:String(x.efpplCode||'').trim()}));
+  const rows=d.lines.map(x=>({description:String(x.description||'').trim(),quantity:Number(x.quantity),customerCode:String(x.customerCode||'').trim(),efpplCode:String(x.efpplCode||'').trim(),deliveryDate:/^\d{4}-\d{2}-\d{2}$/.test(String(x.deliveryDate||''))?x.deliveryDate:''}));
   if(rows.some(x=>!x.description||x.description.length>600||!Number.isSafeInteger(x.quantity)||x.quantity<1||x.quantity>100000||x.customerCode.length>60))return fail('Invalid product description or quantity. Verify PO again.');
   const issue=String(d.discrepancy||'').slice(0,350),reason=String(d.discrepancyReason||'').trim().slice(0,350);
   if(issue&&!reason)return fail('Resolve PO quantity mismatch and enter verification reason first');
@@ -604,10 +604,11 @@ window.addEventListener('message',async function(event){
       if(!remote || !Array.isArray(remote.payload?.pending)){
         return fail('Cloud could not be checked. PO draft remains open; retry when online.');
       }
-      const normalize=v=>String(v||'').trim().toLowerCase().replace(/\\s+/g,' ');
+      const normalize=v=>String(v||'').trim().toLowerCase().replace(/\s+/g,' ');
+      const poKey=v=>normalize(v).replace(/\s*\/\s*/g,'/');
       const cloudDuplicate=remote.payload.pending.find(x=>
         normalize(x.party)===normalize(party) &&
-        normalize(x.poNo||x.poNumber||x.purchaseOrderNo)===normalize(po)
+        poKey(x.poNo||x.poNumber||x.purchaseOrderNo)===poKey(po)
       );
       if(cloudDuplicate)return fail('PO already exists in Cloud as '+String(cloudDuplicate.workNo||'an existing order')+'. Duplicate import blocked.');
     }finally{poTransferBusy=false;}
@@ -616,12 +617,12 @@ window.addEventListener('message',async function(event){
       deliveryDate:String(d.deliveryDate||''),
       issue,reason,items:rows.map(x=>({
         description:x.description,quantity:x.quantity,
-        buyerItemCode:x.customerCode,efpplCode:x.efpplCode
+        buyerItemCode:x.customerCode,efpplCode:x.efpplCode,deliveryDate:x.deliveryDate
       }))
     };
     sessionStorage.setItem('cfm-fast-po-import-v341',JSON.stringify(transfer));
     reply(event.source,true,'Opening Fast Work Order with '+rows.length+' verified PO lines. Fill cloth/width and save after review.');
-    location.assign(new URL('./fast-work-order.html?v=eagle-auto-v2',location.href).href);
+    location.assign(new URL('./fast-work-order.html?v=po-item-date1',location.href).href);
   }catch(e){fail('Could not open Fast Work Order: '+(e.message||e))}
 });
 })();

@@ -100,7 +100,7 @@ function poExtract(text){
  return {party:getBuyer(raw),po:getPo(raw),date:pullDate(raw),found,expected,lines:lines.length};
 }
 window.cfmPOExtractV2=poExtract; // Pure, read-only parser for diagnostics.
-function applyText(text){
+function applyText(text,sourceFile=null){
  const result=(window.cfmPOExtractV3||poExtract)(text);
  if(result.party&&!$('party').value.trim())$('party').value=result.party;
  if(result.po&&!$('po').value.trim())$('po').value=result.po;
@@ -114,26 +114,28 @@ function applyText(text){
    const desc=row.cells[0].querySelector('input');
    desc.value=x.description;
    desc.dataset.poItemCode=x.itemCode||'';
+   desc.dataset.poDeliveryDate=x.deliveryDate||'';
    row.cells[1].querySelector('input').value=x.qty??'';
   });
  }
  window.cfmPOExpectedGroups=result.expected;
+ window.cfmPOReaderWarnings=result.warnings||[];
  if(typeof window.cfmPOAfterParse==='function')window.cfmPOAfterParse(result);
  const missing=result.found.filter(x=>x.qty===null).length;
- const warnings=[];
+ const warnings=[...(result.warnings||[])];
  if(!result.party&&!$('party').value)warnings.push('Party name needs manual entry');
  if(!result.po&&!$('po').value)warnings.push('PO number needs manual entry');
  if(!result.date&&!$('date').value)warnings.push('PO date needs manual entry');
  if(!result.found.length)warnings.push('No confident product lines; enter product and quantity manually');
  if(missing)warnings.push(missing+' product lines need quantity');
- status('Text extracted ('+result.lines+' lines). Found '+result.found.length+' possible products. '+(warnings.length?'CHECK: '+warnings.join('; ')+'. ':'')+'Always verify against original PO.',Boolean(warnings.length));
+ status((result.profile?result.profile+' • ':'')+'Text extracted ('+result.lines+' lines). Found '+result.found.length+' possible products. '+(warnings.length?'CHECK: '+warnings.join('; ')+'. ':'')+'Always verify against original PO.',Boolean(warnings.length));
  // Prepare a review-only Work Order draft when critical fields were extracted.
  // Do not tick buyer verification and never save Work Orders automatically.
- const complete=result.found.length>0&&result.found.every(x=>Number.isSafeInteger(x.qty)&&x.qty>0);
+ const complete=!result.needsReview&&result.found.length>0&&result.found.every(x=>Number.isSafeInteger(x.qty)&&x.qty>0);
  if(complete&&$('party').value.trim()&&$('po').value.trim()&&$('date').value){
   setTimeout(()=>{
    const button=$('poGenerate');
-   if(button&&!button.disabled)button.click();
+   if((!sourceFile||$('poFile').files[0]===sourceFile)&&button&&!button.disabled)button.click();
   },0);
  }
  return result;
@@ -180,7 +182,7 @@ async function pdfRead(file){
  const lib=await waitLibrary('pdfjsLib',['https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js','https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js']);
  if(lib.GlobalWorkerOptions)lib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
  const pdf=await withTimeout(lib.getDocument({data:await file.arrayBuffer()}).promise,45000,'PDF opening');
- let all='',ocrPages=0;
+ let all='',ocrPages=0;const pageWarnings=[];
  const count=Math.min(pdf.numPages,8);
  for(let i=1;i<=count;i++){
   status('Reading PDF page '+i+' / '+count+'…');
@@ -194,7 +196,7 @@ async function pdfRead(file){
    rows.get(key).push({x,text});
   }
   const text=[...rows.entries()].sort((a,b)=>b[0]-a[0]).map(([,line])=>line.sort((a,b)=>a.x-b.x).map(k=>k.text).join(' ')).join('\n');
-  all+='\n=== PO PAGE '+i+' ===\n'+text+'\n';
+  let pageText=text;
   const chars=text.replace(/[^a-z0-9]/gi,'').length;
   if(chars<100||(chars<2400&&(window.cfmPOExtractV3||poExtract)(text).found.length===0)){
    status('Scanned PDF page '+i+': running OCR…');
@@ -205,18 +207,23 @@ async function pdfRead(file){
    canvas.width=Math.round(vp.width);canvas.height=Math.round(vp.height);
    await page.render({canvasContext:canvas.getContext('2d',{willReadFrequently:true}),viewport:vp}).promise;
    try{
-    all+='\n'+await recognizeImage(canvas)+'\n';ocrPages++;
+    const candidate=await recognizeImage(canvas);
+    const parse=(window.cfmPOExtractV3||poExtract);
+    const score=t=>{const z=parse(t);return z.found.filter(x=>Number.isSafeInteger(x.qty)&&x.qty>0).length*100+z.found.length*10+(z.po?5:0)+(z.date?5:0);};
+    if(candidate.trim()&&(chars<100||score(candidate)>score(text))){pageText=candidate;ocrPages++;}
    }catch(ocrError){
     // Retain embedded PDF text if an additional scanned page cannot run OCR.
-    if(all.replace(/[^a-z0-9]/gi,'').length<100)throw ocrError;
+    if((all+text).replace(/[^a-z0-9]/gi,'').length<100)throw ocrError;
+    pageWarnings.push('Page '+i+' OCR unavailable. Check for missing items.');
     status('OCR page '+i+' unavailable; keeping readable PDF text. Check this page.',true);
     console.warn('CFM OCR fallback',ocrError);
    }
    canvas.width=1;canvas.height=1;
   }
+  all+='\n=== PO PAGE '+i+' ===\n'+pageText+'\n';
  }
- if(pdf.numPages>count)status('First '+count+' of '+pdf.numPages+' pages checked. Verify remaining items manually.');
- return {text:all,ocrPages,pages:pdf.numPages};
+ if(pdf.numPages>count)pageWarnings.push('Only the first '+count+' of '+pdf.numPages+' pages were read. Check all remaining pages.');
+ return {text:all,ocrPages,pages:pdf.numPages,pageWarnings};
 }
 const summary=document.createElement('div');
 summary.className='warn';summary.style.margin='10px 0';
@@ -241,14 +248,21 @@ btn.onclick=async()=>{
  status('Preparing '+file.name+' ('+Math.round(file.size/1024)+' KB)…');
  try{
   const source=isPdf?await pdfRead(file):{text:await recognizeImage(file),pages:1,ocrPages:1};
+  if($('poFile').files[0]!==file)return;
   $('recognized').value=source.text;
   if(!source.text.replace(/\W/g,'').length)throw Error('No text could be read. Take a brighter, sharper image; or enter PO details manually.');
-  const result=applyText(source.text);
-  const extra=' • '+source.pages+' page(s) • '+source.ocrPages+' OCR page(s)';
-  status($('readStatus').textContent+extra,result.found.length===0);
+  const result=applyText(source.text,file);
+  const extra=' • '+source.pages+' page(s) • '+source.ocrPages+' OCR page(s)'+(source.ocrPages?' • Compare OCR codes, sizes and quantities with the original.':'');
+  const note=(source.pageWarnings||[]).join(' ');
+  status($('readStatus').textContent+extra+(note?' • '+note:''),result.found.length===0||result.needsReview||!!note);
  }catch(e){
+  if($('poFile').files[0]!==file)return;
   status('PO reading failed: '+String(e.message||e)+' Manual entry is still available below. You can also paste PO text and press Parse Edited Text.',true);
- }finally{btn.disabled=false;btn.textContent='🔎 Auto Read PO'}
+ }finally{
+  btn.disabled=false;btn.textContent='🔎 Auto Read PO';
+  const current=$('poFile').files[0];
+  if(current&&current!==file)setTimeout(()=>{if(!btn.disabled&&$('poFile').files[0]===current)btn.click()},0);
+ }
 };
 // V8 one-touch flow: file selection starts PDF/photo reading automatically.
  // The operator still verifies PO and manually approves final work-order save.
