@@ -39,6 +39,83 @@ function progressOf(r,progress){
  const [c,st,pk,d]=values.map(v=>Number.isSafeInteger(order)&&Number.isSafeInteger(v)&&v>=0&&v<=order?v:null);
  return {c,st,pk,d,left:d===null?null:order-d,missingStitch:st!==null&&pk!==null&&pk>st,packingReview:d!==null&&pk!==null&&d>pk};
 }
+
+const personDeptNames={Cutting:'Cutting',Stitching:'Stitching','Thread Cutting':'Thread Cutting','Thread Cut':'Thread Cutting','Gun Finishing':'Gun Finishing','Gun Finish':'Gun Finishing',Packing:'Packing',Labeling:'Labeling',Labelling:'Labeling',QC:'QC',Delivery:'Delivery Plan'};
+function plantWorkDay(now=new Date()){
+ const p=Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(now).map(x=>[x.type,x.value]));
+ return p.year+'-'+p.month+'-'+p.day;
+}
+function collectDailyWork(records,orders,date){
+ const byWO=new Map(), entries=new Map();
+ for(const w of A(orders)){
+  const id=key(w?.workNo);if(!id)continue;
+  byWO.set(id,byWO.has(id)?null:w);
+ }
+ for(const rec of A(records)){
+  if(rec?.plan_date!==date||!Object.hasOwn(personDeptNames,rec.department))continue;
+  const department=personDeptNames[rec.department];
+  for(const row of A(rec.plan)){
+   if(!Array.isArray(row)||!key(row[0]))continue;
+   const id=key(row[0]),ref=department+'|'+id;
+   if(entries.has(ref)){entries.set(ref,null);continue}
+   const qty=Number(row[5]),w=byWO.get(id);
+   entries.set(ref,Number.isSafeInteger(qty)&&qty>0?{
+    wo:T(w?.workNo)||T(row[0]),po:T(w?.poNo)||T(w?.customerPoNo),poConflict:byWO.has(id)&&!w,
+    task:T(row[2])||T(w?.description),worker:typeof row[4]==='string'?T(row[4]):'',department,qty,
+   }:null);
+  }
+ }
+ return Array.from(entries.values()).filter(Boolean).sort((a,b)=>
+  Number(!a.worker)-Number(!b.worker)||a.worker.localeCompare(b.worker)||a.department.localeCompare(b.department)||a.wo.localeCompare(b.wo,undefined,{numeric:true}));
+}
+let personSource=null,personError=false,personAll=false;
+function paintDailyPeople(){
+ const rows=$('cfmPersonDashboardRows'),date=$('cfmPersonDashboardDate'),status=$('cfmPersonDashboardStatus'),more=$('cfmPersonDashboardMore');
+ if(!rows||!date||!status||!more)return;
+ more.hidden=true;
+ if(!personSource){rows.innerHTML='';status.textContent=personError?'Daily Work could not load. Refresh the dashboard to retry.':'Loading saved Daily Work…';return}
+ const saved=collectDailyWork(personSource.records,personSource.orders,date.value),selected=$('cfmPersonDashboardDept').value;
+ const shown=saved.filter(r=>!selected||r.department===selected),named=shown.filter(r=>r.worker).length;
+ status.textContent=shown.length?named+' with employee name · '+(shown.length-named)+' without a saved name':(date.value?'No completed work saved for this date'+(selected?' in '+selected:'')+'.':'Select a work date.');
+ rows.innerHTML=(personAll?shown:shown.slice(0,5)).map(r=>'<tr><td><b>'+E(r.worker||'Not recorded')+'</b></td><td>'+E(r.department)+'</td><td><b>'+E(r.wo)+'</b><small>PO: '+E(r.po||(r.poConflict?'Verify WO':'Not recorded'))+'</small>'+(r.task?'<small>'+E(r.task)+'</small>':'')+'</td><td><b>'+E(r.qty)+'</b></td></tr>').join('');
+ more.hidden=shown.length<=5;more.textContent=personAll?'Show first 5':'Show all '+shown.length;
+}
+function mountDailyPeople(root){
+ const section=document.createElement('section');
+ section.id='cfmPersonDashboard';
+ section.innerHTML=`<style>
+ #cfmPersonDashboard{padding:11px 14px 13px;border-top:1px solid #d6e3e8;border-bottom:1px solid #d6e3e8;background:#fff;color:#203746}
+ #cfmPersonDashboard .cfmPersonDashHead{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
+ #cfmPersonDashboard h3{font:750 17px system-ui;margin:0;color:#183c32}
+ #cfmPersonDashboard .cfmPersonControls{display:flex;flex-wrap:wrap;gap:6px;align-items:end}
+ #cfmPersonDashboard label{font:700 11px system-ui;display:grid;gap:3px}
+ #cfmPersonDashboard :is(input,select,button,.cfmPersonEntryLink){box-sizing:border-box;min-height:33px;border:1px solid #c0d3ca;border-radius:6px;background:#fff;color:#185841!important;padding:5px 7px;font:700 12px system-ui}
+ #cfmPersonDashboard .cfmPersonEntryLink{display:inline-flex;align-items:center;text-decoration:none}
+ #cfmPersonDashboard p{margin:5px 0;color:#4e655e;font:12px system-ui}
+ #cfmPersonDashboard .cfmPersonTable{overflow:auto}
+ #cfmPersonDashboard table{width:100%;border-collapse:collapse;table-layout:fixed;font:12px system-ui}
+ #cfmPersonDashboard th,#cfmPersonDashboard td{padding:5px 6px;border-bottom:1px solid #dce8e1;vertical-align:top;text-align:left;overflow-wrap:anywhere}
+ #cfmPersonDashboard th{background:#eaf4ee}
+ #cfmPersonDashboard th:last-child,#cfmPersonDashboard td:last-child{width:50px;text-align:right}
+ #cfmPersonDashboard th:nth-child(2){width:24%}
+ #cfmPersonDashboard th:nth-child(3){width:38%}
+ #cfmPersonDashboard small{display:block;color:#4e655e}
+ #cfmPersonDashboard button{margin-top:5px;cursor:pointer}
+ @media(max-width:600px){#cfmPersonDashboard{padding:9px 8px}#cfmPersonDashboard :is(th,td){padding:4px 3px}#cfmPersonDashboard th:last-child{width:42px}}
+ </style>
+ <div class="cfmPersonDashHead"><h3>Daily Department Work</h3><div class="cfmPersonControls"><label>Work date<input type="date" id="cfmPersonDashboardDate"></label><label>Department<select id="cfmPersonDashboardDept"><option value="">All departments</option></select></label><a class="cfmPersonEntryLink" target="_top" href="./department-dashboard.html?rev=employee-daily">Open Daily Work</a></div></div>
+ <p id="cfmPersonDashboardStatus" role="status" aria-live="polite"></p>
+ <div class="cfmPersonTable"><table aria-label="Saved Daily Department Work by employee"><thead><tr><th scope="col">Employee</th><th scope="col">Department</th><th scope="col">Work Order / PO</th><th scope="col">Done Qty</th></tr></thead><tbody id="cfmPersonDashboardRows"></tbody></table></div>
+ <button type="button" id="cfmPersonDashboardMore" hidden>Show all</button>`;
+ root.querySelector('.cfmHomeTabs').after(section);
+ const date=$('cfmPersonDashboardDate'),dep=$('cfmPersonDashboardDept');
+ date.max=date.value=plantWorkDay();
+ for(const name of new Set(Object.values(personDeptNames)))dep.add(new Option(name,name));
+ for(const control of [date,dep])control.addEventListener('change',()=>{personAll=false;paintDailyPeople()});
+ $('cfmPersonDashboardMore').onclick=()=>{personAll=!personAll;paintDailyPeople()};
+ paintDailyPeople();
+}
+
 async function loadProgress(signal){
  const ds=Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).map(x=>[x.type,x.value]));
  const day=ds.year+'-'+ds.month+'-'+ds.day,records=[];
@@ -47,7 +124,7 @@ async function loadProgress(signal){
   const r=await fetch(CLOUD_URL+'/rest/v1/cfm_department_daily_plans?'+params,{headers:cloudHeaders(),cache:'no-store',signal});
   if(!r.ok)throw Error('Department plan '+r.status);
   const page=await r.json();if(!Array.isArray(page))throw Error('Invalid department plan');
-  records.push(...page);if(page.length<200)return readProgress(records);
+  records.push(...page);if(page.length<200)return {records,progress:readProgress(records)};
  }
 }
 function factoryQueueCounts(p,progress){
@@ -165,7 +242,7 @@ async function refresh(){
  if(busy||document.hidden)return;busy=true;const status=$('cfm445Status');if(!status){busy=false;return}
  status.textContent=lastRead?'Refreshing · previous result '+lastRead:'Reading live database…';
  const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),18000);
- try{const [s,progress]=await Promise.all([cloudFetch(ctrl.signal),loadProgress(ctrl.signal).catch(()=>null)]);if(!s||!validState(s.payload))throw Error('Invalid Cloud snapshot');data=calculate(s.payload,progress);commandData=commandSummary(data.rows,progress);paintCommand();paintFactoryQueue(factoryQueueCounts(s.payload,progress));lastRead=new Date().toLocaleString('en-IN',{timeZone:'Asia/Kolkata'});render();status.textContent='LIVE • '+lastRead+' IST · V'+s.version+(progress?'':' · Production plan unavailable')}catch(e){commandData=null;paintCommand();paintFactoryQueue(null);status.textContent='Cloud read failed'+(lastRead?' · STALE: '+lastRead:'')+' · Refresh to retry';if(!lastRead)$('cfm445Rows').innerHTML='<tr><td colspan="9">Live figures unavailable.</td></tr>'}finally{clearTimeout(timer);busy=false}
+ try{const [s,work]=await Promise.all([cloudFetch(ctrl.signal),loadProgress(ctrl.signal).catch(()=>null)]);if(!s||!validState(s.payload))throw Error('Invalid Cloud snapshot');const progress=work?.progress??null;personSource=work?{records:work.records,orders:s.payload.pending}:null;personError=!work;paintDailyPeople();data=calculate(s.payload,progress);commandData=commandSummary(data.rows,progress);paintCommand();paintFactoryQueue(factoryQueueCounts(s.payload,progress));lastRead=new Date().toLocaleString('en-IN',{timeZone:'Asia/Kolkata'});render();status.textContent='LIVE • '+lastRead+' IST · V'+s.version+(progress?'':' · Production plan unavailable')}catch(e){personSource=null;personError=true;paintDailyPeople();commandData=null;paintCommand();paintFactoryQueue(null);status.textContent='Cloud read failed'+(lastRead?' · STALE: '+lastRead:'')+' · Refresh to retry';if(!lastRead)$('cfm445Rows').innerHTML='<tr><td colspan="9">Live figures unavailable.</td></tr>'}finally{clearTimeout(timer);busy=false}
 }
 function mountFinalHome(host){
  if($('cfmFinalFront'))return;
@@ -228,7 +305,7 @@ function mountFinalHome(host){
   if(typeof window.CFM_SYNC_REVIEW_V427?.open==='function')window.CFM_SYNC_REVIEW_V427.open();
   else {open('tools');$('cfmSync427Open')?.click();}
  });
- document.body.classList.add('cfmFactoryTheme');host.classList.add('cfmFinalHome');host.prepend(root);open('dispatch');
+ document.body.classList.add('cfmFactoryTheme');host.classList.add('cfmFinalHome');host.prepend(root);mountDailyPeople(root);open('dispatch');
 }
 function mount(){
  const host=$('view-dashboard');if(!host||$('cfm445Morning'))return;

@@ -77,7 +77,7 @@ async function load(){try{const r=await fetch(URL,{headers:{apikey:KEY,Authoriza
 <small>Alert: 5:00 PM India time when this ERP dashboard is open and browser notifications are allowed.</small></section><div id="cfmPrintSheet" aria-label="A4 printable work plan"></div><style>#cfmPrintSheet{display:none}@media print{@page{size:A4 landscape;margin:7mm}html,body{margin:0!important;padding:0!important}body>*:not(#cfmPrintSheet){display:none!important}#cfmPrintSheet{display:block!important;color:#111;font:9px/1.12 Arial;width:100%;break-inside:auto}#cfmPrintSheet table{width:100%;border-collapse:collapse;table-layout:fixed}#cfmPrintSheet th,#cfmPrintSheet td{border:1px solid #555;padding:3px 4px;text-align:left;vertical-align:top;overflow-wrap:anywhere}#cfmPrintSheet th{background:#eee!important}#cfmPrintSheet h2{font-size:13px;margin:0 0 3px}#cfmPrintSheet p{margin:2px 0 5px}#cfmPrintSheet tr{break-inside:avoid;page-break-inside:avoid}#cfmPrintSheet th:nth-child(1){width:9%}#cfmPrintSheet th:nth-child(2){width:23%}#cfmPrintSheet th:nth-child(3){width:38%}#cfmPrintSheet th:nth-child(4){width:8%}#cfmPrintSheet th:nth-child(5){width:8%}#cfmPrintSheet th:nth-child(6){width:7%}#cfmPrintSheet th:nth-child(7){width:7%}}</style>
 <script>
 (function(){
-const $=id=>document.getElementById(id), fields=[['wo','Work Order'],['party','Company'],['product','Product / Work'],['qty','Ready Qty'],['worker','Worker'],['done','Done Qty'],['pending','Balance Qty'],['remark','Remark']], plan=$('ptasks'),status=t=>$('pstatus').textContent=t;
+const $=id=>document.getElementById(id), fields=[['wo','Work Order'],['party','Company'],['product','Product / Work'],['qty','Ready Qty'],['worker','Employee'],['done','Done Qty'],['pending','Balance Qty'],['remark','Remark']], plan=$('ptasks'),status=t=>$('pstatus').textContent=t;
 const plantDay=(now=new Date())=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(now).map(x=>[x.type,x.value]));return p.year+'-'+p.month+'-'+p.day;};
 $('pdate').value=plantDay();
 const initialDept=new URLSearchParams(location.search).get('dept');
@@ -111,7 +111,7 @@ $('flowStages').addEventListener('click',e=>{const b=e.target.closest('[data-flo
 $('flowSearch').addEventListener('input',filterFlowRows);
 
 const api='https://soluxixriexliipfnznc.supabase.co/rest/v1/cfm_department_daily_plans',hdr=()=>({apikey:KEY,Authorization:'Bearer '+KEY,'x-cfm-key':'EAGLE-CFM-28','Content-Type':'application/json'});
-function task(values=[]){const row=document.createElement('div');row.className='task';fields.forEach(([key,title],i)=>{const label=document.createElement('label');label.textContent=key==='pending'?$('pdept').value+' Balance':title;if(key==='worker')label.style.display='none';const input=document.createElement('input');input.dataset.key=key;input.value=values[i]??'';if(['qty','done','pending'].includes(key)){input.type='number';input.min='0'}label.append(input);if(key==='pending'){input.readOnly=true;input.title='Current department only: Ready Qty minus Done Qty. This is not total delivery remaining.';}row.append(label)});const original=document.createElement('label');original.className='cfm-original-order';original.textContent='Order Qty';const orderValue=document.createElement('strong');original.append(orderValue);const previous=document.createElement('small');previous.className='cfm-prev-delivery';previous.title='Delivery Plan Done before the selected date. This is not a dispatch slip or a confirmation of physical dispatch.';const woInput=row.querySelector('[data-key="wo"]');const remaining=document.createElement('small');remaining.className='cfm-prev-delivery';remaining.title='Order Qty minus Prev. Delivery before the selected date. Includes work still in production; not dispatch-ready quantity.';const setDelivery=()=>{const key=deliveryHistoryKey(woInput.value),master=key&&(state.pending||[]).find(x=>deliveryHistoryKey(x.workNo)===key),raw=master?.orderQty,order=raw==null||String(raw).trim()===''?NaN:Number(raw);const prev=previousDeliveryQty(deliveryHistory,woInput.value,$('pdate').value);orderValue.textContent=Number.isSafeInteger(order)&&order>=0?String(order):'—';previous.textContent='Prev. Delivery: '+prev;remaining.textContent='Delivery Left (start): '+openingDeliveryBalance(order,prev)};setDelivery();woInput.addEventListener('input',setDelivery);original.append(previous,remaining);row.insertBefore(original,row.querySelector('[data-key="qty"]').parentElement);const qtyInput=row.querySelector('[data-key="qty"]'),doneInput=row.querySelector('[data-key="done"]'),pendingInput=row.querySelector('[data-key="pending"]');const calc=()=>{const q=Math.max(0,Number(qtyInput.value)||0),done=Math.max(0,Number(doneInput.value)||0);pendingInput.value=String(Math.max(0,q-done));};qtyInput.addEventListener('input',calc);doneInput.addEventListener('input',calc);calc();const remove=document.createElement('button');remove.className='danger';remove.textContent='Remove Row';remove.onclick=()=>{row.remove();filterFlowRows()};const action=document.createElement('div');action.className='flow-row-action';
+function task(values=[]){const row=document.createElement('div');row.className='task';fields.forEach(([key,title],i)=>{const label=document.createElement('label');label.textContent=key==='pending'?$('pdept').value+' Balance':title;const input=document.createElement('input');if(key==='worker'){input.placeholder='Employee name';input.maxLength=90;}input.dataset.key=key;input.value=values[i]??'';if(['qty','done','pending'].includes(key)){input.type='number';input.min='0'}label.append(input);if(key==='pending'){input.readOnly=true;input.title='Current department only: Ready Qty minus Done Qty. This is not total delivery remaining.';}row.append(label)});const original=document.createElement('label');original.className='cfm-original-order';original.textContent='Order Qty';const orderValue=document.createElement('strong');original.append(orderValue);const previous=document.createElement('small');previous.className='cfm-prev-delivery';previous.title='Delivery Plan Done before the selected date. This is not a dispatch slip or a confirmation of physical dispatch.';const woInput=row.querySelector('[data-key="wo"]');const remaining=document.createElement('small');remaining.className='cfm-prev-delivery';remaining.title='Order Qty minus Prev. Delivery before the selected date. Includes work still in production; not dispatch-ready quantity.';const setDelivery=()=>{const key=deliveryHistoryKey(woInput.value),master=key&&(state.pending||[]).find(x=>deliveryHistoryKey(x.workNo)===key),raw=master?.orderQty,order=raw==null||String(raw).trim()===''?NaN:Number(raw);const prev=previousDeliveryQty(deliveryHistory,woInput.value,$('pdate').value);orderValue.textContent=Number.isSafeInteger(order)&&order>=0?String(order):'—';previous.textContent='Prev. Delivery: '+prev;remaining.textContent='Delivery Left (start): '+openingDeliveryBalance(order,prev)};setDelivery();woInput.addEventListener('input',setDelivery);original.append(previous,remaining);row.insertBefore(original,row.querySelector('[data-key="qty"]').parentElement);const qtyInput=row.querySelector('[data-key="qty"]'),doneInput=row.querySelector('[data-key="done"]'),pendingInput=row.querySelector('[data-key="pending"]');const calc=()=>{const q=Math.max(0,Number(qtyInput.value)||0),done=Math.max(0,Number(doneInput.value)||0);pendingInput.value=String(Math.max(0,q-done));};qtyInput.addEventListener('input',calc);doneInput.addEventListener('input',calc);calc();const remove=document.createElement('button');remove.className='danger';remove.textContent='Remove Row';remove.onclick=()=>{row.remove();filterFlowRows()};const action=document.createElement('div');action.className='flow-row-action';
 const quick=document.createElement('button');quick.type='button';quick.className='flow-row-save';quick.textContent='Save Done';
 const today=$('pdate').value===plantDay();
 if(!today){quick.disabled=true;quick.title='Use today’s date for Quick Save. Saved entries below show history.';}
@@ -158,7 +158,7 @@ const filter=()=>'?plan_date=eq.'+encodeURIComponent($('pdate').value)+'&departm
 function showSavedEntries(saved,dept,date){
  const fmt=v=>v==null||String(v).trim()===''?'—':esc(v);
  $('pSavedTitle').textContent='Saved '+dept+' entries · '+date+' ('+saved.length+')';
- $('pSavedRows').innerHTML=saved.length?'<table><thead><tr><th>Work Order</th><th>Assigned</th><th>Done</th><th>Plan Balance</th></tr></thead><tbody>'+saved.map(row=>'<tr><td>'+fmt(row[0])+'</td><td>'+fmt(row[3])+'</td><td>'+fmt(row[5])+'</td><td>'+fmt(row[6])+'</td></tr>').join('')+'</tbody></table>':'<p>No saved plan for this date.</p>';
+ $('pSavedRows').innerHTML=saved.length?'<table><thead><tr><th>Work Order</th><th>Employee</th><th>Assigned</th><th>Done</th><th>Plan Balance</th></tr></thead><tbody>'+saved.map(row=>'<tr><td>'+fmt(row[0])+'</td><td>'+fmt(row[4]||'Not recorded')+'</td><td>'+fmt(row[3])+'</td><td>'+fmt(row[5])+'</td><td>'+fmt(row[6])+'</td></tr>').join('')+'</tbody></table>':'<p>No saved plan for this date.</p>';
 }
 let planLoadTicket=0,loadedPlanKey='';
 async function loadPlan(){
@@ -262,7 +262,7 @@ $('pcombined').onclick=async()=>{
 
 // Quick Save updates only the selected work order on the selected day.
 // A stale device cannot overwrite another device's newly saved daily plan.
-async function saveOneDailyDone(date,dept,wo,done,keepAssigned=false){
+async function saveOneDailyDone(date,dept,wo,done,keepAssigned=false,employeeEdit=null){
  const query='?plan_date=eq.'+encodeURIComponent(date)+'&department=eq.'+encodeURIComponent(dept);
  const cloud=await fetch(URL,{headers:{apikey:KEY,Authorization:'Bearer '+KEY,'x-cfm-key':'EAGLE-CFM-28'},cache:'no-store'});
  if(!cloud.ok)throw Error('Cannot check current Work Order (HTTP '+cloud.status+')');
@@ -279,9 +279,16 @@ async function saveOneDailyDone(date,dept,wo,done,keepAssigned=false){
  const saved=records[0], rows=saved?.plan||[];
  const same=rows.filter(r=>String(r[0]||'').trim()===wo);
  if(same.length>1)throw Error('Duplicate saved Work Order row; no changes made');
- const prior=same[0];
- if(prior&&Number(prior[5])===done)return {nextState,unchanged:true};
+ const prior=same[0],oldWorker=String(prior?.[4]||'').trim();
+ const newWorker=employeeEdit?.name||oldWorker;
+ if(employeeEdit&&oldWorker!==employeeEdit.original&&oldWorker!==newWorker)throw Error('Employee was updated elsewhere. Load Cloud Plan and check the saved name');
+ const sameDone=prior&&Number(prior[5])===done;
+ if(sameDone&&newWorker===oldWorker)return {nextState,unchanged:true};
  if(prior&&Number(prior[5])>done)throw Error('Today Done is already '+prior[5]+'. Review before reducing a saved quantity');
+ let updated;
+ if(sameDone){
+  updated=prior.slice();updated[4]=newWorker;
+ }else{
  await refreshCutPlans();
  const dailyBefore=Math.max(0,num(prior?.[5]));
  if(dept==='Cutting'&&num(w.cutQty)>num(stageTotals.Cutting[deliveryHistoryKey(wo)]))throw Error('This WO has earlier Cutting saved outside Daily Work. Use Main ERP > Cutting for this WO so prior pieces are not counted twice.');
@@ -289,7 +296,8 @@ async function saveOneDailyDone(date,dept,wo,done,keepAssigned=false){
  if(done>ready)throw Error('Today Done Qty exceeds available '+dept+' qty ('+ready+')');
  const planQty=keepAssigned&&prior?Number(prior[3]):ready;
  if(!Number.isSafeInteger(planQty)||planQty<done)throw Error('Done Qty exceeds the saved assigned qty');
- const updated=[wo,w.party||'',w.description||'',planQty,prior?.[4]||'',done,planQty-done,prior?.[7]||''];
+ updated=[wo,w.party||'',w.description||'',planQty,newWorker,done,planQty-done,prior?.[7]||''];
+ }
  const plan=prior?rows.map(r=>r===prior?updated:r):[...rows,updated];
  const updatedAt=new Date().toISOString();
  let endpoint, options;
@@ -304,7 +312,7 @@ async function saveOneDailyDone(date,dept,wo,done,keepAssigned=false){
  const result=await fetch(endpoint,options);
  if(!result.ok)throw Error('Cloud did not confirm save (HTTP '+result.status+')');
  const ack=await result.json();
- if(!Array.isArray(ack)||ack.length!==1||!ack[0].plan?.some(r=>String(r[0]||'').trim()===wo&&Number(r[5])===done)){
+ if(!Array.isArray(ack)||ack.length!==1||!ack[0].plan?.some(r=>String(r[0]||'').trim()===wo&&Number(r[5])===done&&String(r[4]||'').trim()===newWorker)){
   throw Error('Save not confirmed. Refresh Cloud Plan before retrying.');
  }
  return {nextState,unchanged:false};
@@ -317,17 +325,21 @@ async function saveFlowRow(row,button){
  if(loadedPlanKey!==date+'|'+dept)return status('Wait until the selected work plan has loaded.');
  if(!wo||!input||input.value.trim()===''||!Number.isSafeInteger(done)||done<0)return status('Enter a Work Order and a whole Done Qty.');
  if(input.value===input.defaultValue&&done===0)return status('Enter today’s Done Qty before saving.');
- quickBusy=true;button.disabled=true;input.disabled=true;button.textContent='Saving…';
+ const employee=row.querySelector('[data-key="worker"]'),name=employee?.value.trim()||'',original=employee?.defaultValue.trim()||'';
+ const edit=name&&name!==original?{name,original}:null;
+ if(edit&&name.length>90)return status('Employee name must be 90 characters or fewer.');
+ quickBusy=true;button.disabled=true;input.disabled=true;if(employee)employee.disabled=true;button.textContent='Saving…';
  try{
-  const result=await saveOneDailyDone(date,dept,wo,done);
+  const result=await saveOneDailyDone(date,dept,wo,done,false,edit);
   state=result.nextState;
   input.defaultValue=input.value;
+  if(edit)employee.defaultValue=employee.value;
   if(hasDraft()){
    try{await refreshCutPlans();syncFlowCards();updateStageReview()}catch(_){}
   }else await loadPlan();
   status((result.unchanged?'Already saved: ':'Saved: ')+wo+' · '+dept+' · '+done+' done today. No stock or dispatch change.');
  }catch(e){status(e.message+' No save confirmed.');button.textContent='Retry Save'}
- finally{quickBusy=false;input.disabled=false;button.disabled=false;if(button.textContent==='Saving…')button.textContent='Save Done'}
+ finally{quickBusy=false;input.disabled=false;if(employee)employee.disabled=false;button.disabled=false;if(button.textContent==='Saving…')button.textContent='Save Done'}
 }
 document.getElementById('list').addEventListener('click',async e=>{
  const b=e.target.closest('.inlineSave');if(!b||b.disabled)return;

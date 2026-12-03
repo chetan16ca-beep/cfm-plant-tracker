@@ -75,7 +75,7 @@ const CSS=[
 "#view-pending #cfmPendingFinal400 .cfm400-kpi{min-height:60px;padding:8px 10px;gap:8px}#view-pending #cfmPendingFinal400 .cfm400-kpi strong{font-size:23px}",
 "#view-pending #cfmPendingFinal400 .cfm400-kpi .cfm400-kicon{flex-basis:34px;height:34px;font-size:19px}",
 "#view-pending #cfmPendingFinal400 .cfm400-table{min-width:760px}#view-pending #cfmPendingFinal400 .cfm400-table tbody td{padding:6px 8px;font-size:12px}",
-"#view-pending #cfmPendingFinal400 .cfm400-table thead th{white-space:normal}#view-pending #cfmPendingFinal400 td[data-col=product]{min-width:125px}#view-pending #cfmPendingFinal400 td[data-col=party]{min-width:115px}",
+"#view-pending #cfmPendingFinal400 .cfmPendingPO{display:block;margin-top:3px;color:#486057;font-size:11px;overflow-wrap:anywhere;white-space:normal}#view-pending #cfmPendingFinal400 .cfm400-table thead th{white-space:normal}#view-pending #cfmPendingFinal400 td[data-col=product]{min-width:125px}#view-pending #cfmPendingFinal400 td[data-col=party]{min-width:115px}",
 ".cfmPendingStageTag{display:inline-block;font-size:11px;line-height:1.32;padding:4px 6px;border-radius:5px;background:#edf1ef;color:#425951;font-weight:750}.cfmPendingStageTag.done{background:#e0f1e6;color:#185b43}.cfmPendingStageTag.partial{background:#fff0d7;color:#805013}",
 "#cfmPendingOrderDetail{width:min(680px,95vw);max-height:88dvh;padding:0;border:1px solid #c0d1c8;border-radius:12px;background:#fff;color:#202c28;overflow:auto;box-shadow:0 12px 36px #19372c30}#cfmPendingOrderDetail::backdrop{background:#192d2770}",
 "#cfmPendingOrderDetail>header,#cfmPendingOrderDetail>footer{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:12px 15px;background:#f2f7f4;border-bottom:1px solid #d1dfd8;color:#202c28}#cfmPendingOrderDetail>footer{justify-content:flex-end;border-top:1px solid #d1dfd8;border-bottom:0}#cfmPendingOrderDetail h2{margin:0;font:750 18px/1.3 system-ui;color:#202c28!important}#cfmPendingOrderDetail h3{margin:12px 0 8px;font:720 15px system-ui}",
@@ -152,7 +152,7 @@ function tableRow(r){
  const qty=num(r.orderQty),cut=num(r.cutQty),balance=Math.max(0,qty-cut),stage=latestRecordedStage(r);
  const wo=r.workNo||'—';
  return '<tr>'+
- td('wo','Work Order','<b class="cfm400-workno">'+esc(wo)+'</b>')+
+ td('wo','Work Order / PO','<b class="cfm400-workno">'+esc(wo)+'</b><small class="cfmPendingPO">PO: '+esc(String(r.poNo||'').trim()||String(r.customerPoNo||'').trim()||'Not recorded')+'</small>')+
  td('party','Party / Company',esc(r.party||'—'))+
  td('product','Product',esc(r.description||'—'))+
  td('qty','Order Qty','<span class="cfm400-q">'+fmt(qty)+'</span>','cfm400-center')+
@@ -265,7 +265,7 @@ function init(){
  board=document.createElement('section');board.id='cfmPendingFinal400';board.className='cfm400';
  board.innerHTML='<div class="cfm400-head"><div class="cfm400-heading"><span class="cfm400-icon">▤</span><div><h2>Pending Orders</h2><p>Open Production Orders (Cutting to Packing)</p></div></div><details class="cfm400-quick"><summary>⚡ Quick Actions ▾</summary><div class="cfm400-quick-panel"></div></details></div>'+
  '<div class="cfm400-kpis" id="cfm400Stats"></div><div class="cfm400-filterhost"></div><div class="cfm400-status" id="cfm400Status">Verifying Cloud Orders…</div>'+
- '<div class="cfm400-tablebox"><table class="cfm400-table"><thead><tr><th scope="col">Work Order</th><th scope="col">Party / Company</th><th scope="col">Product</th><th scope="col">Order Qty</th><th scope="col">Cut Qty</th><th scope="col">Cutting Balance</th><th scope="col">Stage Status</th><th scope="col">Action</th></tr></thead><tbody id="cfm400Rows"></tbody></table></div>'+
+ '<div class="cfm400-tablebox"><table class="cfm400-table"><thead><tr><th scope="col">Work Order / PO No.</th><th scope="col">Party / Company</th><th scope="col">Product</th><th scope="col">Order Qty</th><th scope="col">Cut Qty</th><th scope="col">Cutting Balance</th><th scope="col">Stage Status</th><th scope="col">Action</th></tr></thead><tbody id="cfm400Rows"></tbody></table></div>'+
  '<div class="cfm400-bottom"><section class="cfm400-panel"><h3>▥ SRL Controls</h3><div class="cfm400-selected"><label for="cfm400WorkSelect">Work Order:</label><select id="cfm400WorkSelect"><option value="">Select Work Order</option></select></div><div class="cfm400-actions"><button type="button" data-cfm400-control="reserve">📌 Reserve SRL</button><button type="button" data-cfm400-control="best">🎯 Best SRL</button><button type="button" data-cfm400-control="sop">☑ Work Order SOP</button><button type="button" data-cfm400-control="track">📍 Track Work / Batch</button></div></section><section class="cfm400-panel"><h3>▱ Smart Cloth Allocation</h3><div class="cfm400-chiprow" id="cfm400Allocation"><span class="cfm400-chip">Select a Work Order</span></div></section></div>';
  header.before(board);
  orderDialog=document.createElement('dialog');orderDialog.id='cfmPendingOrderDetail';orderDialog.setAttribute('aria-labelledby','cfmPendingOrderTitle');
