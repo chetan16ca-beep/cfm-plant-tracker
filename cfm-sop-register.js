@@ -514,7 +514,83 @@ function printSopCategory(cat,fields){
  window.openPrintWindow('SOP '+cat.code+' '+date,doc,!!SOP_MASTERS[cat.code]);
 }
 
-function openPanel(preset){
+/* Daily drafts contain no checklist results, verification, sign-off or production data. */
+const CLEANING_DAILY=[
+ {code:'PCL',title:'Plant / Floor Cleaning',area:'Plant Floor / Walkways'},
+ {code:'MCL',title:'Machine Cleaning',area:''},
+ {code:'ECL',title:'Electrical Machine Cleaning',area:''},
+ {code:'RCL',title:'Packing Room Cleaning',area:'Packing Room'}
+];
+const CLEANING_DAILY_KEY='cfm-cleaning-draft-defaults-v1';
+const CLEANING_SHIFTS=new Set(['Day','Night','General']);
+function cleaningDraftForms(day=sopTodayDate(),configured={}){
+ return CLEANING_DAILY.map(item=>{
+  const pref=configured?.[item.code],cat=CATALOG.find(c=>c.code===item.code);
+  const area=typeof pref?.area==='string'?pref.area.trim().slice(0,120):item.area;
+  const shift=CLEANING_SHIFTS.has(pref?.shift)?pref.shift:'Day';
+  return {code:item.code,title:item.title,date:day,area,shift,checkCount:cat?.items.length||0};
+ });
+}
+function readCleaningDefaults(){
+ try{return JSON.parse(localStorage.getItem(CLEANING_DAILY_KEY)||'{}')||{};}catch(_){return {};}
+}
+function printCleaningDraftPack(drafts){
+ if(typeof window.openPrintWindow!=='function'){alert('Print engine is still loading. Reopen ERP and retry.');return}
+ const a4='<style>@page{size:A4 portrait;margin:12mm}body{font:11px/1.4 Arial,sans-serif;color:#17342d}.cfm-clean-page{break-inside:avoid}.cfm-clean-page+.cfm-clean-page{break-before:page}.cfm-clean-page h1{font-size:21px;margin:3px 0}.cfm-clean-meta,.cfm-clean-sign{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0}.cfm-clean-meta div,.cfm-clean-sign div{padding:6px;border:1px solid #9db4a9}.cfm-clean-page table{width:100%;border-collapse:collapse}.cfm-clean-page th,.cfm-clean-page td{padding:6px;border:1px solid #9db4a9;text-align:left}.cfm-clean-page th{background:#eef7f1}.cfm-clean-page td:last-child{width:25%}.cfm-clean-notice{border:1px solid #b39371;padding:6px;font-weight:bold}.cfm-clean-page small{display:block;margin:5px 0}</style>';
+ const pages=drafts.map(d=>{
+  const cat=CATALOG.find(c=>c.code===d.code);if(!cat)return '';
+  const spec=SOP_MASTERS[cat.code];const rows=cat.items.map(item=>'<tr><td>'+esc(item.id)+'</td><td>'+esc(item.text)+'</td><td>&nbsp;</td></tr>').join('');
+  return '<section class="cfm-clean-page"><strong>EAGLE FILTRATION PRODUCT PVT. LTD.</strong><h1>'+esc(d.title)+'</h1><p>'+esc(sopDocumentNo(d.code))+' · '+esc(sopChecklistNo(d.code))+' · REV '+esc(SOP_DOCUMENT_REV)+'</p>'+
+   '<p class="cfm-clean-notice">DAILY DRAFT — CLEANING AND SIGN-OFF NOT RECORDED</p><div class="cfm-clean-meta"><div>Date (IST): <b>'+esc(sopDateHeading(d.date))+'</b></div><div>Shift: <b>'+esc(d.shift)+'</b></div><div>Machine / area: <b>'+esc(d.area||'__________________')+'</b></div><div>Actual operator: __________________</div></div>'+
+   (spec?.safety?'<small><b>Safety:</b> '+esc(spec.safety)+'</small>':'')+
+   '<table><thead><tr><th>Checkpoint</th><th>Check</th><th>Actual result</th></tr></thead><tbody>'+rows+'</tbody></table><p>Result options: PASS / HOLD / FAIL / N/A. Record reason or corrective action where applicable.</p>'+
+   '<p>Remark: _____________________________________________________________________</p><div class="cfm-clean-sign"><div>Operator signature: __________________</div><div>Supervisor verification: __________________</div></div></section>';
+ }).join('');
+ window.openPrintWindow('Daily Cleaning SOP Drafts '+drafts[0].date,a4+pages,false);
+}
+function openCleaningDaily(){
+ $('cfmCleaningDailyDialog')?.remove();
+ const overlay=document.createElement('dialog');overlay.id='cfmCleaningDailyDialog';overlay.setAttribute('aria-labelledby','cfmCleaningDailyTitle');
+ overlay.innerHTML='<style>#cfmCleaningDailyDialog{width:min(94vw,670px);max-height:88dvh;overflow:auto;border:1px solid #b9d3c5;border-radius:12px;padding:12px;background:#fff;color:#173b2d}#cfmCleaningDailyDialog::backdrop{background:#15433377}#cfmCleaningDailyDialog header{display:flex;justify-content:space-between;align-items:start;gap:8px}#cfmCleaningDailyDialog h2,#cfmCleaningDailyDialog h3{margin:0;font-size:17px}#cfmCleaningDailyDialog h3{font-size:14px}#cfmCleaningDailyDialog p{font-size:12px;margin:5px 0}#cfmCleaningDailyGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:8px;margin:8px 0}#cfmCleaningDailyGrid article{border:1px solid #cddfd4;border-radius:8px;padding:8px;background:#f7fbf8}#cfmCleaningDailyGrid label{font-size:11px;font-weight:700;display:block;margin:4px 0}#cfmCleaningDailyGrid :is(input,select){width:100%;box-sizing:border-box;min-height:34px;border:1px solid #c0d4ca;border-radius:5px;background:white;padding:5px}#cfmCleaningDailyDialog button{padding:6px 9px;border-radius:6px;border:1px solid #b6d0c2;background:#edf6f0;color:#154f37;font-weight:700;min-height:34px}#cfmCleaningDailyDialog footer{display:flex;flex-wrap:wrap;gap:6px}</style>'+
+ '<header><div><h2 id="cfmCleaningDailyTitle">Today’s Cleaning SOPs</h2><p id="cfmCleaningDailyDate"></p></div><button type="button" data-daily-action="close">Close</button></header>'+
+ '<p>Four daily drafts. Enter the actual area or machine where needed. Results and sign-off stay blank until checked.</p>'+
+ '<div id="cfmCleaningDailyGrid"></div><p id="cfmCleaningDailyStatus" role="status"></p>'+
+ '<footer><button type="button" data-daily-action="print">Print 4 Draft Checklists</button><button type="button" data-daily-action="defaults">Remember Area &amp; Shift on This Device</button></footer>';
+ document.body.append(overlay);overlay.showModal();
+ const grid=$('cfmCleaningDailyGrid'),date=$('cfmCleaningDailyDate'),status=$('cfmCleaningDailyStatus');
+ function draw(){
+  const rows=cleaningDraftForms(sopTodayDate(),readCleaningDefaults());
+  date.textContent='Plant date (IST): '+sopDateHeading(rows[0].date);
+  grid.innerHTML=rows.map(r=>'<article data-cleaning-code="'+esc(r.code)+'"><h3>'+esc(r.title)+'</h3><p>'+r.checkCount+' checks · Draft</p>'+
+  '<label>Machine / area<input data-cleaning-area value="'+esc(r.area)+'" maxlength="120" placeholder="Enter actual machine or area"></label>'+
+  '<label>Shift<select data-cleaning-shift>'+[...CLEANING_SHIFTS].map(x=>'<option'+(x===r.shift?' selected':'')+'>'+esc(x)+'</option>').join('')+'</select></label>'+
+  '<button type="button" data-daily-action="open">Open Checklist</button></article>').join('');
+ }
+ function collect(){
+  const defaults={};
+  for(const row of grid.querySelectorAll('[data-cleaning-code]'))defaults[row.dataset.cleaningCode]={area:row.querySelector('[data-cleaning-area]').value,shift:row.querySelector('[data-cleaning-shift]').value};
+  return cleaningDraftForms(sopTodayDate(),defaults);
+ }
+ overlay.addEventListener('close',()=>overlay.remove(),{once:true});
+ overlay.addEventListener('click',e=>{
+  const target=e.target.closest('[data-daily-action]');if(!target)return;
+  const action=target.dataset.dailyAction;
+  if(action==='close'){overlay.close();return;}
+  const list=collect();
+  if(action==='open'){
+   const code=target.closest('[data-cleaning-code]')?.dataset.cleaningCode,preset=list.find(x=>x.code===code);
+   if(preset){overlay.close();openPanel('',preset);}return;
+  }
+  if(action==='print'){printCleaningDraftPack(list);return;}
+  if(action==='defaults'){
+   try{localStorage.setItem(CLEANING_DAILY_KEY,JSON.stringify(Object.fromEntries(list.map(r=>[r.code,{area:r.area,shift:r.shift}]))));status.textContent='Area and shift saved on this device for future drafts.';}
+   catch(_){status.textContent='This device could not remember the defaults. You can still open the drafts.';}
+  }
+ });
+ draw();
+}
+
+function openPanel(preset,dailyDraft=null){
  if(!ensure()){alert('ERP not ready');return}
  $('cfmSopModalV318')?.remove();
  const overlay=document.createElement('div');overlay.id='cfmSopModalV318';
@@ -522,7 +598,7 @@ function openPanel(preset){
  const panel=document.createElement('div');panel.style.cssText='width:min(800px,100%);max-height:96vh;overflow:auto;background:#fff;color:#17334b;border-radius:15px;padding:16px;box-sizing:border-box;font:13px/1.5 system-ui;box-shadow:0 12px 40px #0006';
  const options=CATALOG.map(c=>'<option value="'+esc(c.code)+'">'+esc(c.code+' – '+c.name)+'</option>').join('');
  panel.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:0;font-size:19px">CFM • SOP Register</h2><button id="cfmSopClose318" type="button" style="font-size:20px;border:0;background:#eef5fb;border-radius:8px;padding:5px 12px">×</button></div>'+
- '<p style="margin:5px 0;color:#567">Numbered operator checklist • Cloud save via existing ERP. No automatic stock or cutting edit.</p>'+
+ ((dailyDraft&&isClean(dailyDraft.code))?'<p style="margin:5px 0;color:#185e47"><b>Daily cleaning draft · '+esc(sopDateHeading(dailyDraft.date))+' IST</b> · No result or verifier is prefilled.</p>':'<p style="margin:5px 0;color:#567">Numbered operator checklist • Cloud save via existing ERP. No automatic stock or cutting edit.</p>')+
  '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(185px,1fr));gap:9px">'+
  '<label>SOP<select id="cfmSopCode318" style="width:100%;padding:8px">'+options+'</select></label>'+
  '<label id="cfmSopWorkSearchWrap328">Find Work Order<input id="cfmSopWorkSearch328" placeholder="Search number / party" autocomplete="off" style="width:100%;padding:8px;box-sizing:border-box"></label>'+'<label>Work No. *<select id="cfmSopWork318" style="width:100%;padding:8px;box-sizing:border-box"><option value="">Select Work Order</option></select></label>'+
@@ -652,12 +728,19 @@ function openPanel(preset){
  });
  if(preset&&srlsFor(preset).length===1)$('cfmSopSrl318').value=srlsFor(preset)[0];
  $('cfmSopPrintDate322').value=sopTodayDate();
+ if(dailyDraft&&isClean(dailyDraft.code)){
+  $('cfmSopCode318').value=dailyDraft.code;
+  $('cfmSopCode318').disabled=true;  // each daily form is for a single controlled SOP
+  $('cfmSopArea318').value=dailyDraft.area;
+  $('cfmSopShift318').value=dailyDraft.shift;
+ }
  $('cfmSopCode318').addEventListener('change',render);render();
  $('cfmSopClose318').addEventListener('click',()=>overlay.remove());
  overlay.addEventListener('click',e=>{if(e.target===overlay)overlay.remove()});
  let pendingChecklist=null,checklistBusy=false;
  $('cfmSopSave318').addEventListener('click',async()=>{
   if(checklistBusy)return;
+  if(dailyDraft&&dailyDraft.date!==sopTodayDate()){setMsg('This draft is from a previous plant date. Open Today’s Cleaning SOPs for the current date.');return;}
   const cat=CATALOG.find(x=>x.code===field('cfmSopCode318'));if(!cat)return;
   // Never persist hidden references (e.g. preset Work No from a pending card)
   // into a cleaning checklist. Historical saved checklists are left untouched.
@@ -737,5 +820,6 @@ function mount(){
 let queued=false;new MutationObserver(()=>{if(queued)return;queued=true;setTimeout(()=>{queued=false;mount()},350)}).observe(document.documentElement,{childList:true,subtree:true});
 setTimeout(mount,500);setTimeout(mount,1600);
 window.cfmSopOpen=work=>openPanel(work||'');
+window.cfmOpenCleaningSopToday=openCleaningDaily;
 window.cfmSopPrintAnnexure=work=>printDoc(work,true);
 })();
