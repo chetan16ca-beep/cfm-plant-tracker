@@ -113,6 +113,7 @@ function applyText(text,sourceFile=null){
    const row=$('lines').lastElementChild;
    const desc=row.cells[0].querySelector('input');
    desc.value=x.description;
+   desc.dataset.poFullSpec=x.description;
    desc.dataset.poItemCode=x.itemCode||'';
    desc.dataset.poDeliveryDate=x.deliveryDate||'';
    row.cells[1].querySelector('input').value=x.qty??'';

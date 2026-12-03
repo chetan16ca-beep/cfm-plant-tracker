@@ -211,7 +211,7 @@ window.cfmPOExtractV3=extract;
 const summary=document.createElement('div');
 summary.id='poV3Review';summary.className='warn';
 summary.style.cssText='background:#eef8ff;border:1px solid #bedfee;margin:10px 0 14px;padding:12px;line-height:1.6;';
-const table=$('lines');table.closest('section').insertBefore(summary,table);
+const table=$('lines');table.closest('table').before(summary);
 window.cfmPOAfterParse=(result)=>{
  const missing=[];
  if(!$('party').value.trim())missing.push('Party');
@@ -227,10 +227,10 @@ function enlarge(tr){
  const input=tr.cells[0]?.querySelector('input');if(!input)return;
  tr.dataset.fullPo='1';input.classList.add('legacy-description');
  const area=document.createElement('textarea');area.className='po-big-spec';area.rows=4;area.maxLength=600;
- area.value=input.value;
+ area.value=input.dataset.poFullSpec??input.value;
  area.placeholder='Enter COMPLETE description • Product Code • Material • Size • Micron • Layer • Stitching';
  area.addEventListener('input',()=>{
-  input.value=area.value;input.dispatchEvent(new Event('input',{bubbles:true}));
+  input.dataset.poFullSpec=area.value;input.value=area.value;input.dispatchEvent(new Event('input',{bubbles:true}));
   area.style.height='auto';area.style.height=Math.min(Math.max(area.scrollHeight,115),330)+'px';
  });
  input.after(area);

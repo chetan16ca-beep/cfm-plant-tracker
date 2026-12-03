@@ -85,7 +85,7 @@ function profile(raw){
  if(!date)warn.add('Check the Order Date.');
  const allDates=found.map(x=>x.deliveryDate);
  const common=found.length&&allDates.every(x=>x&&x===allDates[0])?allDates[0]:'';
- if(found.length&&!common)warn.add('Verify the delivery date for each item.');
+ if(found.length&&allDates.some(x=>!x))warn.add('Verify the delivery date for each item.');
  return {profile:'Acutaas • SAP PO',party:'Acutaas Chemicals Limited',po,date,deliveryDate:common,found,expected:{},warnings:[...warn],needsReview:warn.size>0,lines:lines.length};
 }
 window.cfmPOExtractAcutaas=profile;
