@@ -1,0 +1,6 @@
+.cfmReleaseNote{font:650 11px/1.3 system-ui;color:#345a4a;display:flex;align-items:center;gap:6px;width:fit-content;max-width:100%;box-sizing:border-box;padding:3px 8px;border-radius:5px;background:#f1f7f3;margin:4px 7px}
+.cfmReleaseNote[data-status=updated],.cfmReleaseNote[data-status=offline],.cfmReleaseNote[data-status=unverified]{background:#fff1d2;color:#72490e}
+.cfmReleaseNote button{padding:3px 5px;min-height:25px;border:1px solid #d0b27a;background:#fff;color:#624011;font:700 11px system-ui;border-radius:4px}
+.cfmReleaseNote.cfmReleaseShellNote{display:none}
+.cfmReleaseNote.cfmReleaseShellNote:not([data-status=current]){display:flex;position:fixed;left:8px;top:6px;z-index:2147483647;margin:0;pointer-events:auto}
+@media print{.cfmReleaseNote{display:none!important}}

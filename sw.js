@@ -1,6 +1,7 @@
 // CFM PWA: network-first for live ERP UI; offline fallback only.
 // No IndexedDB, localStorage, Supabase order/stock changes.
-const CACHE='cfm-plant-ui-20261202-v457-cached-chunks';
+const RELEASE='r458';
+const CACHE='cfm-plant-ui-'+RELEASE;
 const BASE=self.registration.scope;
 const SHELL=[BASE+'index.html',BASE+'po-workorder.html',BASE+'fast-work-order.html',BASE+'cfm-fast-eagle-measurements-v417.js',BASE+'cfm-efppl-master-v330.js',BASE+'cfm-order-control-v443.js',BASE+'cfm-eagle-measurement-dropdown-v416.js',BASE+'cfm-store-srl-master-v350.js',BASE+'cfm-eagle-brand-v361.js',BASE+'cfm-workorder-stitch-label-v352.js',BASE+'cfm-stitch-label-helper-v451.js',BASE+'cfm-all-report-print-v452.js',BASE+'cfm-packing-unique-number-v414.js',BASE+'cfm-packing-slip-dispatch-v355.js',BASE+'cfm-packing-slip-preview-v401.js',BASE+'cfm-packing-combined-bundles-v407.js',BASE+'cfm-packing-multi-v408.js',BASE+'cfm-packing-no-wo-v409.js',BASE+'cfm-packing-history-all-v418.js',BASE+'sync/bill-dispatch-ledger.js',BASE+'cfm-advanced-bill-request-v444.js',BASE+'cfm-morning-dashboard-v445.js',BASE+'cfm-manual-dispatch-v447.js',BASE+'cfm-morning-dispatch-v445.js',BASE+'cfm-packing-mixed-bundle-v411.js',BASE+'cfm-workorder-correction-v413.js',BASE+'cfm-workorder-save-verification-v419.js',BASE+'cfm-packing-label-preview-v404.js',BASE+'cfm-packing-single-format-v402.js',BASE+'cfm-pending-corporate-table-v400.js',BASE+'cfm-legacy-packing-letterhead-v366.js',BASE+'manifest.json',BASE+'cfm-plant-production-sop.js',BASE+'cfm-daily-person-safe-cloud-v424.js',BASE+'cfm-sop-register.js',BASE+'cfm-department-sop-v319.js',BASE+'cfm-unique-measurement-print.js',BASE+'cfm-noncf-measurements-excel.js',BASE+'icons/icon-192.svg',BASE+'icons/icon-512.svg'];
 
@@ -8,65 +9,50 @@ self.addEventListener('install',event=>{
   event.waitUntil(caches.open(CACHE).then(async cache=>{
     for(const url of SHELL){try{await cache.add(new Request(url,{cache:'no-store'}))}catch(e){}}
   }));
-  self.skipWaiting();
+  // Do not take over open forms. A new worker activates when prior ERP tabs close.
 });
 
 self.addEventListener('activate',event=>{
-  event.waitUntil((async()=>{
-    const keys=await caches.keys();
-    await Promise.all(keys.filter(key=>key.startsWith('cfm-plant-')&&key!==CACHE).map(key=>caches.delete(key)));
-    await self.clients.claim();
-  })());
+  // Keep existing storage and offline UI caches untouched. This worker only reads its release cache.
+  event.waitUntil(self.clients.claim());
 });
-
-// Versioned chunks can be loaded from device cache on repeat ERP visits.
-// Unlike editable Cloud data, chunks have a deployment version in their URL.
-async function cachedVersionedChunk(request){
-  const cache=await caches.open(CACHE);
-  const cached=await cache.match(request);
-  if(cached)return cached;
-  try{
-    const response=await fetch(request,{cache:'no-store'});
-    if(response.ok && response.type!=='opaque'){
-      try{await cache.put(request,response.clone())}catch(e){}
-    }
-    return response;
-  }catch(error){
-    return Response.error();
-  }
+const appBase=new URL(BASE);
+function isModulePage(url){
+  const module=url.pathname.slice(appBase.pathname.length);
+  return module===''||/^[a-z0-9-]+\.html$/i.test(module);
 }
-
-async function freshOrCached(request){
+function offlineUnavailable(){
+ const html='<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ERP screen unavailable offline</title><style>body{font:16px system-ui;margin:32px;max-width:42rem}small{color:#466}</style><h1>This ERP screen is not available offline</h1><p>Reconnect and reopen the same screen. Your ERP records have not been cleared.</p><small>CFM ERP · '+RELEASE.toUpperCase()+'</small></html>';
+ return new Response(html,{status:503,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}});
+}
+async function currentAsset(request,url){
+  if(url.pathname.endsWith('/cfm-release.json'))return fetch(request,{cache:'no-store'});
   const cache=await caches.open(CACHE);
+  const isPage=request.mode==='navigate'&&isModulePage(url);
+  const isChunk=url.pathname.startsWith(new URL('chunks/',BASE).pathname);
+  const cacheKey=isPage?new URL(url.pathname,BASE).href:request;
   try{
     const response=await fetch(request,{cache:'no-store'});
-    if(response.ok && response.type!=='opaque'){
-      try{await cache.put(request,response.clone())}catch(e){}
-    }
+    if(response.ok&&response.type!=='opaque')try{await cache.put(cacheKey,response.clone());}catch(_){}
     return response;
-  }catch(error){
-    const cached=await cache.match(request,{ignoreSearch:true});
+  }catch(_){
+    // Never serve index.html in place of a missing standalone module. Also don't
+    // substitute an older code chunk with a different release query.
+    const cached=await cache.match(cacheKey);
     if(cached)return cached;
-    if(request.mode==='navigate'){
-      const shell=await cache.match(BASE+'index.html',{ignoreSearch:true});
-      if(shell)return shell;
+    if(isPage&&url.pathname===appBase.pathname){
+      const home=await cache.match(new URL('index.html',BASE).href);if(home)return home;
     }
+    if(isPage)return offlineUnavailable();
+    if(!isChunk&&request.destination==='image')return Response.error();
     return Response.error();
   }
 }
-
 self.addEventListener('fetch',event=>{
-  const req=event.request;
-  if(req.method!=='GET')return;
-  const url=new URL(req.url);
-  if(url.origin===location.origin){
-    const isAppAsset=url.pathname.startsWith(new URL(BASE).pathname);
-    if(isAppAsset){
-      // Keep HTML and unversioned scripts fresh; reuse only deployment-versioned code chunks.
-      const isVersionedChunk=url.pathname.startsWith(new URL('chunks/',BASE).pathname)&&url.searchParams.has('v');
-      event.respondWith(isVersionedChunk?cachedVersionedChunk(req):freshOrCached(req));
-    }
-  }
+  const request=event.request;
+  if(request.method!=='GET')return;
+  const url=new URL(request.url);
+  if(url.origin===appBase.origin&&url.pathname.startsWith(appBase.pathname))event.respondWith(currentAsset(request,url));
 });
 
 function notificationOptions(payload={}){
@@ -83,7 +69,7 @@ function notificationOptions(payload={}){
 }
 self.addEventListener('message',event=>{
   const d=event.data||{};
-  if(d.type==='SKIP_WAITING')self.skipWaiting();
+  // Legacy clients may request immediate activation; leave their open forms undisturbed.
   if(d.type==='SHOW_NOTIFICATION'){
     event.waitUntil(self.registration.showNotification(d.title||'CFM Plant Tracker',notificationOptions(d)));
   }
