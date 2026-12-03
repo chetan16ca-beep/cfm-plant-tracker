@@ -139,13 +139,13 @@ function applyEagle(host,order,master){
  mount(host);
  const code=norm(master?.code),state=hostState.get(host)||{};
  const status=norm(master?.status),measurement=txt(master?.measurement),lines=getLines(host);
- const signature=JSON.stringify([code,status,measurement,master?.historyWorkNo,master?.conflictWorkNos,master?.historyRows]);
+ const signature=JSON.stringify([code,status,measurement,master?.historyWorkNo,master?.conflictWorkNos,master?.historyRows,master?.approvedReference,master?.historyNeedsReview]);
  if(state.signature!==signature){
   const codeChanged=!!state.code&&state.code!==code;
   removeUntouchedAuto(lines);
   host.querySelector('[data-ct-confirm]').checked=false;
   suggest(host,order);
-  const parsed=master?.historyRows?.length?{rows:master.historyRows.map(r=>({...r,review:false})),conflicts:0}:status==='READY'&&code?deriveMasterTargets(measurement):{rows:[],conflicts:0};
+  const parsed=master?.historyRows?.length?{rows:master.historyRows.map(r=>({...r,review:!!master.historyNeedsReview})),conflicts:0}:status==='READY'&&code?deriveMasterTargets(measurement):{rows:[],conflicts:0};
   let used=0,preserved=0;
   for(const item of parsed.rows){
    const key=partKey(item.part);
@@ -167,7 +167,7 @@ function applyEagle(host,order,master){
   }
   const hint=host.querySelector('[data-ct-source]');
   if(master?.conflictWorkNos?.length)hint.textContent='Saved sizes disagree ('+master.conflictWorkNos.join(', ')+'). Nothing filled. Verify the approved size.';
-  else if(master?.historyWorkNo)hint.textContent='Saved from '+master.historyWorkNo+' · '+used+' target '+(used===1?'row':'rows')+' filled'+(preserved?' · your manual entries kept':'')+'.';
+  else if(master?.historyWorkNo)hint.textContent=(master.approvedReference?'Approved Master ('+master.approvedReference+') · ':master.historyNeedsReview?'Historical suggestion · verify · ':'')+master.historyWorkNo+' · '+used+' target '+(used===1?'row':'rows')+' filled'+(preserved?' · your manual entries kept':'')+'.';
   else if(!code)hint.textContent='Choose Eagle Code for auto sizes, or type your own below.';
   else if(status==='VERIFY')hint.textContent='Multiple saved variants for '+code+'. Nothing filled automatically. Check the approved drawing or enter sizes manually.';
   else if(status!=='READY')hint.textContent='No verified sizes for '+code+'. Enter targets manually.';

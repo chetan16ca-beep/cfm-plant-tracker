@@ -56,7 +56,8 @@ label.check input{width:19px;height:19px;margin:0;flex:none}
 <link rel="stylesheet" href="./cfm-standalone-compact-v346.css?v=346">
 <script src="./cfm-efppl-master-v330.js?v=439" defer></script>
 <script src="./cfm-fast-eagle-measurements-v417.js?v=417" defer></script>
-<script src="./cfm-cut-target-sizes.js?v=repeat-size1"></script>
+<script src="./cfm-cut-target-sizes.js?v=approved-master1"></script>
+<script src="./cfm-approved-measurements.js?v=1"></script>
 <meta name="cfm-release" content="r458"><link rel="stylesheet" href="./cfm-release-info.css?v=r458"><script defer src="./cfm-release-info.js?v=r458"></script></head><body>
 <header><h1>EAGLE CFM • Fast Work Order</h1><p>No heavy ERP dashboard • Direct Cloud Save • V417</p></header>
 <main>
@@ -95,7 +96,7 @@ const $=id=>document.getElementById(id);
 const norm=s=>String(s==null?'':s).trim().replace(/\s+/g,' ').toUpperCase();
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const headers=()=>({'apikey':ANON,'Authorization':'Bearer '+ANON,'Content-Type':'application/json','x-cfm-key':CODE});
-let reference=null,locked=false,pending=null,saved=false,repeatRows=[],repeatLoadId=0;
+let reference=null,locked=false,pending=null,saved=false,repeatRows=[],repeatLoadId=0,approvedMaster=new Map();
 const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
 $('orderDate').value=today();
 function updateStatus(id,msg,type=''){
@@ -123,7 +124,7 @@ function rowHtml(i){
  '<button class="eagle-show-all" data-eagle-all type="button">Show all Eagle Codes</button>'+
  '<input data-eagle placeholder="Selected Eagle Code (EFP-P…); manual entry also allowed" autocomplete="off">'+
  '<div class="eagle-hint" data-eagle-count>Measurement Master loading…</div></label>'+
- '<div class="full" data-target-host></div><div class="measure-preview" data-measurement data-status="REQUIRED" role="status"><b>Auto Measurements · Selected Eagle Item Code</b>Select an Eagle Code above. Verified size appears here.</div>'+
+ '<div class="full" data-target-host></div><div class="full"><label class="check"><input type="checkbox" data-master-approve> Approve these sizes for future exact matches (all required parts checked)</label><label>Approved drawing or measurement reference<input data-master-ref maxlength="120" autocomplete="off" placeholder="Required only if approving these sizes"></label></div><div class="measure-preview" data-measurement data-status="REQUIRED" role="status"><b>Auto Measurements · Selected Eagle Item Code</b>Select an Eagle Code above. Verified size appears here.</div>'+
  '<label>Buyer PO Item Code<input data-buyer placeholder="Optional"></label>'+
  '<label>Item Delivery Date<input data-item-delivery type="date"></label>'+
  '<label class="full">Active SRL (optional, multiple allowed)<select data-srl multiple size="3"><option value="">Select after Cloth + Width</option></select></label></div></div>';
@@ -147,6 +148,7 @@ async function loadRepeatSizes(){
   if(!res.ok)return;
   const snap=await res.json();if(token!==repeatLoadId||locked||!Array.isArray(snap?.[0]?.pending))return;
   repeatRows=snap[0].pending.filter(r=>Array.isArray(r?.cuttingTargetSizes)&&r.cuttingTargetSizes.length);
+  approvedMaster=window.CFM_MEASUREMENT_MASTER?.build(snap[0].pending)||new Map();
   for(const row of document.querySelectorAll('[data-item]'))updateMeasurement(row);
  }catch(_){}
  finally{clearTimeout(timer);}
@@ -163,16 +165,23 @@ function updateMeasurement(row){
  body.textContent=(m.measurementStatus==='READY'?'✓ ':m.measurementStatus==='VERIFY'?'⚠ ':'')+m.measurementAuto+' · '+m.measurementSource;
  const product=row.querySelector('[data-desc]')?.value,details=row.querySelector('[data-extra]')?.value;
  const target=window.CFM_TARGET_SIZES;
- const probe={party:$('party').value,description:product,description2:details,eagleCode:value,buyerItemCode:row.querySelector('[data-buyer]')?.value,cloth:row.querySelector('[data-cloth]')?.value};
+ const probe={party:$('party').value,description:product,description2:details,eagleCode:value,buyerItemCode:row.querySelector('[data-buyer]')?.value,cloth:row.querySelector('[data-cloth]')?.value,width:row.querySelector('[data-width]')?.value};
  const match=target?.findRepeatTargets?.(probe,repeatRows);
  const consistent=match?.status==='ready'&&m.measurementStatus==='READY'?target.deriveMasterTargets(m.measurementAuto).rows.filter(x=>!x.review).every(x=>!match.rows.some(y=>norm(x.part)===norm(y.part)&&(Number(x.lengthIn)!==Number(y.lengthIn)||Number(x.widthIn)!==Number(y.widthIn)))):true;
  let choice={code:value,status:m.measurementStatus,measurement:m.measurementAuto};
- if(match?.status==='conflict'||!consistent){
+ const approved=approvedMaster.get(window.CFM_MEASUREMENT_MASTER?.key(probe));
+ if(approved?.status==='ready'){
+  choice={code:value,status:'READY',historyRows:approved.rows,historyWorkNo:approved.workNo,approvedReference:approved.reference};
+  box.dataset.status='READY';if(title)title.textContent='Approved Measurement Master';body.textContent='Exact variant · '+approved.reference+' · '+approved.workNo+'. Manual entries are kept.';
+ }else if(approved?.status==='conflict'){
+  choice={code:value,status:'VERIFY',measurement:'',conflictWorkNos:[...(approved.workNos||[]),'Approved Master']};
+  box.dataset.status='VERIFY';if(title)title.textContent='Approved Measurement Master · Review';body.textContent='Approved measurements disagree or changed. No automatic sizes filled.';
+ }else if(match?.status==='conflict'||!consistent){
   const ids=match.workNos||[match.workNo,'Eagle Master'];
   choice={code:value,status:'VERIFY',measurement:'',conflictWorkNos:ids};
   box.dataset.status='VERIFY';if(title)title.textContent='Saved Cutting Targets · Review';body.textContent='Sizes differ between '+ids.join(', ')+'. Choose the approved dimensions.';
  }else if(match?.status==='ready'){
-  choice={code:value,status:'READY',historyRows:match.rows,historyWorkNo:match.workNo};
+  choice={code:value,status:'READY',historyRows:match.rows,historyWorkNo:match.workNo,historyNeedsReview:true};
   box.dataset.status='READY';if(title)title.textContent='Saved Cutting Targets · Ready';
   body.textContent='Targets reused from '+match.workNo+' for this exact customer and item. Check them before saving.';
  }
@@ -258,7 +267,7 @@ function addItem(){
  if(locked)return;const i=document.querySelectorAll('[data-item]').length;
  $('items').insertAdjacentHTML('beforeend',rowHtml(i));
  const row=$('items').lastElementChild;fillProducts(row);wireEagle(row);syncTargetParts(row);
- for(const field of ['[data-desc]','[data-extra]','[data-buyer]','[data-cloth]'])row.querySelector(field)?.addEventListener('input',()=>{syncTargetParts(row);updateMeasurement(row)});
+ for(const field of ['[data-desc]','[data-extra]','[data-buyer]','[data-cloth]','[data-width]'])row.querySelector(field)?.addEventListener('input',()=>{syncTargetParts(row);updateMeasurement(row)});
  row.querySelector('[data-code]').addEventListener('change',()=>syncTargetParts(row));
  renumber()
 }
@@ -311,7 +320,7 @@ function collect(){
  if(!window.CFM_TARGET_SIZES)throw Error('Cutting Target Size fields are not ready. Reload Work Order before saving.');
  if(!party)throw Error('Party name required.');
  if(!$('orderDate').value)throw Error('Order date required.');
- const items=[...document.querySelectorAll('[data-item]')].map(row=>({
+ const items=[...document.querySelectorAll('[data-item]')].map(row=>{const item={
   description:row.querySelector('[data-desc]').value.trim(),
   description2:row.querySelector('[data-extra]').value.trim(),
   itemCode:row.querySelector('[data-code]').value,
@@ -324,7 +333,13 @@ function collect(){
   selectedSrl:[...row.querySelector('[data-srl]').selectedOptions].map(opt=>opt.value).filter(Boolean).join(', '),
   cuttingTargetSizes:window.CFM_TARGET_SIZES.collect(row.querySelector('[data-target-host]')),
    ...measurementForCode(row.querySelector('[data-eagle]').value)
- }));
+ };if(row.querySelector('[data-master-approve]').checked){
+  if(!window.CFM_MEASUREMENT_MASTER)throw Error('Master is unavailable. Reload before approving.');
+  item.cuttingMasterApproval=window.CFM_MEASUREMENT_MASTER.makeApproval({...item,party},item.cuttingTargetSizes,row.querySelector('[data-master-ref]').value);
+  const existing=approvedMaster.get(item.cuttingMasterApproval.key);
+  if(existing?.status==='conflict'||existing?.status==='ready'&&existing.signature!==item.cuttingMasterApproval.signature)throw Error('Approved Master sizes disagree for this exact variant. Check the source before publishing different sizes.');
+ }
+ return item;});
  if(!items.length||items.length>40)throw Error('Enter 1–40 Work Order items.');
  for(const i of items)if(!i.description||!i.cloth||!(i.width>0)||!Number.isSafeInteger(i.orderQty)||i.orderQty<1)throw Error('Complete Description, Cloth, Width and Qty for every item.');
  if(!$('verified').checked)throw Error('Tick the verification checkbox first.');
@@ -364,7 +379,7 @@ async function verifyPending(){
  }
  const exists=pending.every(it=>rows.some(r=>norm(r.workNo)===norm(it.workNo)&&norm(r.party)===norm(it.party)&&norm(r.poNo)===norm(it.poNo)&&norm(r.description)===norm(it.description)&&Number(r.orderQty)===Number(it.orderQty)&&(
   !it.cuttingTargetSizes?.length||JSON.stringify(window.CFM_TARGET_SIZES.normalizeRows(r.cuttingTargetSizes))===JSON.stringify(it.cuttingTargetSizes)
- )));
+ )&&(!it.cuttingMasterApproval||['v','key','reference','signature'].every(k=>r.cuttingMasterApproval?.[k]===it.cuttingMasterApproval[k]))));
  if(exists){renderSuccess(pending);return true}
  return false;
 }
@@ -394,6 +409,7 @@ $('woForm').addEventListener('submit',async e=>{
    eagleCode:i.eagleCode,itemCode:i.itemCode,buyerItemCode:i.buyerItemCode,description:i.description,description2:i.description2,
    measurementAuto:i.measurementAuto,measurementSource:i.measurementSource,measurementStatus:i.measurementStatus,
     ...(i.cuttingTargetSizes.length?{cuttingTargetSizes:i.cuttingTargetSizes}:{}),
+    ...(i.cuttingMasterApproval?{cuttingMasterApproval:i.cuttingMasterApproval}:{}),
    cloth:i.cloth,width:i.width,orderQty:i.orderQty,cutQty:0,priority:data.priority,status:'PENDING',
    selectedSrl:i.selectedSrl,reservedSrl:i.selectedSrl,
    billStatus:'',challanStatus:'',billNo:'',challanNo:'',dispatchDate:'',accountsRemark:'',remark:''
