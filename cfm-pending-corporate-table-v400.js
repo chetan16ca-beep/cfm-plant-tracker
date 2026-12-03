@@ -4,6 +4,13 @@
 (function(){
 'use strict';
 const CSS=[
+'.cfm400-target{width:100%;flex:1 0 100%;margin:0 0 7px;border:1px solid #d1e3e4;border-radius:10px;background:#f4fbfa;padding:9px 12px;color:#234a57;box-sizing:border-box}',
+'.cfm400-target>strong{display:block;color:#124652;font-size:14px}',
+'.cfm400-target small{font-size:11px;color:#526b75;font-weight:500}',
+'.cfm400-target dl{margin:6px 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(122px,1fr));gap:4px 12px}',
+'.cfm400-target dl div{border-bottom:1px solid #deebeb;padding:3px 0}',
+'.cfm400-target dt,.cfm400-target p{font-size:12px;margin:3px 0}',
+'.cfm400-target dd{margin:2px 0;font:750 14px/1.2 system-ui;color:#12364c}',
 '#view-pending.cfm400-ready{color:#173451}',
 '#view-pending .cfm400{margin:0 0 12px;min-width:0;font-family:Inter,Segoe UI,Arial,sans-serif}',
 '#view-pending .cfm400 *{box-sizing:border-box}',
@@ -173,7 +180,7 @@ function showOrderDetails(id){
  orderDialog.querySelector('#cfmPendingDetailBody').innerHTML=
   '<dl class="cfmPendingDetailMeta">'+field('Party / Company',r.party)+field('PO No.',r.poNo||r.customerPoNo)+
   field('EFPPL / Item Code',r.efpplCode||r.itemCode||r.eagleCode)+field('Product',r.description)+
-  field('Order Qty',fmt(qty))+field('Cut Qty',fmt(cut))+field('Cutting Balance',fmt(Math.max(0,qty-cut)))+'</dl>'+
+  field('Order Qty',fmt(qty))+field('Cut Qty',fmt(cut))+field('Cutting Balance',fmt(Math.max(0,qty-cut)))+'</dl>'+targetSizePanel(r)+
   '<h3>Recorded production stages</h3>'+stageItems(r)+
   '<p class="cfmPendingNote">Cutting Balance = Order Qty − Cut Qty. It is not the dispatch balance. A blank stage is not proof work has not started.</p>';
  if(!orderDialog.open)orderDialog.showModal();
@@ -199,15 +206,31 @@ function selectOptions(rows){
  if(selected&&all.some(r=>norm(r.workNo)===norm(selected)))workSel.value=selected;
  else{selected='';workSel.value=''}
 }
+function targetSizePanel(r){
+ const ar=Array.isArray(r?.cuttingTargetSizes)?r.cuttingTargetSizes:[];
+ const val=v=>{const x=String(v??'').trim();return /^\d{1,5}(?:\.\d{1,6})?$/.test(x)&&Number(x)>0?x:'';};
+ const list=ar.slice(0,12).map(row=>({part:String(row?.part??'').trim(),l:val(row?.lengthIn),w:val(row?.widthIn)})).filter(o=>o.part&&o.l&&o.w);
+ const savedSize=String(r?.size||r?.productSize||'').trim();
+ const roll=String(r?.width??'').trim();
+ const displaySize=savedSize&&!/REQUIRED|NO MATCH|NOT RECORDED/i.test(savedSize);
+ return '<section class="cfm400-target" aria-label="Saved cutting sizes"><strong>Target Cutting Size <small>L × W · inches</small></strong>'+
+ (list.length?'<dl>'+list.map(o=>'<div><dt>'+esc(o.part)+'</dt><dd>'+esc(o.l)+' × '+esc(o.w)+'</dd></div>').join('')+'</dl>':'<p>No part-wise target sizes saved.</p>')+
+ (displaySize?'<p>Product size: <b>'+esc(savedSize)+'</b></p>':'')+
+ (roll?'<p>Roll width: <b>'+esc(roll)+'</b> in <small>· not cutting size</small></p>':'')+
+ '</section>';
+}
 function allocation(){
  const box=board.querySelector('#cfm400Allocation');
  if(!selected){box.innerHTML='<span class="cfm400-chip">Select a Work Order to view cloth allocation</span>';return}
- const r=getOrder(selected),card=nativeCard(selected);
- if(!r||!matchesLocal(r)){box.innerHTML='<span class="cfm400-chip warn">Cloud/local mismatch — allocation details in original ERP controls</span>';return}
- const area=card?.querySelector('.cfm-alloc-v104');
- if(!area){box.innerHTML='<span class="cfm400-chip">Open original work order to see verified allocation details</span>';return}
+ const matching=(cloud()||[]).filter(x=>norm(x.workNo)===norm(selected));
+ if(matching.length!==1){box.innerHTML='<span class="cfm400-chip warn">No unique saved Work Order to display.</span>';return;}
+ const r=matching[0],saved=targetSizePanel(r);
+ if(!matchesLocal(r)){box.innerHTML=saved+'<span class="cfm400-chip warn">Cloud/local mismatch · stock allocation not shown here</span>';return}
+ const area=nativeCard(selected)?.querySelector('.cfm-alloc-v104');
+ if(!area){box.innerHTML=saved+'<span class="cfm400-chip">Open original work order for allocation details</span>';return}
  const chips=[...area.querySelectorAll('.chip')].map(x=>x.textContent.trim()).filter(Boolean).slice(0,7);
- box.innerHTML=chips.length?chips.map(s=>'<span class="cfm400-chip '+(/Exact Width|Allocated/i.test(s)?'good':/Alternative|SHORT/i.test(s)?'warn':'')+'">'+esc(s)+'</span>').join(''):'<span class="cfm400-chip">Allocation status not available</span>';
+ box.innerHTML=saved+(chips.length?chips.map(v=>'<span class="cfm400-chip '+(/Exact Width|Allocated/i.test(v)?'good':/Alternative|SHORT/i.test(v)?'warn':'')+'">'+esc(v)+'</span>').join(''):'<span class="cfm400-chip">Allocation status not available</span>');
+
 }
 function draw(){
  if(!board||!board.isConnected||!root.classList.contains('active'))return;
@@ -223,7 +246,7 @@ function draw(){
  options(partySel,parties,'All Parties');
  options(productSel,products,'All Products');
  const display=viewRows(all);
- const fingerprint=JSON.stringify([all.map(x=>[x.workNo,x.poNo,x.customerPoNo,x.party,x.itemCode,x.efpplCode,x.eagleCode,x.description,x.orderQty,x.cutQty,x.status,x.dispatchStatus,x.cutEntryPending,x.archived,x.stitchingDone,x.threadCutDone,x.gunFinishDone,x.packingDone]),partySel.value,productSel.value,searchEl?.value,statusEl?.value,selected,error]);
+ const fingerprint=JSON.stringify([all.map(x=>[x.workNo,x.poNo,x.customerPoNo,x.party,x.itemCode,x.efpplCode,x.eagleCode,x.description,x.orderQty,x.cutQty,x.status,x.dispatchStatus,x.cutEntryPending,x.archived,x.stitchingDone,x.threadCutDone,x.gunFinishDone,x.packingDone,x.cuttingTargetSizes,x.size,x.productSize,x.width]),partySel.value,productSel.value,searchEl?.value,statusEl?.value,selected,error]);
  if(sig===fingerprint)return;
  sig=fingerprint;
  const opened=all.filter(isOpen),count=opened.length,ordered=opened.reduce((s,r)=>s+num(r.orderQty),0),cut=opened.reduce((s,r)=>s+num(r.cutQty),0),balance=opened.reduce((s,r)=>s+Math.max(0,num(r.orderQty)-num(r.cutQty)),0);
