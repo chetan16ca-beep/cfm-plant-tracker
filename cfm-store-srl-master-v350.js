@@ -287,8 +287,10 @@
        setTimeout(async()=>{
          try{
            const check=await cloudFetch();
-           if(check?.payload?.store?.some(r=>up(r.srlNo)===entered)){
+           const confirmed=check?.payload?.store?.filter(r=>up(r.srlNo)===entered);
+           if(confirmed?.length===1){
              toast('✓ '+entered+' confirmed in Live Cloud');
+             window.dispatchEvent(new CustomEvent('cfm:store-srl-confirmed',{detail:{srlNo:confirmed[0].srlNo}}));
            }else{
              toast('⚠ '+entered+' saved on device; Cloud not confirmed. Reopen Add SRL for safe recovery.');
            }
