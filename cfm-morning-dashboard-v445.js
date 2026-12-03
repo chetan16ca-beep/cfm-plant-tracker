@@ -53,7 +53,7 @@ function collectDailyWork(records,orders,date){
  }
  for(const rec of A(records)){
   if(rec?.plan_date!==date||!Object.hasOwn(personDeptNames,rec.department))continue;
-  const department=personDeptNames[rec.department];
+  const department=personStage(personDeptNames[rec.department]);
   for(const row of A(rec.plan)){
    if(!Array.isArray(row)||!key(row[0]))continue;
    const id=key(row[0]),ref=department+'|'+id;
@@ -68,15 +68,172 @@ function collectDailyWork(records,orders,date){
  return Array.from(entries.values()).filter(Boolean).sort((a,b)=>
   Number(!a.worker)-Number(!b.worker)||a.worker.localeCompare(b.worker)||a.department.localeCompare(b.department)||a.wo.localeCompare(b.wo,undefined,{numeric:true}));
 }
+
+const dashStages=[['Cutting','CUTTING'],['Stitching','STITCHING'],['Thread Cutting','THREAD CUTTING'],['Gun Finish','GUN'],['Packing','PACKING']];
+function personStage(p){
+ const v=N(p);if(v.includes('THREAD'))return 'Thread Cutting';
+ if(v.includes('GUN')||v==='FINISHING')return 'Gun Finish';
+ if(v==='PACKING'||v==='FINAL PACKING')return 'Packing';
+ if(v==='CUTTING')return 'Cutting';if(v==='STITCHING')return 'Stitching';
+ return Object.keys(personDeptNames).find(x=>N(x)===v)||T(p)||'General Work';
+}
+function employeeChoices(payload){
+ const names=[...(typeof ALL_DEPT_PERSONS!=='undefined'?ALL_DEPT_PERSONS:[]),...A(payload?.customPersons).map(x=>typeof x==='string'?x:x?.name)];
+ return [...new Map(names.map(T).filter(Boolean).map(x=>[N(x),x])).values()];
+}
+function employeeOrders(payload){
+ const counts=new Map(),rows=A(payload?.pending);
+ for(const w of rows){const k=key(w?.workNo);if(k)counts.set(k,(counts.get(k)||0)+1)}
+ return rows.filter(w=>w&&counts.get(key(w.workNo))===1&&!w.archived&&
+ !['DISPATCHED','CLOSED','CANCELLED','CANCELED','DELIVERED','ARCHIVED'].some(s=>[N(w.status),N(w.dispatchStatus)].includes(s))&&
+ Number.isSafeInteger(Number(w.orderQty))&&Number(w.orderQty)>0);
+}
+const savedPO=w=>T(w?.poNo)||T(w?.customerPoNo);
+function employeeStitchOps(wo){
+ if(!wo)return [];
+ return [...new Set(A(window.cfmBatchStitchOperations?.(wo)).map(T).filter(Boolean))];
+}
+const employeeRecordKey=r=>N(r.process)+'|'+N(r.subDepartment);
+function verifyDashboardPerson(record,payload){
+ const reject=msg=>{const e=new Error(msg);e.code='CFM_ENTRY_CHECK';throw e};
+ const w=employeeOrders(payload).find(x=>T(x.workNo)===record.workNo);
+ if(!w)reject('Work Order is closed, duplicated or no longer available. Refresh Dashboard.');
+ if(!employeeChoices(payload).includes(record.person))reject('Employee list changed. Refresh Dashboard.');
+ if(Number(w.orderQty)!==record.givenQty||savedPO(w)!==record.poNo)reject('Order Qty or PO changed. Refresh Dashboard and check the Work Order.');
+ if(!dashStages.some(x=>x[1]===record.process))reject('Select a valid stage.');
+ if(record.process==='STITCHING'){
+  const ops=employeeStitchOps(w);
+  if(ops.length?!ops.includes(record.subDepartment):!!record.subDepartment)reject('Stitching steps changed. Refresh Dashboard and select the work again.');
+ }else if(record.subDepartment)reject('Select the correct stage.');
+ const q=record.doneQty;
+ if(!Number.isSafeInteger(q)||q<1||q>Number(w.orderQty))reject('Done Qty must be between 1 and '+w.orderQty+'.');
+ // Avoid inflating totals: compare verified person logs for this WO and exact
+ // operation. Never add separate stage handovers or inferred plan amounts.
+ const prev=A(payload.departmentWork).filter(r=>r?.reportOnly===true&&key(r.workNo)===key(record.workNo)&&employeeRecordKey(r)===employeeRecordKey(record))
+  .reduce((sum,r)=>{const n=Number(r.doneQty);return Number.isSafeInteger(n)&&n>0?sum+n:sum},0);
+ if(prev+q>Number(w.orderQty))reject('Already logged '+prev+' for this Work Order and stage. Remaining to log: '+Math.max(0,w.orderQty-prev)+'.');
+}
+function dashboardPersonRows(recs,orders,date){
+ const byWO=new Map(),ids=new Set(),out=[];
+ for(const w of A(orders)){const k=key(w?.workNo);if(k)byWO.set(k,byWO.has(k)?null:w)}
+ for(const r of A(recs)){
+  if(r?.reportOnly!==true||r.date!==date||!T(r.person)||r.reconstructed===true)continue;
+  if(r.cfmDailyEntryId){if(ids.has(r.cfmDailyEntryId))continue;ids.add(r.cfmDailyEntryId)}
+  const k=key(r.workNo),w=byWO.get(k),validQty=r.doneQty!==null&&r.doneQty!==undefined&&T(r.doneQty)!==''&&Number.isSafeInteger(Number(r.doneQty))&&Number(r.doneQty)>=0;
+  out.push({wo:T(w?.workNo)||T(r.workNo)||'—',po:T(r.poNo)||savedPO(w),poConflict:byWO.has(k)&&!w,
+   worker:T(r.person),department:personStage(r.process||r.department),task:[T(r.subDepartment),T(r.description)].filter(Boolean).join(' · '),qty:validQty?Number(r.doneQty):'—'});
+ }
+ return out;
+}
+let employeeSnapshot=null,employeeDraft=null,employeeSaving=false,employeeFormSignature='';
+function employeeFormData(){
+ const w=employeeOrders(employeeSnapshot).find(x=>T(x.workNo)===$('cfmEmpWO').value);
+ const proc=$('cfmEmpStage').value;
+ return {w,proc,ops:proc==='STITCHING'?employeeStitchOps(w):[]};
+}
+function syncEmployeeForm(){
+ const person=$('cfmEmpPerson'),wo=$('cfmEmpWO'),stage=$('cfmEmpStage'),op=$('cfmEmpSub'),qty=$('cfmEmpQty'),button=$('cfmEmpSave');
+ if(!button)return;
+ const names=employeeChoices(employeeSnapshot),orders=employeeOrders(employeeSnapshot).sort((a,b)=>T(b.workNo).localeCompare(T(a.workNo),undefined,{numeric:true}));
+ const fingerprint=JSON.stringify([names,orders.map(w=>[w.workNo,w.party,w.orderQty,savedPO(w),w.description,w.description2,w.actualProductType,w.product,w.productName])]);
+ if(fingerprint!==employeeFormSignature&&!employeeSaving&&!employeeDraft){
+  const curPerson=person.value,curWO=wo.value;
+  person.replaceChildren(new Option('Select employee',''),...names.map(name=>new Option(name,name)));
+  if(names.includes(curPerson))person.value=curPerson;
+  wo.replaceChildren(new Option('Select Work Order',''),...orders.map(w=>new Option(T(w.workNo)+' · '+T(w.party)+(savedPO(w)?' · PO '+savedPO(w):''),T(w.workNo))));
+  if(orders.some(w=>T(w.workNo)===curWO))wo.value=curWO;
+  employeeFormSignature=fingerprint;
+ }
+ const {w,proc,ops}=employeeFormData();
+ const sig=JSON.stringify(ops);
+ if(op.dataset.ops!==sig){
+  op.replaceChildren(new Option('Select stitching step',''),...ops.map(l=>new Option(l,l)));op.dataset.ops=sig;
+ }
+ $('cfmEmpSubWrap').hidden=!ops.length;
+ const locked=employeeSaving||!!employeeDraft;
+ person.disabled=locked||!employeeSnapshot;
+ wo.disabled=locked||!person.value;
+ stage.disabled=locked||!w||!person.value;
+ op.disabled=locked||!ops.length;
+ qty.disabled=locked||!w||!proc||(ops.length&&!op.value);
+ qty.max=w?String(w.orderQty):'';
+ const detail=$('cfmEmpOrder');
+ detail.textContent=w?'PO: '+(savedPO(w)||'Not recorded')+' · Order Qty: '+w.orderQty+(T(w.description)?' · '+T(w.description):''):'';
+ button.disabled=employeeSaving||(!employeeDraft&&(!employeeSnapshot||!person.value||!w||!proc||(ops.length&&!op.value)));
+ button.textContent=employeeSaving?'Saving…':employeeDraft?'Retry same entry':'Save Person Work';
+}
+function mountEmployeeEntry(section){
+ const panel=document.createElement('details');panel.id='cfmEmpEntry';
+ panel.innerHTML=`<style>
+ #cfmEmpEntry{margin:8px 0;border:1px solid #c9ddd2;border-radius:8px;padding:6px 8px;background:#f7fbf8}
+ #cfmEmpEntry summary{cursor:pointer;color:#165740;font:750 13px system-ui;padding:3px}
+ #cfmEmpEntry form{margin:6px 0 0}
+ #cfmEmpEntry .cfmEmpFields{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
+ #cfmEmpEntry .cfmEmpFields select,#cfmEmpEntry .cfmEmpFields input{width:100%;min-width:0}
+ #cfmEmpEntry #cfmEmpWoWrap{grid-column:span 2}
+ #cfmEmpEntry #cfmEmpOrder{min-height:15px}
+ #cfmEmpEntry #cfmEmpResult{display:inline-block;margin-left:6px}
+ @media(max-width:650px){#cfmEmpEntry .cfmEmpFields{grid-template-columns:repeat(2,minmax(0,1fr))}#cfmEmpEntry #cfmEmpPersonWrap{grid-column:span 2}}
+ </style><summary>Add Person Work</summary><form id="cfmEmpForm">
+ <div class="cfmEmpFields">
+ <label id="cfmEmpPersonWrap">1. Employee<select id="cfmEmpPerson" required><option value="">Select employee</option></select></label>
+ <label id="cfmEmpWoWrap">2. Work Order<select id="cfmEmpWO" required><option value="">Select Work Order</option></select></label>
+ <label>3. Stage<select id="cfmEmpStage" required><option value="">Select stage</option><option value="CUTTING">Cutting</option><option value="STITCHING">Stitching</option><optgroup label="Packing • 3 stages"><option value="THREAD CUTTING">Thread Cutting</option><option value="GUN">Gun Finish</option><option value="PACKING">Packing</option></optgroup></select></label>
+ <label id="cfmEmpSubWrap" hidden>Stitching step<select id="cfmEmpSub" required></select></label>
+ <label>4. Done Qty<input id="cfmEmpQty" type="number" inputmode="numeric" min="1" step="1" required></label>
+ </div>
+ <p id="cfmEmpOrder"></p><p>Uses the selected work date. Enter Done Qty in the Work Order unit. This logs the employee’s work, not a dispatch or production handover.</p>
+ <button id="cfmEmpSave" type="submit" disabled>Save Person Work</button><div id="cfmEmpResult" role="status" aria-live="polite"></div>
+ </form>`;
+ section.querySelector('.cfmPersonDashHead').after(panel);
+ const person=$('cfmEmpPerson'),wo=$('cfmEmpWO'),stage=$('cfmEmpStage'),op=$('cfmEmpSub'),qty=$('cfmEmpQty'),date=$('cfmPersonDashboardDate');
+ const result=$('cfmEmpResult');
+ const clearQty=()=>{qty.value='';result.textContent='';syncEmployeeForm()};
+ person.onchange=()=>{wo.value='';stage.value='';clearQty()};
+ wo.onchange=()=>{stage.value='';clearQty()};
+ stage.onchange=clearQty;op.onchange=clearQty;
+ $('cfmEmpForm').onsubmit=async e=>{
+  e.preventDefault();if(employeeSaving)return;
+  if(!employeeDraft){
+   const {w,proc,ops}=employeeFormData(),q=Number(qty.value),selectedDate=date.value;
+   if(!w||!person.value||!proc||(ops.length&&!op.value)||!Number.isSafeInteger(q)||q<1||q>Number(w.orderQty)||!selectedDate||selectedDate>plantWorkDay()){result.textContent='Check employee, Work Order, stage, work date and Done Qty.';return}
+   const rec={cfmDailyEntryId:'CFM-DW-'+(crypto.randomUUID?.()||Date.now()+'-'+Math.random().toString(36).slice(2)),employeeDashboardV1:true,reportOnly:true,
+    date:selectedDate,process:proc,subDepartment:ops.length?op.value:'',person:person.value,workNo:T(w.workNo),poNo:savedPO(w),
+    party:T(w.party),description:T(w.description)||personStage(proc),description2:T(w.description2),shift:'GENERAL',
+    givenQty:Number(w.orderQty),doneQty:q,pendingQty:Number(w.orderQty)-q,updatedAt:new Date().toISOString()};
+   try{verifyDashboardPerson(rec,employeeSnapshot)}catch(err){result.textContent=err.message;return}
+   employeeDraft=rec;
+  }
+  const send=window.cfmSaveDailyPersonDirect456;
+  if(typeof send!=='function'){employeeDraft=null;result.textContent='Save is not ready. Reload the ERP and retry.';syncEmployeeForm();return}
+  employeeSaving=true;date.disabled=true;syncEmployeeForm();result.textContent='Saving and checking receipt…';
+  try{
+   const rec=employeeDraft;
+   // The existing guarded append checks this same validation again after
+   // reading Cloud, before each compare-and-swap attempt.
+   await send(rec,verifyDashboardPerson);
+   if(personSource){personSource.people=[...A(personSource.people).filter(r=>r?.cfmDailyEntryId!==rec.cfmDailyEntryId),rec];paintDailyPeople()}
+   employeeDraft=null;qty.value='';result.textContent='Saved · '+rec.person+' · '+rec.workNo+' · '+(rec.subDepartment||personStage(rec.process))+' · '+rec.doneQty;
+   void refresh();
+  }catch(err){
+   if(err?.code==='CFM_ENTRY_CHECK')employeeDraft=null;
+   result.textContent=(err?.message||'Save not confirmed')+(employeeDraft?' · Retry the same entry.':'');
+  }finally{employeeSaving=false;date.disabled=!!employeeDraft;syncEmployeeForm()}
+ };
+ syncEmployeeForm();
+}
+
 let personSource=null,personError=false,personAll=false;
 function paintDailyPeople(){
  const rows=$('cfmPersonDashboardRows'),date=$('cfmPersonDashboardDate'),status=$('cfmPersonDashboardStatus'),more=$('cfmPersonDashboardMore');
  if(!rows||!date||!status||!more)return;
  more.hidden=true;
  if(!personSource){rows.innerHTML='';status.textContent=personError?'Daily Work could not load. Refresh the dashboard to retry.':'Loading saved Daily Work…';return}
- const saved=collectDailyWork(personSource.records,personSource.orders,date.value),selected=$('cfmPersonDashboardDept').value;
+ const logged=dashboardPersonRows(personSource.people,personSource.orders,date.value);
+ const loggedKeys=new Set(logged.filter(r=>key(r.wo)&&r.wo!=='—').map(r=>r.department+'|'+key(r.wo)));
+ const saved=[...logged,...collectDailyWork(personSource.records,personSource.orders,date.value).filter(r=>!loggedKeys.has(r.department+'|'+key(r.wo)))],selected=$('cfmPersonDashboardDept').value;
  const shown=saved.filter(r=>!selected||r.department===selected),named=shown.filter(r=>r.worker).length;
- status.textContent=shown.length?named+' with employee name · '+(shown.length-named)+' without a saved name':(date.value?'No completed work saved for this date'+(selected?' in '+selected:'')+'.':'Select a work date.');
+ status.textContent=shown.length?named+' with employee name · '+(shown.length-named)+' without a saved name':(date.value?(personError?'No person logs found; daily plans are temporarily unavailable.':'No completed work saved for this date'+(selected?' in '+selected:'')+'.'):'Select a work date.');
  rows.innerHTML=(personAll?shown:shown.slice(0,5)).map(r=>'<tr><td><b>'+E(r.worker||'Not recorded')+'</b></td><td>'+E(r.department)+'</td><td><b>'+E(r.wo)+'</b><small>PO: '+E(r.po||(r.poConflict?'Verify WO':'Not recorded'))+'</small>'+(r.task?'<small>'+E(r.task)+'</small>':'')+'</td><td><b>'+E(r.qty)+'</b></td></tr>').join('');
  more.hidden=shown.length<=5;more.textContent=personAll?'Show first 5':'Show all '+shown.length;
 }
@@ -103,17 +260,17 @@ function mountDailyPeople(root){
  #cfmPersonDashboard button{margin-top:5px;cursor:pointer}
  @media(max-width:600px){#cfmPersonDashboard{padding:9px 8px}#cfmPersonDashboard :is(th,td){padding:4px 3px}#cfmPersonDashboard th:last-child{width:42px}}
  </style>
- <div class="cfmPersonDashHead"><h3>Daily Department Work</h3><div class="cfmPersonControls"><label>Work date<input type="date" id="cfmPersonDashboardDate"></label><label>Department<select id="cfmPersonDashboardDept"><option value="">All departments</option></select></label><a class="cfmPersonEntryLink" target="_top" href="./department-dashboard.html?rev=employee-daily">Open Daily Work</a></div></div>
+ <div class="cfmPersonDashHead"><h3>Daily Department Work</h3><div class="cfmPersonControls"><label>Work date<input type="date" id="cfmPersonDashboardDate"></label><label>Department<select id="cfmPersonDashboardDept"><option value="">All departments</option></select></label><a class="cfmPersonEntryLink" target="_top" href="./department-dashboard.html?rev=employee-daily">Department Plan</a></div></div>
  <p id="cfmPersonDashboardStatus" role="status" aria-live="polite"></p>
  <div class="cfmPersonTable"><table aria-label="Saved Daily Department Work by employee"><thead><tr><th scope="col">Employee</th><th scope="col">Department</th><th scope="col">Work Order / PO</th><th scope="col">Done Qty</th></tr></thead><tbody id="cfmPersonDashboardRows"></tbody></table></div>
  <button type="button" id="cfmPersonDashboardMore" hidden>Show all</button>`;
  root.querySelector('.cfmHomeTabs').after(section);
  const date=$('cfmPersonDashboardDate'),dep=$('cfmPersonDashboardDept');
  date.max=date.value=plantWorkDay();
- for(const name of new Set(Object.values(personDeptNames)))dep.add(new Option(name,name));
+ for(const name of new Set([...dashStages.map(x=>x[0]),...Object.values(personDeptNames).map(personStage),'General Work','OTHER / NO DEPARTMENT']))dep.add(new Option(name,name));
  for(const control of [date,dep])control.addEventListener('change',()=>{personAll=false;paintDailyPeople()});
  $('cfmPersonDashboardMore').onclick=()=>{personAll=!personAll;paintDailyPeople()};
- paintDailyPeople();
+ mountEmployeeEntry(section);paintDailyPeople();
 }
 
 async function loadProgress(signal){
@@ -242,7 +399,7 @@ async function refresh(){
  if(busy||document.hidden)return;busy=true;const status=$('cfm445Status');if(!status){busy=false;return}
  status.textContent=lastRead?'Refreshing · previous result '+lastRead:'Reading live database…';
  const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),18000);
- try{const [s,work]=await Promise.all([cloudFetch(ctrl.signal),loadProgress(ctrl.signal).catch(()=>null)]);if(!s||!validState(s.payload))throw Error('Invalid Cloud snapshot');const progress=work?.progress??null;personSource=work?{records:work.records,orders:s.payload.pending}:null;personError=!work;paintDailyPeople();data=calculate(s.payload,progress);commandData=commandSummary(data.rows,progress);paintCommand();paintFactoryQueue(factoryQueueCounts(s.payload,progress));lastRead=new Date().toLocaleString('en-IN',{timeZone:'Asia/Kolkata'});render();status.textContent='LIVE • '+lastRead+' IST · V'+s.version+(progress?'':' · Production plan unavailable')}catch(e){personSource=null;personError=true;paintDailyPeople();commandData=null;paintCommand();paintFactoryQueue(null);status.textContent='Cloud read failed'+(lastRead?' · STALE: '+lastRead:'')+' · Refresh to retry';if(!lastRead)$('cfm445Rows').innerHTML='<tr><td colspan="9">Live figures unavailable.</td></tr>'}finally{clearTimeout(timer);busy=false}
+ try{const [s,work]=await Promise.all([cloudFetch(ctrl.signal),loadProgress(ctrl.signal).catch(()=>null)]);if(!s||!validState(s.payload))throw Error('Invalid Cloud snapshot');const progress=work?.progress??null;employeeSnapshot=s.payload;personSource={records:work?.records||[],orders:s.payload.pending,people:s.payload.departmentWork};personError=!work;syncEmployeeForm();paintDailyPeople();data=calculate(s.payload,progress);commandData=commandSummary(data.rows,progress);paintCommand();paintFactoryQueue(factoryQueueCounts(s.payload,progress));lastRead=new Date().toLocaleString('en-IN',{timeZone:'Asia/Kolkata'});render();status.textContent='LIVE • '+lastRead+' IST · V'+s.version+(progress?'':' · Production plan unavailable')}catch(e){employeeSnapshot=null;personSource=null;personError=true;syncEmployeeForm();paintDailyPeople();commandData=null;paintCommand();paintFactoryQueue(null);status.textContent='Cloud read failed'+(lastRead?' · STALE: '+lastRead:'')+' · Refresh to retry';if(!lastRead)$('cfm445Rows').innerHTML='<tr><td colspan="9">Live figures unavailable.</td></tr>'}finally{clearTimeout(timer);busy=false}
 }
 function mountFinalHome(host){
  if($('cfmFinalFront'))return;

@@ -34,7 +34,7 @@ function eligible(r){
     && /^CFM-DW-[A-Za-z0-9-]{10,100}$/.test(r.cfmDailyEntryId)
     && String(r.person||'').trim() && String(r.description||'').trim());
 }
-async function appendOnly(record){
+async function appendOnly(record,validate=null){
   if(typeof cloudFetch!=='function'||typeof cloudHeaders!=='function'||!CLOUD_URL)
     throw Error('Cloud connection is not available');
   if(!eligible(record))throw Error('Entry is missing its safe Daily Work ID');
@@ -50,6 +50,7 @@ async function appendOnly(record){
         throw Error('This ID already exists with different details. No overwrite made');
       return Number(before.version);
     }
+    if(typeof validate==='function')validate(record,before.payload);
     const base=Number(before.version);
     if(!Number.isSafeInteger(base)||base<1)throw Error('Cloud version missing');
     const payload=copy(before.payload);
@@ -119,13 +120,13 @@ async function flush(){
 // Independent Daily Work delivery also runs when normal full-state Sync is ready.
 // The normal full-state save may already be in progress; the append path checks
 // the current server first and will deduplicate by immutable entry ID.
-window.cfmSaveDailyPersonDirect456=async function(entry){
+window.cfmSaveDailyPersonDirect456=async function(entry,validate=null){
  if(!eligible(entry))throw Error('Missing worker, activity or entry ID');
  if(busy)throw Error('Daily Work save in progress. Retry shortly.');
  busy=true;
  try{
   notice('Saving Daily Work directly to database…');
-  const version=await appendOnly(entry);
+  const version=await appendOnly(entry,validate);
   pending.delete(entry.cfmDailyEntryId);
   if(!state.departmentWork.some(r=>r.cfmDailyEntryId===entry.cfmDailyEntryId))state.departmentWork.push(copy(entry));
   try{safeStorage.setItem(STORAGE_KEY,JSON.stringify(state))}catch(_){}
