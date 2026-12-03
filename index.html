@@ -384,7 +384,7 @@ html,body{background:#f4faff!important;color:#13233b!important}
  // V414: Unified non-repeating document number across normal, Multi PO and Without-WO slips.
  src=src.replace('</head>','<script defer src="./cfm-packing-unique-number-v414.js?v=414"></scr'+'ipt></head>');
  // V355: Packing Slip with live order qty, verified previous/this dispatch and history.
- src=src.replace('</head>','<script defer src="./cfm-packing-slip-dispatch-v355.js?v=447"></scr'+'ipt></head>');
+ src=src.replace('</head>','<script defer src="./cfm-packing-slip-dispatch-v355.js?v=packing-desk"></scr'+'ipt></head>');
  // V367: ensure the EXISTING Packing Slip and Reprint buttons use the approved EAGLE letterhead.
  src=src.replace('</head>','<script defer src="./cfm-legacy-packing-letterhead-v366.js?v=380"></scr'+'ipt></head>');
  // V401: Single crisp A4-landscape Packing Slip print preview with two optional photos; presentation only.
@@ -394,7 +394,7 @@ html,body{background:#f4faff!important;color:#13233b!important}
  // V402: One approved A4 slip format; hide old Create Packing, preserve old reprint history.
  src=src.replace('</head>','<script defer src="./cfm-packing-single-format-v402.js?v=407"></scr'+'ipt></head>');
  // V407: one A4 print job = Packing Slip plus numbered 4×4 labels per physical bundle.
- src=src.replace('</head>','<script defer src="./cfm-packing-combined-bundles-v407.js?v=441"></scr'+'ipt></head>');
+ src=src.replace('</head>','<script defer src="./cfm-packing-combined-bundles-v407.js?v=packing-desk"></scr'+'ipt></head>');
  // V408: combine multiple POs and work orders from the same company with individual balances.
  src=src.replace('</head>','<script defer src="./cfm-packing-multi-v408.js?v=447"></scr'+'ipt></head>');
  // V409: Manual Customer PO Packing Slips without a Work Order, Cloud partial balances and bundle labels.
@@ -402,7 +402,7 @@ html,body{background:#f4faff!important;color:#13233b!important}
  // V418: All-company Cloud Packing Slip Register (read-only; visible inside Packing Slip & Label).
  src=src.replace('</head>','<script defer src="./sync/bill-dispatch-ledger.js?v=447"></scr'+'ipt></head>');
  src=src.replace('</head>','<script defer src="./cfm-advanced-bill-request-v444.js?v=455"></scr'+'ipt></head>');
- src=src.replace('</head>','<script defer src="./cfm-morning-dashboard-v445.js?v=option-c-final"></scr'+'ipt><link rel="stylesheet" href="./cfm-dispatch-command-theme.css?v=pending-command"></head>');
+ src=src.replace('</head>','<script defer src="./cfm-morning-dashboard-v445.js?v=option-c-final"></scr'+'ipt><link rel="stylesheet" href="./cfm-dispatch-command-theme.css?v=packing-desk"></head>');
  src=src.replace('</head>','<script defer src="./cfm-manual-dispatch-v447.js?v=450"></scr'+'ipt></head>');
  src=src.replace('</head>','<script defer src="./cfm-morning-dispatch-v445.js?v=445"></scr'+'ipt></head>');
  src=src.replace('</head>','<script defer src="./cfm-packing-history-all-v418.js?v=432"></scr'+'ipt></head>');
@@ -1114,7 +1114,7 @@ frame.addEventListener('load',install);setInterval(install,12000);install();
 #cfmWorkNav[data-placement="bottom"]{padding-bottom:calc(7px + env(safe-area-inset-bottom,0px));border-top:1px solid #355769}
 #cfmWorkNav #cfmUpdateVersion{position:static!important;display:inline-block;vertical-align:middle;margin-left:8px;white-space:nowrap}
 @media(max-width:550px){#cfmWorkNav[data-placement="bottom"]{padding-bottom:calc(5px + env(safe-area-inset-bottom,0px))}}
-</style><link rel="stylesheet" href="./cfm-dispatch-command-theme.css?v=pending-command"><style id="cfm-one-mobile-toolbar">
+</style><link rel="stylesheet" href="./cfm-dispatch-command-theme.css?v=packing-desk"><style id="cfm-one-mobile-toolbar">
 #cfmWorkNav .cfmPhoneOnly{display:none!important}
 @media(max-width:760px){
  #cfmWorkNav[data-placement=bottom]{position:relative;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px;padding:4px 5px calc(4px + env(safe-area-inset-bottom,0px));background:#e5ebf0}
