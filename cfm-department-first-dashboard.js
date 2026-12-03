@@ -52,7 +52,7 @@ function mount(el){
  card.addEventListener('click',()=>go('pending'));
  strip.append(card);if(stock)strip.append(stock);nav.before(strip);
  const shortcuts=document.createElement('nav');shortcuts.id='cfmFrontShortcuts';shortcuts.setAttribute('aria-label','Dashboard shortcuts');
- shortcuts.innerHTML='<button type="button" data-front-shortcut="departments">All Departments</button><button type="button" data-front-shortcut="print">Print</button><button type="button" data-front-shortcut="store">Store</button><button type="button" data-front-shortcut="packing">Packing Slip</button><button type="button" data-front-shortcut="label">Label</button><button type="button" data-front-shortcut="srlLabel">SRL Label</button><button type="button" data-front-shortcut="active">Active SRL</button><button type="button" data-front-shortcut="tools">More Tools</button><button type="button" data-front-shortcut="home" id="cfmFrontClose" hidden>Close Details</button>';
+ shortcuts.innerHTML='<button type="button" data-front-shortcut="departments">All Departments</button><button type="button" data-front-shortcut="print">Print</button><a target="_top" href="./index.html?view=store&amp;rev=store-direct2" data-front-shortcut="store">Store</a><button type="button" data-front-shortcut="packing">Packing Slip</button><button type="button" data-front-shortcut="label">Label</button><button type="button" data-front-shortcut="srlLabel">SRL Label</button><button type="button" data-front-shortcut="active">Active SRL</button><button type="button" data-front-shortcut="tools">More Tools</button><button type="button" data-front-shortcut="home" id="cfmFrontClose" hidden>Close Details</button>';
  strip.after(shortcuts);
  shortcuts.addEventListener('click',e=>{
   const action=e.target.closest('[data-front-shortcut]')?.dataset.frontShortcut;if(!action)return;
@@ -63,7 +63,11 @@ function mount(el){
   if(action==='print'){launch('cfmUnifiedPrintLaunch');return;}
   if(action==='packing'){launch('packSlipOpen');return;}
   if(action==='label'){launch('woLabelLaunch');return;}
-  if(action==='store'){go('store');return;}
+  if(action==='store'){
+   if(e.defaultPrevented||e.button>0||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;
+   try{if(window.parent.CFM_ERP_NAV?.openStoreNow())e.preventDefault();}catch(_){}
+   return;
+  }
   if(action==='srlLabel'){
    go('store');
    requestAnimationFrame(()=>{const panel=document.querySelector('#view-store .cfmSrlSheetBar');if(panel){panel.scrollIntoView({block:'nearest'});$('storeSearch')?.focus({preventScroll:true});}});

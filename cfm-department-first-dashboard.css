@@ -26,3 +26,6 @@
 @media(max-width:440px){#cfmFrontShortcuts{gap:4px;padding:5px 8px 8px}#cfmFrontShortcuts button{padding:5px 3px;font-size:11px}#cfmFinalFront .cfmDeptFrontStatus{padding-inline:8px}}
 
 #view-dashboard.cfmFinalHome:not([data-cfm-mode=tools]) #cfmFinalFront .cfmFactoryHeaderActions{display:none!important}
+
+#cfmFrontShortcuts a[data-front-shortcut=store]{display:flex;align-items:center;justify-content:center;min-height:40px;border:1px solid #cbded3;border-radius:7px;background:#fff;color:#214e3b;font:750 12px system-ui;text-decoration:none;touch-action:manipulation}
+#cfmFrontShortcuts a[data-front-shortcut=store]:hover{background:#e5f4eb;border-color:#87b49c;color:#154e34}

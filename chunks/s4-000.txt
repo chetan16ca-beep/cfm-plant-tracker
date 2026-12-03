@@ -540,7 +540,11 @@ function cfmInstallManualDraftRecovery(){
 
 function restoreUiResumeState(){
   try{
-    const view=safeStorage.getItem(UI_ACTIVE_VIEW_KEY)||'dashboard';
+    // Read Store from the parent's current URL before external scripts finish.
+    // This is especially important when the app starts from a direct Android/PWA link.
+    let earlyStore=false;
+    try{earlyStore=new URLSearchParams(window.parent.location.search).get('view')==='store';}catch(_){}
+    const view=earlyStore?'store':(safeStorage.getItem(UI_ACTIVE_VIEW_KEY)||'dashboard');
     if($('view-'+view))showView(view);else showView('dashboard');
     let scroll={};try{scroll=JSON.parse(safeStorage.getItem(UI_SCROLL_KEY)||'{}')||{}}catch(e){}
     setTimeout(()=>window.scrollTo(0,Math.max(0,Number(scroll[view]||0))),60);
