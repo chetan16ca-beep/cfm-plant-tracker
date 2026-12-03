@@ -101,7 +101,7 @@ $('pcombined').onclick=async()=>{
   const work=active.map(x=>({x,ready:['Cutting','Stitching','Packing','Delivery'].map(d=>autoReady(x,d))})).filter(z=>z.ready.some(n=>n>0));
   if(!work.length)return status('No active department work to print.');
   const headers=['WO','Company / Product','Order','Cutting','Stitching','Packing','Delivery','Remark'].map(h=>'<th>'+esc(h)+'</th>').join('');
-  const body=work.map(({x,ready})=>'<tr><td>'+esc(x.workNo)+'</td><td>'+esc(x.party)+'<div style="font-size:8px">'+esc(x.description)+'</div></td><td>'+esc(num(x.orderQty))+'</td>'+ready.map(n=>'<td>'+(n?esc(n):'–')+'</td>').join('')+'<td>________</td></tr>').join('');
+  const body=work.map(({x,ready})=>'<tr><td>'+esc(x.workNo)+'</td><td><div class="cfm-print-party">'+esc(x.party)+'</div><div class="cfm-print-product">'+esc(x.description)+'</div></td><td>'+esc(num(x.orderQty))+'</td>'+ready.map(n=>'<td>'+(n?esc(n):'–')+'</td>').join('')+'<td>_____</td></tr>').join('');
   const print=$('cfmPrintSheet');
   print.className='combined-a4-print';print.dataset.count=String(work.length);
   print.innerHTML='<h2>EAGLE FILTRATION • DAILY COMBINED PRODUCTION PLAN</h2><p>Date: '+esc($('pdate').value)+' | Shift: 9 AM – 6 PM | Work Orders: '+work.length+' | Quantities = Ready to assign by department</p><table><thead><tr>'+headers+'</tr></thead><tbody>'+body+'</tbody></table><p>Cutting → Stitching → Packing → Delivery | Prepared By: __________ | Checked By: __________</p>';
@@ -210,4 +210,20 @@ body{background:#f4f7fb;color:#162a3b;font:15px/1.5 Arial,sans-serif}
 @media(max-width:1150px){#planner .task{grid-template-columns:repeat(4,minmax(0,1fr))!important}#planner .task label:nth-child(1),#planner .task label:nth-child(2),#planner .task label:nth-child(3){grid-column:auto!important}#planner .task label:nth-child(3){grid-column:span 2!important}}
 @media(max-width:650px){#planner .task{grid-template-columns:repeat(2,minmax(0,1fr))!important}#planner .task label:nth-child(1),#planner .task label:nth-child(2),#planner .task label:nth-child(3){grid-column:1/-1!important}}
 @media print{#cfmPrintSheet.combined-a4-print{font-size:8px!important}#cfmPrintSheet.combined-a4-print th,#cfmPrintSheet.combined-a4-print td{padding:2px 3px!important}}
-</style></body></html>
+</style><style id="cfm-combined-a4-compact-v481">@media print{
+@page{size:A4 landscape;margin:5mm}
+#cfmPrintSheet.combined-a4-print{width:100%!important;font:8px/1.08 Arial,sans-serif!important;margin:0!important;padding:0!important}
+#cfmPrintSheet.combined-a4-print h2{font-size:12px!important;margin:0 0 2px!important}
+#cfmPrintSheet.combined-a4-print p{font-size:8px!important;margin:1px 0 3px!important}
+#cfmPrintSheet.combined-a4-print table{width:100%!important;min-width:0!important;table-layout:fixed!important;border-collapse:collapse!important}
+#cfmPrintSheet.combined-a4-print thead{display:table-header-group}
+#cfmPrintSheet.combined-a4-print tr{height:auto!important;min-height:0!important;max-height:30px!important;break-inside:avoid!important}
+#cfmPrintSheet.combined-a4-print th,#cfmPrintSheet.combined-a4-print td{font:8px/1.08 Arial,sans-serif!important;padding:2px 3px!important;height:auto!important;min-height:0!important;vertical-align:top!important;overflow:hidden!important;white-space:nowrap!important;text-overflow:ellipsis!important}
+#cfmPrintSheet.combined-a4-print th:nth-child(1){width:9%!important}
+#cfmPrintSheet.combined-a4-print th:nth-child(2){width:43%!important}
+#cfmPrintSheet.combined-a4-print th:nth-child(3){width:7%!important}
+#cfmPrintSheet.combined-a4-print th:nth-child(4),#cfmPrintSheet.combined-a4-print th:nth-child(5),#cfmPrintSheet.combined-a4-print th:nth-child(6),#cfmPrintSheet.combined-a4-print th:nth-child(7){width:8%!important}
+#cfmPrintSheet.combined-a4-print th:nth-child(8){width:9%!important}
+#cfmPrintSheet.combined-a4-print .cfm-print-party,#cfmPrintSheet.combined-a4-print .cfm-print-product{display:block!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;line-height:9px!important;height:9px!important;max-height:9px!important}
+#cfmPrintSheet.combined-a4-print .cfm-print-party{font-weight:bold!important}
+}</style></body></html>
