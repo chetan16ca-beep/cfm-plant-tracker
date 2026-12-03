@@ -1,8 +1,6 @@
 /* Read-only visual feedback. This module does not save production or dispatch data. */
 (function(){
 'use strict';
-const mobile=navigator.userAgentData?.mobile===true||/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
-const desktop=window.matchMedia('(min-width: 900px) and (hover: hover) and (pointer: fine)');
 const stages=[['cut','Cutting','#087f83'],['stitch','Stitching','#6753b6'],['thread','Thread Cut','#a54c7d'],['finish','Gun Finish','#447e45'],['pack','Packing','#a55e16'],['label','Labeling','#725185'],['send','Dispatch','#2366af']];
 const frame=(body)=>'<svg viewBox="0 0 104 55" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'+body+'</svg>';
 const art={
@@ -50,7 +48,7 @@ function reset(){
  for(const el of tiles)el.classList.remove('fm-playing');
 }
 function advance(){
- if(mobile||!desktop.matches||!host||timer||!queue.length)return;
+ if(!host||timer||!queue.length)return;
  const {i,n,demo}=queue.shift();
  for(const el of tiles)el.classList.remove('fm-playing');
  const tile=tiles[i];tile.getBoundingClientRect();tile.classList.add('fm-playing');
@@ -59,7 +57,6 @@ function advance(){
  timer=setTimeout(()=>{timer=null;tile.classList.remove('fm-playing');if(!queue.length&&preview){preview=false;msg.textContent='Preview finished · no data changed';}advance();},1150);
 }
 function update(rows,entries){
- if(mobile||!desktop.matches){baseline=null;return;}
  if(!Array.isArray(rows)){unavailable();return;}
  const now=quantities(rows,entries),analyzable=[...now.values()].some(v=>v.some(n=>n!==null));
  const gains=compare(baseline,now);
@@ -77,21 +74,17 @@ function unavailable(){
  if(indicator){indicator.dataset.live='false';indicator.textContent='Live check paused';}
 }
 function mount(el){
- if(!el||mobile)return;
- desktop.addEventListener?.('change',()=>{if(desktop.matches){if(!host)mount(el);}else{reset();preview=false;baseline=null;}} ,{once:true});
- if(host||!desktop.matches)return;
+ if(host||!el)return;
  host=document.createElement('section');host.id='cfmFactoryMotion';host.setAttribute('aria-label','Live factory flow');
- host.innerHTML='<div class="fm-head"><div><small>CFM PLANT</small><h3>Live Factory Flow</h3></div><span class="fm-indicator" data-live="false">Checking saved data</span><button type="button" class="fm-preview">▶ Preview motion</button></div><div class="fm-grid">'+stages.map(([key,label,color])=>'<div class="fm-tile fm-'+key+'" style="--fm-accent:'+color+'">'+art[key]+'<strong>'+label+'</strong></div>').join('')+'</div><p class="fm-message" role="status">One continuous production flow · Motion follows saved work, not GPS.</p>';
+ host.innerHTML='<div class="fm-head"><div><small>CFM PLANT</small><h3>Live Factory Flow</h3></div><span class="fm-indicator" data-live="false">Checking saved data</span><button type="button" class="fm-preview">▶ Preview motion</button></div><div class="fm-grid">'+stages.map(([key,label,color])=>'<div class="fm-tile fm-'+key+'" style="--fm-accent:'+color+'">'+art[key]+'<strong>'+label+'</strong></div>').join('')+'</div><p class="fm-message" role="status">Flow animation is visual. A saved update is highlighted with its quantity.</p>';
  el.after(host);host.dataset.live=String(ready);
  msg=host.querySelector('.fm-message');indicator=host.querySelector('.fm-indicator');
  tiles=[...host.querySelectorAll('.fm-tile')];
  function startPreview(){
-  if(mobile||!desktop.matches||(timer&&!preview))return;
+  if(timer&&!preview)return;
   reset();preview=true;queue=stages.map((_,i)=>({i,demo:true}));advance();
  }
  host.querySelector('.fm-preview').addEventListener('click',startPreview);
- // Explicit preview link only; never starts a demo on a normal ERP visit.
- try{if(new URLSearchParams(window.top.location.search).get('previewMotion')==='1')setTimeout(startPreview,700);}catch(_){}
  if(ready){indicator.dataset.live='true';indicator.textContent='Watching saved changes';}
 }
 window.CFM_FACTORY_MOTION=Object.freeze({mount,update,unavailable,quantities,compare});

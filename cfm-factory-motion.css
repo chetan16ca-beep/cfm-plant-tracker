@@ -44,4 +44,15 @@
 @keyframes fm-tag{0%{transform:translateY(-18px);opacity:.25}72%,100%{transform:translateY(0);opacity:1}}
 @media(max-width:520px){#cfmFactoryMotion .fm-tile strong{font-size:clamp(7px,2.25vw,10px);letter-spacing:-.016em;min-height:20px;display:grid;place-items:center}#cfmFactoryMotion .fm-tile{padding-bottom:4px}}
 
-@media not all and (min-width:900px) and (hover:hover) and (pointer:fine){#cfmFactoryMotion{display:none!important}}
+
+#cfmFactoryMotion .fm-grid::before{animation:fm-belt 5.6s linear infinite}
+#cfmFactoryMotion .fm-tile:not(.fm-playing) svg{animation:fm-idle-icon 10.5s ease-in-out infinite}
+@keyframes fm-idle-icon{0%,16%,100%{transform:translateY(0);opacity:.92}5%{transform:translateY(-2px);opacity:1}9%{transform:translateY(-1px);opacity:1}}
+@media(max-width:520px){#cfmFactoryMotion{margin:6px 4px;padding:9px 5px}#cfmFactoryMotion .fm-grid{gap:2px}#cfmFactoryMotion .fm-tile{padding-inline:0;border-radius:6px}#cfmFactoryMotion .fm-tile strong{padding:0 1px;font-size:clamp(7.2px,2.25vw,10px);min-height:23px;line-height:1.1;}#cfmFactoryMotion .fm-message{font-size:10px}}
+@media(prefers-reduced-motion:reduce){#cfmFactoryMotion *,#cfmFactoryMotion *::before{animation:none!important;transition:none!important}}
+#cfmFactoryMotion .fm-tile:nth-child(2):not(.fm-playing) svg{animation-delay:1.5s}
+#cfmFactoryMotion .fm-tile:nth-child(3):not(.fm-playing) svg{animation-delay:3s}
+#cfmFactoryMotion .fm-tile:nth-child(4):not(.fm-playing) svg{animation-delay:4.5s}
+#cfmFactoryMotion .fm-tile:nth-child(5):not(.fm-playing) svg{animation-delay:6s}
+#cfmFactoryMotion .fm-tile:nth-child(6):not(.fm-playing) svg{animation-delay:7.5s}
+#cfmFactoryMotion .fm-tile:nth-child(7):not(.fm-playing) svg{animation-delay:9s}
