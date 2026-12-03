@@ -1,4 +1,4 @@
-@page{size:A4;margin:8mm}
+@page{size:A4 landscape;margin:7mm 8mm}
 *{box-sizing:border-box}
 body{margin:0;background:#eff5fa;color:#18344b;font:14px system-ui,-apple-system,Arial,sans-serif}
 .toolbar{background:#153d5b;color:#fff;padding:16px 18px}
@@ -21,27 +21,43 @@ label{display:inline-flex;gap:6px;align-items:center}
 .choice b{color:#195879}.choice small{display:block;color:#577186;margin-top:3px;font-size:12px}
 #count{font-size:13px;color:#496275}
 .preview h2{margin:0;font-size:17px}
-.sheet{background:#fff;color:#0b2234;max-width:194mm;margin:14px auto;border:1px solid #dce6ef;padding:4mm}
-.sheetheader{display:flex;align-items:center;justify-content:space-between;border-bottom:2px solid #294a60;padding-bottom:2mm;margin-bottom:2mm;font:bold 12px Arial}
-.sheetfooter{font:9px Arial;color:#475968;margin-top:1.5mm}
-.work{height:63mm;border:1px solid #536c7d;padding:2.2mm;margin-bottom:2mm;break-inside:avoid;page-break-inside:avoid;font:11px Arial,sans-serif}
-.worktop{display:flex;justify-content:space-between;font:bold 12px Arial}
-.workmeta{margin:1.5mm 0;line-height:1.25;min-height:8mm;overflow:hidden}
-.workqty{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px;padding:2mm 1.4mm;border:1px solid #8fa9ba;font:bold 10px Arial}
-.work table{border-collapse:collapse;width:100%;margin-top:1.6mm;table-layout:fixed}
-.work td,.work th{border:1px solid #839aa7;text-align:center;height:5.1mm;padding:1mm;font:9px Arial}
-.work th{background:#e9f0f5}
-.work th:first-child{width:23%}.work th:nth-child(2){width:18%}
-.worknote{margin-top:1mm;font:9px Arial}
+
+.preview{overflow-x:auto}
+#orders{max-height:48vh;overflow:auto}
 .empty{padding:14px;color:#647787}
+.sheet.cut03{width:281mm;margin:12px auto;background:#fff;color:#182936;border:1px solid #d4e2eb;padding:4mm;font:8.5pt Arial,sans-serif}
+.cut03-header{display:flex;justify-content:space-between;align-items:center;gap:6mm;margin-bottom:2.1mm}
+.cut03-header p,.cut03-header h3{margin:0}
+.cut03-header p{font-size:7.5pt;font-weight:700;color:#27485f}
+.cut03-header h3{font-size:16pt;color:#172a38;margin:0.5mm 0}
+.cut03-header aside{text-align:right;white-space:nowrap;font:8pt/1.45 Arial}
+.cut03-header aside small{font-size:7.1pt}
+.cut03 h4{margin:2.2mm 0 0;padding:1.1mm 1.8mm;background:#25465d;color:#fff;font-size:8.4pt;line-height:1.12}
+.cut03 h4 small{margin-left:2mm;color:#f3f7fb;font-size:7pt;font-weight:400}
+.cut03 table{border-collapse:collapse;table-layout:fixed;width:100%;font:7.2pt/1.14 Arial,sans-serif}
+.cut03 :is(th,td){border:0.25mm solid #9aaebd;padding:0.55mm 1.3mm;vertical-align:middle;overflow-wrap:anywhere}
+.cut03 thead th{text-align:left;background:#e7eef4;font-size:7.1pt}
+.cut03 .ref{text-align:center;background:#edf3f7;color:#24435a;font-weight:750}
+.cut03 .wo,.cut03 .target{font-weight:700}
+.cut03 .cut03-summary tbody td,.cut03 .cut03-summary tbody th{height:5.9mm}
+.cut03 .cut03-summary .wrap-wo{display:block;max-height:9.2mm;overflow:hidden}
+.cut03 .cut03-summary .wrap-wo small{display:block;color:#3e5261;font-size:6.8pt;line-height:1.06}
+.cut03 .cut03-register td{height:5.1mm}
+.cut03 .cut03-register .line-index{text-align:center;color:#3e586e}
+.cut03 .cut03-register .bigref{font-size:10.6pt}
+.cut03 .cut-lines+.cut-lines tr:first-child>*{border-top:0.46mm solid #8ea4b3}
+.cut03 .hand-label{color:#8b211b}
+.cut03 .hand{background:#fffdfd}
+.cut03 .write-line{display:block;border-bottom:0.25mm solid #8b211b;width:80%;margin:0 auto}
+.cut03 .sheetfooter{margin-top:1.9mm;color:#304c5f;font:7pt/1.23 Arial}
+.cut03.compact .cut03-register td{height:4.45mm;padding-top:0.35mm;padding-bottom:0.35mm}
+.cut03.compact .cut03-summary tbody td,.cut03.compact .cut03-summary tbody th{height:5.4mm}
 @media print{
-html,body{background:#fff!important;margin:0;padding:0}
-.toolbar,.choices,.preview>h2,.preview>.hint,#status{display:none!important}
-main,.preview{padding:0!important;margin:0!important;background:#fff!important;border:0!important;max-width:none!important}
-#pages{margin:0!important}
-.sheet{width:194mm;max-width:none;min-height:0;margin:0;padding:1mm;border:0;break-after:page;page-break-after:always}
-.sheet:last-child{break-after:auto;page-break-after:auto}
-.sheetheader{margin-bottom:2mm}
-.work{height:63mm}
-@page{size:A4; margin:8mm}
+ html,body{margin:0;padding:0;background:#fff!important}
+ .toolbar,.choices,.preview>h2,.preview>.hint,#status{display:none!important}
+ main,.preview{padding:0!important;margin:0!important;background:#fff!important;border:0!important;max-width:none!important;overflow:visible!important}
+ #pages{margin:0!important}
+ .sheet.cut03{width:100%;margin:0;padding:0;border:0;break-inside:avoid;break-after:page;page-break-after:always;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+ .sheet.cut03:last-child{break-after:auto;page-break-after:auto}
+ .cut03 tr{break-inside:avoid}
 }

@@ -7,8 +7,10 @@ const digits=s=>Number(String(s||'').match(/(\d+)$/)?.[1]||0);
 const val=n=>Number.isFinite(Number(n))?Number(n):0;
 const normal=s=>String(s??'').trim().toUpperCase();
 const all=[];const selected=new Set();let loading=false,updated='';
-const dateToday=()=>{const d=new Date(),x=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+x(d.getMonth()+1)+'-'+x(d.getDate())};
-el('day').value=dateToday();
+const dateToday=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+const requestedDate=new URLSearchParams(location.search).get('date')||'';
+el('day').value=/^\d{4}-\d{2}-\d{2}$/.test(requestedDate)?requestedDate:dateToday();
+if(!el('day').value)el('day').value=dateToday();
 function status(msg,error=false){el('status').textContent=msg;el('status').classList.toggle('error',error)}
 function openOrder(o){return !o.archived&&normal(o.status)!=='ARCHIVED'&&!o.cutEntryPending&&(!Number.isFinite(Number(o.orderQty))||Number(o.orderQty)<=0||val(o.orderQty)>val(o.cutQty));}
 function sorted(){return all.slice().sort((a,b)=>digits(a.workNo)-digits(b.workNo))}
@@ -30,26 +32,87 @@ function renderChoices(){
  if(!records.length){const empty=document.createElement('p');empty.className='empty';empty.textContent='No matching Work Orders. Check filter or refresh cloud.';fragment.append(empty);}
  el('orders').append(fragment);
 }
-function workHtml(o){
- const qty=val(o.orderQty),prior=val(o.cutQty),remaining=Math.max(0,qty-prior);
- return '<article class="work"><div class="worktop"><span>WORK ORDER: '+esc(o.workNo||'—')+'</span><span>DATE: '+esc(el('day').value)+'</span></div>'+
- '<div class="workmeta">PARTY: '+esc(o.party||'—')+' | PO: '+esc(o.poNo||'—')+
- '<br>ITEM: '+esc(o.description||'—')+
- '<br>CLOTH: '+esc(o.cloth||'—')+' | WIDTH: '+esc(o.width??'—')+' inch</div>'+
- '<div class="workqty"><span>ORDER: '+esc(fmt(qty))+'</span><span>PREVIOUS CUT: '+esc(fmt(prior))+'</span><span>TODAY CUT: ______</span><span>PENDING: '+esc(fmt(remaining))+'</span></div>'+
- '<table><thead><tr><th>Serial No.</th><th>Part</th><th>Length (inch)</th><th>Width (inch)</th><th>Cut Qty</th></tr></thead><tbody>'+
- Array.from({length:5},()=>'<tr><td>&nbsp;</td><td></td><td></td><td></td><td></td></tr>').join('')+'</tbody></table>'+
- '<div class="worknote">WRITE CUTTING DETAILS IN RED PEN ONLY • Actual size L × W and quantity</div></article>';
+
+const pageSize=()=>el('perPage').value==='5'?5:4;
+const ref=i=>String(i+1).padStart(2,'0');
+const txt=s=>String(s??'').trim();
+const cell=s=>esc(txt(s)||'—');
+const qtyKnown=s=>txt(s)!==''&&Number.isFinite(Number(s))&&Number(s)>=0;
+const validDay=s=>/^\d{4}-\d{2}-\d{2}$/.test(s)&&!Number.isNaN(Date.parse(s+'T00:00:00Z'));
+const displayDay=s=>validDay(s)?new Date(s+'T00:00:00Z').toLocaleDateString('en-GB',{timeZone:'UTC',day:'2-digit',month:'short',year:'numeric'}).toUpperCase():'—';
+const CLASSES={
+ 'CF BAG':['Collar','Bottom','Filter','Dome / Patta','Rope'],FBD:['Dia','Finger','Topla'],
+ RNF:['Dia','Collar','Filter'],SNF:['Bottom','Filter','Kona'],
+ 'MICRONIZER JET MILL':['1st Layer','2nd Layer','3rd Layer','Rope / Pipe'],
+ 'ANF / ANFD':['1st Joint','2nd Joint'],'SPARKLER FILTER CLOTH':['Dia'],
+ 'FILTER PRESS':['Top cloth','Bottom cloth']
+};
+function productParts(o){
+ const chosen=normal(o.actualProductType);
+ if(chosen&&Object.hasOwn(CLASSES,chosen))return CLASSES[chosen];
+ if(chosen==='OTHER')return [];
+ const s=[o.description,o.description2,o.item,o.product,o.productName].map(txt).join(' ').toUpperCase();
+ const rules=[
+ [/SPARKLER.*CLOTH/,'SPARKLER FILTER CLOTH'],[/\bANFD?\b/,'ANF / ANFD'],
+ [/\bFBD\b|FINGER\s*BAG/,'FBD'],[/MICRONI[ZS]ER|JET\s*MILL/,'MICRONIZER JET MILL'],
+ [/\bSNF\b/,'SNF'],[/\bRNF\b/,'RNF'],[/\bCF[\s-]*BAG\b|CENTRIFUGE|\bCF[\s-]*\d/,'CF BAG'],
+ [/FILTER\s*PRESS|FILTER\s*PRES\b/,'FILTER PRESS']
+ ];
+ return CLASSES[rules.find(([re])=>re.test(s))?.[1]]||[];
+}
+function savedTargetSizes(o){
+ const found=new Map();
+ const code=normal(o.eagleCode),source=normal(o.measurementSource),status=normal(o.measurementStatus);
+ if(!code||source!=='AUTO FROM EAGLE CODE '+code||(status&&status!=='READY'))return found;
+ // Use an exact previously verified Eagle-code result only. Supply a target only
+ // when the part label, size pair, and inch units are explicit. No guesswork from
+ // actual cutting, overall WO dimensions, ambiguous variants or unlabeled values.
+ const sourceText=txt(o.measurementAuto);
+ const aliases={'COL':'COLLAR','COLLAR':'COLLAR','BOTTOM':'BOTTOM','BOT':'BOTTOM','FILTER BODY':'FILTER','FILTER':'FILTER','DIWAL':'FILTER','WALL':'FILTER','TOP CLOTH':'TOP CLOTH','BOTTOM CLOTH':'BOTTOM CLOTH','DIA':'DIA','TOPLA':'TOPLA','FINGER':'FINGER','KONA':'KONA','DOME / PATTA':'DOME / PATTA','ROPE':'ROPE','ROPE / PIPE':'ROPE / PIPE','1ST JOINT':'1ST JOINT','2ND JOINT':'2ND JOINT','1ST LAYER':'1ST LAYER','2ND LAYER':'2ND LAYER','3RD LAYER':'3RD LAYER'};
+ for(const row of sourceText.split(/[|;\n]+/)){
+  const m=row.trim().match(/^([A-Za-z0-9 /]+)\s*:\s*(\d+(?:\.\d+)?)\s*(?:in(?:ch(?:es)?)?\b|["″])?\s*[x×]\s*(\d+(?:\.\d+)?)\s*(?:in(?:ch(?:es)?)?\b|["″])\s*$/i);
+  if(!m||!Object.hasOwn(aliases,normal(m[1]))||Number(m[2])<=0||Number(m[3])<=0)continue;
+  const part=aliases[normal(m[1])],v=m[2]+' × '+m[3];
+  if(!found.has(part))found.set(part,v);
+  else if(found.get(part)!==v)found.set(part,'');
+ }
+ return found;
+}
+function summaryRow(o,n){
+ const q=qtyKnown(o.orderQty)?Number(o.orderQty):null,prior=qtyKnown(o.cutQty)?Number(o.cutQty):null;
+ const balance=q!==null&&prior!==null?fmt(Math.max(0,q-prior)):'—';
+ const item=txt(o.description)||txt(o.description2),po=txt(o.poNo)||txt(o.customerPoNo);
+ const efppl=txt(o.efpplCode)||(/^EFPPL(?:\b|[- ])/i.test(txt(o.itemCode))?txt(o.itemCode):'');
+ const pair=[txt(o.party),item].filter(Boolean).join(' / ')||'—';
+ return '<tr><th scope="row" class="ref">'+ref(n)+'</th><td class="wo">'+cell(o.workNo)+'</td><td class="work-product"><span class="wrap-wo" title="'+esc(pair+(po?' | PO '+po:''))+'">'+esc(pair)+(po?'<small>PO: '+esc(po)+'</small>':'')+'</span></td>'+
+ '<td>'+cell(efppl)+'</td><td>'+cell(o.clothCode||o.cloth)+'</td><td>'+cell(o.width)+'</td><td>'+(q===null?'—':esc(fmt(q)))+'</td>'+
+ '<td>'+(prior===null?'—':esc(fmt(prior)))+'</td><td class="hand"><span class="write-line"></span></td><td>'+esc(balance)+'</td></tr>';
+}
+function registerRows(o,n){
+ const parts=productParts(o),target=savedTargetSizes(o);
+ return '<tbody class="cut-lines" aria-label="Work Order '+esc(o.workNo||ref(n))+'">'+Array.from({length:5},(_,line)=>{
+  const part=parts[line]||'',size=target.get(normal(part))||'';
+  return '<tr>'+(line===0?'<th scope="rowgroup" rowspan="5" class="ref bigref">'+ref(n)+'</th>':'')+
+   '<td class="line-index">'+(line+1)+'</td><td>'+esc(part)+'</td><td class="hand"></td><td class="hand"></td>'+
+   '<td class="target">'+esc(size)+'</td><td class="hand"></td><td class="hand"></td><td class="hand"></td><td class="hand"></td></tr>';
+ }).join('')+'</tbody>';
+}
+const widths=a=>'<colgroup>'+a.map(n=>'<col style="width:'+n+'%">').join('')+'</colgroup>';
+function renderSheet(orders,n,total,date,capacity){
+ const summary=['Ref.','WO No.','Company / Product','EFPPL Code','Cloth Code','WO W (in)','Order Qty','Prev. Cut','Today Cut','Balance'];
+ const register=['Ref.','Line','Part / Operation','SRL / Roll No.','Roll W (in)','Target Size L × W (in)','Actual Size L × W (in)','Cut Pieces','Used Mtr','Cut By / Remark'];
+ const heads=(a,red=[])=>'<thead><tr>'+a.map((x,i)=>'<th scope="col"'+(red.includes(i)?' class="hand-label"':'')+'>'+esc(x)+'</th>').join('')+'</tr></thead>';
+ return '<article class="sheet cut03 '+(capacity===5?'compact':'standard')+'"><div class="cut03-header"><div><p>EAGLE FILTRATION PRODUCT PRIVATE LIMITED</p><h3>DAILY PLANT CUTTING PLAN</h3><p>DESIGN 03 / TARGET VS ACTUAL SIZE</p></div><aside><b>DATE: '+esc(displayDay(date))+'</b><br>SHIFT: __________ <small> • Page '+n+'/'+total+'</small></aside></div>'+
+ '<h4>A. WORK ORDER SUMMARY</h4><table class="cut03-summary" aria-label="Work order summary">'+widths([4,9.5,33,12,9,7,6.5,7,6.5,5.5])+heads(summary,[8])+'<tbody>'+orders.map(summaryRow).join('')+'</tbody></table>'+
+ '<h4>B. RED-PEN CUTTING REGISTER <small>Use the matching Ref. from the summary</small></h4>'+
+ '<table class="cut03-register" aria-label="Red-pen cutting register">'+widths([4.7,4.2,14,14,8,14.5,14.5,8,6.5,11.6])+heads(register,[3,4,6,7,8,9])+orders.map(registerRows).join('')+'</table>'+
+ '<div class="sheetfooter"><b>Target:</b> use saved size; if blank, verify the approved measurement before cutting. <b>Actual:</b> record after cutting, in red pen. <b>Balance:</b> order less saved cutting, before today’s handwritten entry.<br>'+
+ 'Cloud snapshot '+esc(updated||'—')+'. Handwriting on this sheet does not update ERP or stock.</div></article>';
 }
 function renderPages(){
- const orders=sorted().filter(o=>selected.has(o.workNo));const page=el('pages');
- if(!orders.length){page.innerHTML='<p class="empty">Select Work Orders above to preview 4 orders per A4 page.</p>';return}
- page.innerHTML=Array.from({length:Math.ceil(orders.length/4)},(_,i)=>{
-  const sub=orders.slice(i*4,i*4+4);
-  return '<div class="sheet"><div class="sheetheader"><b>CFM PLANT • DAILY CUTTING REGISTER</b><span>'+esc(el('day').value)+' • Page '+(i+1)+'/'+Math.ceil(orders.length/4)+'</span></div>'+
-  sub.map(workHtml).join('')+
-  '<div class="sheetfooter">Live cloud Work Order details fetched '+esc(updated)+' • Printed values are a snapshot. Paper writing never updates ERP automatically.</div></div>';
- }).join('');
+ const orders=sorted().filter(o=>selected.has(o.workNo)),page=el('pages'),capacity=pageSize(),total=Math.ceil(orders.length/capacity);
+ if(!orders.length){page.innerHTML='<p class="empty">Select Work Orders above to preview Design 03.</p>';return}
+ page.innerHTML=Array.from({length:total},(_,i)=>renderSheet(orders.slice(i*capacity,i*capacity+capacity),i+1,total,el('day').value,capacity)).join('');
 }
 async function load(){
  if(loading)return;loading=true;el('reload').disabled=true;
@@ -77,8 +140,17 @@ el('reload').onclick=load;
 el('search').oninput=renderChoices;
 el('onlyOpen').onchange=renderChoices;
 el('day').onchange=renderPages;
+el('perPage').onchange=renderPages;
+el('fillPages').onclick=()=>{
+ const count=Number(el('sheetCount').value);
+ if(!Number.isSafeInteger(count)||count<1)return;
+ const cap=count*pageSize();
+ if(selected.size>cap)return alert('More orders already selected than this page limit. Clear selection or choose more pages.');
+ for(const o of visible()){if(selected.size>=cap)break;selected.add(o.workNo)}
+ renderChoices();renderPages();
+};
 el('all').onclick=()=>{visible().forEach(o=>selected.add(o.workNo));renderChoices();renderPages()};
 el('none').onclick=()=>{selected.clear();renderChoices();renderPages()};
-el('print').onclick=()=>{if(!selected.size)return alert('Select at least one Work Order before printing.');if(!all.length)return alert('Cloud data must be loaded first.');window.print()};
+el('print').onclick=()=>{if(!selected.size)return alert('Select at least one Work Order before printing.');if(loading||!all.length)return alert('Wait until the current cloud data loads.');if(!validDay(el('day').value))return alert('Select a valid plant date.');window.print()};
 load();
 })();
