@@ -122,6 +122,7 @@ function mount(el){
   if(mode==='work'){const d=$('cfmPersonDashboardDept');if(d){d.value='';d.dispatchEvent(new Event('change',{bubbles:true}));}}
   root.querySelector('[data-cfm-open="'+mode+'"]')?.click();
  });
+ window.CFM_FACTORY_MOTION?.mount(root.querySelector('.cfmHomeTitle')||feedback);
  paint();
 }
 function showPane(mode){
