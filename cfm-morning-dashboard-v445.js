@@ -461,6 +461,99 @@ async function refresh(){
  const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),18000);
  try{const [s,work]=await Promise.all([cloudFetch(ctrl.signal),loadProgress(ctrl.signal).catch(()=>null)]);if(!s||!validState(s.payload))throw Error('Invalid Cloud snapshot');const progress=work?.progress??null;employeeSnapshot=s.payload;personSource={records:work?.records||[],orders:s.payload.pending,people:s.payload.departmentWork};personError=!work;syncEmployeeForm();paintDailyPeople();data=calculate(s.payload,progress);commandData=commandSummary(data.rows,progress);paintCommand();paintFactoryQueue(factoryQueueCounts(s.payload,progress));lastRead=new Date().toLocaleString('en-IN',{timeZone:'Asia/Kolkata'});render();status.textContent='LIVE • '+lastRead+' IST · V'+s.version+(progress?'':' · Production plan unavailable')}catch(e){employeeSnapshot=null;personSource=null;personError=true;syncEmployeeForm();paintDailyPeople();commandData=null;paintCommand();paintFactoryQueue(null);status.textContent='Cloud read failed'+(lastRead?' · STALE: '+lastRead:'')+' · Refresh to retry';if(!lastRead)$('cfm445Rows').innerHTML='<tr><td colspan="9">Live figures unavailable.</td></tr>'}finally{clearTimeout(timer);busy=false}
 }
+
+function printableWorkOrders(payload){
+ const rows=A(payload?.pending),counts=new Map();
+ for(const r of rows){const id=key(r?.workNo);if(id)counts.set(id,(counts.get(id)||0)+1)}
+ return rows.filter(r=>r&&counts.get(key(r.workNo))===1&&!r.archived&&!['ARCHIVED','CANCELLED','CANCELED'].includes(N(r.status)))
+ .sort((a,b)=>T(b.workNo).localeCompare(T(a.workNo),undefined,{numeric:true}));
+}
+function workOrderPrintHTML(w,logo=''){
+ const p=productDetails(w);
+ const fields=[
+ ['Work Order',w.workNo],['Party / Company',w.party],['PO No.',savedPO(w)],['PO Date',w.poDate||w.customerPoDate],
+ ['Order Qty',w.orderQty],['Due Date',w.deliveryDate],['Product',p.description],['Specification',p.spec],
+ ['EFPPL Code',p.code],['Customer Item Code',p.buyerCode],['Cloth',p.cloth],['Roll Width (inch)',p.width],
+ ['Size',p.size],['Micron',p.micron],['Recorded Measurements',p.measurement],
+ ];
+ return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CFM Work Order Summary · ${E(w.workNo)}</title>
+ <style>@page{size:A4 portrait;margin:12mm}*{box-sizing:border-box}body{margin:0;color:#111;font:13px/1.35 Arial,sans-serif}header{display:flex;align-items:center;gap:12px;border-bottom:2px solid #222;padding:0 0 8px;margin:0 0 10px}img{width:80px;height:46px;object-fit:contain;background:white}h1{font-size:19px;margin:4px 0 0}table{width:100%;border-collapse:collapse}th,td{text-align:left;vertical-align:top;padding:6px 8px;border:1px solid #999;overflow-wrap:anywhere}th{width:30%;background:#eee}td{white-space:pre-wrap}tr{break-inside:avoid}.toolbar{margin:0 0 10px}@media screen{body{max-width:210mm;margin:12px auto;padding:12px}}@media print{.toolbar{display:none}}</style>
+ </head><body><div class="toolbar"><button type="button" onclick="window.print()">Print / Save as PDF</button></div>
+ <header>${logo?'<img src="'+E(logo)+'" alt="Eagle logo">':''}<div><b>Eagle Filtration Product Pvt. Ltd.</b><h1>Work Order Summary</h1></div></header>
+ <table><tbody>${fields.map(([label,value])=>'<tr><th scope="row">'+E(label)+'</th><td>'+E(T(value)||'Not recorded')+'</td></tr>').join('')}</tbody></table></body></html>`;
+}
+function mountUnifiedPrintCenter(root){
+ const dialog=document.createElement('dialog');
+ dialog.id='cfmUnifiedPrintCenter';dialog.setAttribute('aria-labelledby','cfmPrintCenterTitle');
+ dialog.innerHTML=`<style>
+ #cfmUnifiedPrintCenter{width:min(660px,calc(100% - 20px));max-height:88dvh;overflow:auto;padding:0;border:1px solid #bfd3c5;border-radius:12px;background:#fff;color:#203d31;font:13px system-ui}
+ #cfmUnifiedPrintCenter::backdrop{background:#20372a66}
+ #cfmUnifiedPrintCenter header{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid #d3e3da;background:#f2f8f4}
+ #cfmUnifiedPrintCenter h2,#cfmUnifiedPrintCenter h3{margin:0;color:#163f30;font-size:16px}#cfmUnifiedPrintCenter h3{font-size:13px;margin:0 0 6px}
+ #cfmUnifiedPrintCenter main{padding:11px 13px}#cfmUnifiedPrintCenter section+section{margin-top:12px}
+ #cfmUnifiedPrintCenter .cfmPrintGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+ #cfmUnifiedPrintCenter :is(button,a){box-sizing:border-box;border:1px solid #bed1c8;background:#fff;color:#174c39;min-height:36px;padding:6px 8px;border-radius:7px;font:700 12px system-ui;text-align:left;text-decoration:none;cursor:pointer}
+ #cfmUnifiedPrintCenter .cfmPrintGrid :is(button,a){width:100%;min-height:48px}#cfmUnifiedPrintCenter :is(button,a):hover{background:#e9f4ed}#cfmUnifiedPrintCenter :is(button,a):focus-visible{outline:2px solid #226c50;outline-offset:2px}
+ #cfmUnifiedPrintCenter small{display:block;font-size:11px;font-weight:400;color:#4b675b;margin-top:2px}
+ #cfmUnifiedPrintCenter #cfmPrintWOPicker{border:1px solid #c9ddd1;border-radius:8px;background:#f4f9f6;margin:7px 0;padding:8px}
+ #cfmUnifiedPrintCenter #cfmPrintWOSelect{box-sizing:border-box;width:100%;min-height:37px;margin:3px 0 6px;font:13px system-ui}
+ #cfmUnifiedPrintCenter p{margin:6px 0 0;font-size:12px}#cfmUnifiedPrintCenter [hidden]{display:none!important}
+ </style>
+ <header><h2 id="cfmPrintCenterTitle">Print Center</h2><button type="button" id="cfmPrintMenuClose">Close</button></header>
+ <main><section><h3>Production</h3><div class="cfmPrintGrid">
+ <button type="button" data-print-action="wo">Work Order Summary<small>Select WO · A4 / PDF</small></button>
+ <a target="_top" href="./cutting-print-live.html?v=190">Live Cutting Register<small>Select work orders · current A4 layout</small></a>
+ <button type="button" data-print-action="person">Daily Person Work<small>Employee-wise · date and department</small></button>
+ <a target="_top" href="./department-dashboard.html?rev=employee-daily#pcombined">Combined Department Plan<small>Open Daily Work → Compact A4</small></a>
+ </div><div id="cfmPrintWOPicker" hidden><label for="cfmPrintWOSelect">Select Work Order</label><select id="cfmPrintWOSelect"><option value="">Select Work Order</option></select><button type="button" data-print-action="previewWo">Preview Work Order A4</button></div></section>
+ <section><h3>Packing &amp; Billing</h3><div class="cfmPrintGrid">
+ <button type="button" data-print-action="packing">Packing Slip + Bundle Labels<small>Open slip preview or reprint</small></button>
+ <button type="button" data-print-action="eagle">Eagle Stitch Label<small>85 × 45 mm / A4</small></button>
+ <button type="button" data-print-action="docs">Bill / Challan Pending<small>Pending-document report · not an invoice</small></button>
+ <button type="button" data-print-action="reports">More Print Reports<small>Cutting, stock, dispatch, batch and date ranges</small></button>
+ </div></section><p id="cfmPrintMenuStatus" role="status" aria-live="polite"></p></main>`;
+ document.body.append(dialog);
+ const clickTarget=selector=>{const node=document.querySelector(selector);if(!node)throw Error('Print tool is still loading. Try again.');return node};
+ const launch=document.createElement('button');launch.id='cfmUnifiedPrintLaunch';launch.type='button';launch.textContent='Print Center';
+ root.querySelector('.cfmFactoryHeaderActions').prepend(launch);
+ launch.onclick=()=>{if(!dialog.open){$('cfmPrintMenuStatus').textContent='';dialog.showModal()}};
+ $('cfmPrintMenuClose').onclick=()=>dialog.close();
+ dialog.addEventListener('click',e=>{
+  const action=e.target.closest('[data-print-action]')?.dataset.printAction;
+  if(!action)return;
+  const status=$('cfmPrintMenuStatus');status.textContent='';
+  try{
+   if(action==='wo'){
+    const sel=$('cfmPrintWOSelect'),current=sel.value,orders=printableWorkOrders(employeeSnapshot);
+    if(!orders.length)throw Error('No verified Work Orders loaded. Refresh the dashboard first.');
+    sel.replaceChildren(new Option('Select Work Order',''),...orders.map(w=>new Option(T(w.workNo)+' · '+T(w.party)+(savedPO(w)?' · PO '+savedPO(w):''),T(w.workNo))));
+    if(orders.some(w=>T(w.workNo)===current))sel.value=current;
+    $('cfmPrintWOPicker').hidden=false;sel.focus();return;
+   }
+   if(action==='previewWo'){
+    const selected=$('cfmPrintWOSelect').value,w=printableWorkOrders(employeeSnapshot).find(x=>T(x.workNo)===selected);
+    if(!w)throw Error('Select a verified Work Order first.');
+    const popup=window.open('','_blank');if(!popup)throw Error('Allow pop-ups to open the print preview.');
+    const logo=new URL('./icons/eagle-logo.svg?v=161',document.baseURI).href;
+    popup.document.open();popup.document.write(workOrderPrintHTML(w,logo));popup.document.close();return;
+   }
+   if(action==='person'){
+    dialog.close();
+    $('cfmPersonDashboard').scrollIntoView({block:'start'});
+    const date=$('cfmPersonDashboardDate');date.focus({preventScroll:true});return;
+   }
+   if(action==='docs'){
+    const card=clickTarget('#view-print button[onclick="printDocsPending()"]');
+    dialog.close();
+    if(typeof window.showView==='function')window.showView('print');else clickTarget('#nav button[data-view="print"]').click();
+    card.scrollIntoView({block:'center'});card.focus({preventScroll:true});return;
+   }
+   const target=action==='packing'?'#packSlipOpen': action==='eagle'?'#woLabelLaunch':action==='reports'?'#rpOpen':'';
+   if(target){const btn=clickTarget(target);dialog.close();btn.click();}
+  }catch(err){status.textContent=err.message;}
+ });
+}
+
 function mountFinalHome(host){
  if($('cfmFinalFront'))return;
  const style=document.createElement('style');style.id='cfmFinalHomeStyle';style.textContent="#view-dashboard.cfmFinalHome.active{display:flex!important;flex-direction:column;gap:9px}\n#view-dashboard.cfmFinalHome #cfmFinalFront{order:-1000;margin:0!important;background:#fff;border:1px solid #cfdae1;border-radius:15px;box-shadow:0 8px 30px #18334613;overflow:hidden;display:block!important;color:#203746}\n#cfmFinalFront .cfmHomeTitle{background:#12394b;color:white;padding:clamp(14px,2vw,24px);display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}\n#cfmFinalFront .cfmHomeTitle h2{margin:3px 0 0!important;color:white!important;font-size:clamp(22px,3vw,31px)!important;line-height:1.12}\n#cfmFinalFront .cfmHomeTitle small{color:#cae4ed;letter-spacing:.12em;font-weight:800}\n#cfmFinalFront .cfmHomeTitle button{border:1px solid #8db3c3;background:#20495b;color:#fff;border-radius:7px;padding:8px 10px;cursor:pointer}\n#cfmFinalFront .cfmHomeTabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;padding:9px;background:#ecf3f6}\n#cfmFinalFront .cfmHomeTabs button{min-height:40px;border:1px solid #becfd8;border-radius:8px;background:#fff;color:#183d4b;font-weight:750;padding:5px;cursor:pointer}\n#cfmFinalFront .cfmHomeTabs button[aria-pressed=true]{background:#11685f;color:#fff;border-color:#11685f}\n#cfmFinalFront .cfmHomePane{padding:12px 14px 16px}\n#cfmFinalFront [hidden]{display:none!important}\n#cfmFinalFront .cfmHomePane h3{font-size:17px;margin:0 0 5px;color:#184052}\n#cfmFinalFront .cfmHomePane p{margin:3px 0 9px;font-size:13px}\n#cfmFinalFront .cfmHomeGrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;margin:9px 0}\n#cfmFinalFront .cfmHomeGrid a{display:block;min-height:58px;border:1px solid #c9dddd;border-radius:9px;padding:9px;color:#174b49!important;background:#f1f8f7;text-decoration:none;font-size:12px}\n#cfmFinalFront .cfmHomeGrid a b{display:block;font-size:15px;margin-bottom:2px}\n#view-dashboard.cfmFinalHome[data-cfm-mode=work]>:not(#cfmFinalFront),#view-dashboard.cfmFinalHome[data-cfm-mode=production]>:not(#cfmFinalFront):not(#cfm445Morning),#view-dashboard.cfmFinalHome[data-cfm-mode=dispatch]>:not(#cfmFinalFront):not(#mdPanel),#view-dashboard.cfmFinalHome[data-cfm-mode=tools]>:is(#mdPanel,#cfm445Morning){display:none!important}\n#view-dashboard.cfmFinalHome #cfm445Start{display:none!important}\n#cfmFinalFront .cfmQuickTools{margin:12px 0 0;padding:12px 0 3px;border-top:1px solid #d8e6e8}#cfmFinalFront .cfmDailyTools{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}#cfmFinalFront .cfmDailyTools button{cursor:pointer;text-align:left;border:1px solid #c9dce6;background:#f2f7fa;color:#173c51;border-radius:9px;font:inherit;min-height:50px;padding:7px 9px}#cfmFinalFront .cfmDailyTools b,#cfmFinalFront .cfmDailyTools small{display:block}#cfmFinalFront .cfmDailyTools small{margin-top:2px;color:#436170;font-size:11px}#cfmDailyToolStatus:empty{display:none}@media(max-width:620px){#cfmFinalFront .cfmDailyTools{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:620px){#cfmFinalFront .cfmHomeTabs,#cfmFinalFront .cfmHomeGrid{grid-template-columns:repeat(2,minmax(0,1fr))}#cfmFinalFront .cfmHomePane{padding:10px}#cfmFinalFront .cfmHomeTitle{padding:12px}}\n\nhtml body{--factory-ink:#241441;--factory-deep:#29164b;--factory-brand:#5730a3;--factory-light:#f4f0fb;--factory-line:#d8cdeb}\nbody.cfmFactoryTheme{background:#f7f5fb!important;color:var(--factory-ink)}\nbody.cfmFactoryTheme .topbar{background:#2a1747!important;border-bottom:1px solid #542b89!important}\nbody.cfmFactoryTheme .nav{background:#2d1b50!important}\nbody.cfmFactoryTheme .nav button.active{background:#643cb4!important;color:#fff!important}\nbody.cfmFactoryTheme .btn-primary{background:#5934a0!important;border-color:#5934a0!important;color:#fff!important}\nbody.cfmFactoryTheme input:focus-visible,body.cfmFactoryTheme button:focus-visible,body.cfmFactoryTheme a:focus-visible{outline:2px solid #8864cc;outline-offset:2px}\n#view-dashboard.cfmFinalHome #cfmFinalFront{background:#fff;border-color:#d8cdeb;color:#241441;box-shadow:0 8px 24px #29164b12}\n#cfmFinalFront .cfmHomeTitle{background:#2b174d;padding:14px 17px}\n#cfmFinalFront .cfmHomeTitle h2{font-size:clamp(24px,4vw,36px)!important}\n#cfmFinalFront .cfmHomeTitle small{color:#e1cffd}\n.cfmFactoryHeaderActions{display:flex;gap:6px;flex-wrap:wrap}\n#cfmFinalFront .cfmFactoryHeaderActions :is(a,button){border:1px solid #ae94dc;background:#3b2364;color:#fff!important;border-radius:8px;padding:7px 9px;font:700 12px system-ui;text-decoration:none}\n#cfmFinalFront .cfmHomeTabs{background:#f0eaf9}\n#cfmFinalFront .cfmHomeTabs button{border-color:#d7cbea;color:#36224e}\n#cfmFinalFront .cfmHomeTabs button[aria-pressed=true]{background:#5730a3;border-color:#5730a3;color:white}\n#cfmFinalFront .cfmHomePane h3{color:#2c184c;font-size:19px;border-left:4px solid #7842cc;padding-left:8px}\n#cfmFactoryStatus{font-size:12px;color:#52436b}\n.cfmFactoryQueue{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0}\n.cfmFactoryQueue a{display:grid;grid-template-columns:34px minmax(0,1fr) auto 12px;align-items:center;gap:8px;padding:8px 10px;min-height:54px;text-decoration:none!important;color:#261540!important;background:#fcfbff;border:1px solid #d9cfed;border-radius:11px;box-sizing:border-box}\n.cfmFactoryQueue a:hover{background:#f3ecfe}\n.cfmFactoryQueue b{font-size:15px}\n.cfmQueueIcon{display:grid;place-items:center;width:33px;height:33px;border-radius:8px;background:#eee5fc;color:#482585}\n.cfmQueueIcon svg,#cfmFinalFront .cfmDailyTools svg{width:22px;height:22px}\n.cfmQueueCount{font-size:11px;white-space:nowrap;color:white;background:#6034ae;border-radius:999px;padding:5px 8px;font-weight:780}\n.cfmQueueArrow{color:#503084;font-size:22px;font-weight:750;line-height:1}\n#cfmFinalFront .cfmQuickTools{border-color:#e1d6f2}\n#cfmFinalFront .cfmDailyTools button{border-color:#d9ccec;color:#2d194e;background:#fcfbff;display:grid;grid-template-columns:27px minmax(0,1fr);column-gap:6px;align-items:center}\n#cfmFinalFront .cfmDailyTools button svg{grid-row:span 2;color:#542b97}\n#cfmFinalFront .cfmDailyTools small{color:#64577a}\n#cfmFinalFront .cfmFactoryFoot{font-size:11px;color:#615477}\n@media(max-width:650px){.cfmFactoryQueue{grid-template-columns:1fr}#cfmFinalFront .cfmHomeTitle{padding:12px}.cfmFactoryQueue b{font-size:14px}}\nbody.cfmFactoryTheme{--factory-ink:#183043;--factory-deep:#132c3d;--factory-brand:#0b6270;--factory-light:#edf6f7;--factory-line:#cfdee4;background:#f1f5f7!important;color:#183043}\nbody.cfmFactoryTheme .topbar{background:#132c3d!important;border-bottom:1px solid #1c4b60!important}\nbody.cfmFactoryTheme .nav{background:#172e3e!important}\nbody.cfmFactoryTheme .nav button.active{background:#0b6070!important;color:#fff!important}\nbody.cfmFactoryTheme .btn-primary{background:#0b6070!important;border-color:#0b6070!important;color:#fff!important}\nbody.cfmFactoryTheme :is(button,a,input):focus-visible{outline-color:#0a8490}\n#view-dashboard.cfmFinalHome #cfmFinalFront{background:#fff;border-color:#cedde4;color:#183043;box-shadow:0 8px 24px #18304310}\n#cfmFinalFront .cfmHomeTitle{background:#132c3d}\n#cfmFinalFront .cfmHomeTitle small{color:#d6e5ec}\n#cfmFinalFront .cfmFactoryHeaderActions :is(a,button){background:#1d4154;border-color:#7595a6}\n#cfmFinalFront .cfmHomeTabs{background:#e9eff3}\n#cfmFinalFront .cfmHomeTabs button{color:#244658;border-color:#c8d6de}\n#cfmFinalFront .cfmHomeTabs button[aria-pressed=true]{background:#0c6471;border-color:#0c6471;color:#fff}\n#cfmFinalFront .cfmHomePane h3,#cfmFinalFront .cfmQuickTools h3{color:#173b4b;border-left:none;padding-left:0;font-size:18px;margin:0 0 5px}\n#cfmFinalFront .cfmQuickTools{margin:0;padding:10px 14px;border-top:0;border-bottom:1px solid #d6e3e8}\n#cfmFinalFront .cfmDailyTools button{border-color:#cddde4;color:#193849;background:#f8fbfc}\n#cfmFinalFront .cfmDailyTools button svg{color:#0a6672}\n#cfmFinalFront .cfmDailyTools small,#cfmFactoryStatus,#cfmFinalFront .cfmFactoryFoot{color:#4d6879}\n.cfmFactoryQueue a{background:#f8fbfc;border-color:#d1dfe6;color:#193849!important}\n.cfmFactoryQueue a:hover{background:#eaf5f6}\n.cfmQueueCount{background:#0a6874}\n.cfmQueueIcon{background:#dceef0;color:#0b626e}\n.cfmQueueArrow{color:#24576a}\n#view-dashboard.cfmFinalHome[data-cfm-mode=dispatch]:not(.cfmCommandLegacyOpen)>#mdPanel{display:none!important}\n.cfmCommandSplit{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(260px,1fr);gap:10px}\n.cfmCommandCard{min-width:0;border:1px solid #d0dfe6;border-radius:10px;padding:11px;background:#fcfdfe;color:#193849}\n.cfmCommandHead{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}\n.cfmCommandHead p,.cfmCommandCard>p{margin:2px 0 8px!important;color:#486575;font-size:12px!important}\n.cfmCommandSearch{display:grid;gap:2px;font-size:11px}\n.cfmCommandSearch input{border:1px solid #adbfcb;border-radius:7px;background:#fff;color:#193849;padding:6px;font:inherit}\n.cfmCommandScroll{overflow:auto;max-height:54vh}\n.cfmCommandScroll table{width:100%;border-collapse:collapse;min-width:280px;font:13px system-ui}\n.cfmCommandScroll :is(th,td){padding:7px 6px;text-align:right;border-bottom:1px solid #d7e3e8;white-space:nowrap}\n.cfmCommandScroll :is(th,td):first-child{text-align:left;white-space:normal}\n.cfmCommandScroll th{background:#e5eef2;position:sticky;top:0}\n.cfmCommandScroll td:last-child b,.cfmCommandPill{background:#f9ead4;color:#744817;padding:3px 6px;border-radius:5px;font-weight:750}\n.cfmCommandScroll td small{display:block;color:#54707f;max-width:200px;font-size:11px}\n.cfmCommandActions{display:flex;gap:5px;flex-wrap:wrap;margin:8px 0}\n.cfmCommandActions button{border:1px solid #b3cbd4;background:#fff;color:#184a59;border-radius:7px;padding:6px 8px;font:700 11px system-ui;cursor:pointer}\n.cfmCommandActions button[aria-pressed=true]{background:#e3f3f4;border-color:#458592}\n.cfmCommandBreakdown{margin:8px 0}\n.cfmCommandBreakdown div{display:flex;justify-content:space-between;gap:8px;padding:8px 0;border-top:1px solid #dce7ea}\n.cfmCommandBreakdown dd{margin:0;font-weight:750}\n.cfmCommandPlanLink{margin-top:12px!important}\n@media(max-width:850px){.cfmCommandSplit{grid-template-columns:1fr}}\n@media(max-width:560px){.cfmCommandCard{padding:8px}.cfmCommandScroll table{font-size:11px}.cfmCommandScroll :is(th,td){padding:5px 4px}}\n";document.head.append(style);
@@ -522,7 +615,7 @@ function mountFinalHome(host){
   if(typeof window.CFM_SYNC_REVIEW_V427?.open==='function')window.CFM_SYNC_REVIEW_V427.open();
   else {open('tools');$('cfmSync427Open')?.click();}
  });
- document.body.classList.add('cfmFactoryTheme');host.classList.add('cfmFinalHome');host.prepend(root);mountDailyPeople(root);open('dispatch');
+ document.body.classList.add('cfmFactoryTheme');host.classList.add('cfmFinalHome');host.prepend(root);mountDailyPeople(root);mountUnifiedPrintCenter(root);open('dispatch');
 }
 function mount(){
  const host=$('view-dashboard');if(!host||$('cfm445Morning'))return;
