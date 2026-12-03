@@ -47,11 +47,16 @@ label.check input{width:19px;height:19px;margin:0;flex:none}
 .cfm-target-editor p{margin:0 0 7px;font-size:11px;color:#526b61}
 .cfm-target-grid{display:grid;grid-template-columns:minmax(90px,2fr) minmax(58px,1fr) minmax(58px,1fr);gap:6px;margin:4px 0}
 .cfm-target-grid b{font-size:11px}.cfm-target-grid input{width:100%;min-width:0;margin:0;padding:5px}
+.cfm-target-editor [data-ct-source]{font-weight:700;color:#285440}
+.cfm-target-editor .cfm-target-review{display:flex;align-items:center;gap:6px;margin-top:8px;color:#704b12;background:#fff3d5;padding:6px;border-radius:5px;font-size:12px}
+.cfm-target-editor .cfm-target-review[hidden]{display:none}
+.cfm-target-editor .cfm-target-review input{width:auto;margin:0;flex:0 0 auto}
+[data-target-host]{grid-column:1/-1}
 </style>
 <link rel="stylesheet" href="./cfm-standalone-compact-v346.css?v=346">
 <script src="./cfm-efppl-master-v330.js?v=439" defer></script>
 <script src="./cfm-fast-eagle-measurements-v417.js?v=417" defer></script>
-<script src="./cfm-cut-target-sizes.js?v=wo-target-v1"></script>
+<script src="./cfm-cut-target-sizes.js?v=eagle-auto-v2"></script>
 </head><body>
 <header><h1>EAGLE CFM • Fast Work Order</h1><p>No heavy ERP dashboard • Direct Cloud Save • V417</p></header>
 <main>
@@ -72,7 +77,7 @@ label.check input{width:19px;height:19px;margin:0;flex:none}
 <p class="note">Every item becomes one Work Order. Choose SRL only if required; actual roll width and estimated meter are displayed for verification.</p>
 </section>
 <section>
-<label class="check"><input type="checkbox" id="verified">I verified Party, PO, Product, Cloth, Width and Quantity. Do not generate duplicate Work Orders.</label>
+<label class="check"><input type="checkbox" id="verified">I verified Party, PO, Product, Cloth, Width, Quantity and any Cutting Target Sizes. Do not generate duplicate Work Orders.</label>
 <div class="actions"><button type="submit" class="primary" id="save" disabled>Save Work Orders to Live Cloud</button><a class="btn secondary" href="./index.html">Back to Main ERP</a></div>
 <div id="saveStatus" class="status" role="status" aria-live="polite">Select Party and complete your Work Order details.</div>
 <div id="verifyActions" class="actions" style="display:none"><button type="button" class="secondary" id="recheck">↻ Verify Existing Work Order (no re-save)</button></div>
@@ -144,6 +149,8 @@ function updateMeasurement(row){
  let body=box.querySelector('[data-measure-text]');
  if(!body){body=document.createElement('div');body.dataset.measureText='1';box.append(body)}
  body.textContent=(m.measurementStatus==='READY'?'✓ ':m.measurementStatus==='VERIFY'?'⚠ ':'')+m.measurementAuto+' · '+m.measurementSource;
+ const product=row.querySelector('[data-desc]')?.value,details=row.querySelector('[data-extra]')?.value;
+ window.CFM_TARGET_SIZES?.applyEagle(row.querySelector('[data-target-host]'),{description:product,description2:details},{code:value,status:m.measurementStatus,measurement:m.measurementAuto});
  return m;
 }
 function populateEagleCodes(row){

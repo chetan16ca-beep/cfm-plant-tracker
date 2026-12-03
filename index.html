@@ -621,7 +621,7 @@ window.addEventListener('message',async function(event){
     };
     sessionStorage.setItem('cfm-fast-po-import-v341',JSON.stringify(transfer));
     reply(event.source,true,'Opening Fast Work Order with '+rows.length+' verified PO lines. Fill cloth/width and save after review.');
-    location.assign(new URL('./fast-work-order.html?v=wo-target-v1',location.href).href);
+    location.assign(new URL('./fast-work-order.html?v=eagle-auto-v2',location.href).href);
   }catch(e){fail('Could not open Fast Work Order: '+(e.message||e))}
 });
 })();

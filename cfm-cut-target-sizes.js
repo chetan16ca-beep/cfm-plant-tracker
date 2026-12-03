@@ -50,16 +50,123 @@ function joinForPrint(order,fallback,verifiedTargets){
   return {part,size:verifiedTargets.get(norm(part))||''};
  });
 }
+
+const alias={
+ COL:'Collar',COLLAR:'Collar',BOT:'Bottom',BOTTOM:'Bottom',
+ DIWAL:'Filter',WALL:'Filter','FILTER BODY':'Filter',FILTER:'Filter',
+ DOME:'Dome',PATTA:'Patta',PATTI:'Patti','DOME / PATTA':'Dome / Patta',ROPE:'Rope','ROPE / PIPE':'Rope / Pipe',
+ DIA:'Dia',FINGER:'Finger',TOPLA:'Topla',KONA:'Kona',
+ 'TOP CLOTH':'Top cloth','BOTTOM CLOTH':'Bottom cloth',
+ '1ST JOINT':'1st Joint','2ND JOINT':'2nd Joint','1ST LAYER':'1st Layer','2ND LAYER':'2nd Layer','3RD LAYER':'3rd Layer'
+};
+const own=(obj,k)=>Object.hasOwn(obj,k)?obj[k]:undefined;
+const partKey=v=>norm(own(alias,norm(v))||v);
+function deriveMasterTargets(text){
+ const seen=new Map(),conflicts=new Set();
+ for(const piece of txt(text).split(/[|;\n]+/)){
+  const x=piece.trim().match(/^([^:]{1,44}):\s*(\d{1,6}(?:\.\d{1,4})?|\.\d{1,4})\s*(in(?:ch(?:es)?)?\b|["″])?\s*[x×]\s*(\d{1,6}(?:\.\d{1,4})?|\.\d{1,4})\s*(in(?:ch(?:es)?)?\b|["″])?\s*$/i);
+  if(!x||Number(x[2])<=0||Number(x[4])<=0)continue;
+  const label=norm(x[1]);
+  const base=label.replace(/\s*-\s*\d+(?:\.\d+)?(?:\s*\+\s*\d+(?:\.\d+)?)*$/,'');
+  const part=own(alias,label)||own(alias,base);if(!part)continue;
+  const k=partKey(part),previous=seen.get(k);
+  const candidate={part,lengthIn:x[2],widthIn:x[4],review:!x[5]||label!==base};
+  if(previous&&(previous.lengthIn!==candidate.lengthIn||previous.widthIn!==candidate.widthIn)){conflicts.add(k);continue}
+  if(!previous||previous.review&&!candidate.review)seen.set(k,candidate);
+ }
+ return {rows:[...seen].filter(([k])=>!conflicts.has(k)).map(([,pair])=>pair),conflicts:conflicts.size};
+}
+const hostState=new WeakMap();
+const getLines=host=>Array.from(host.querySelectorAll('[data-ct-line]'));
+function controls(line){return {part:line.querySelector('[data-ct-part]'),lengthIn:line.querySelector('[data-ct-length]'),widthIn:line.querySelector('[data-ct-width]')}}
+function draftNeedsReview(line){
+ const state=line.cfmAutoTarget;
+ if(!state?.review)return false;
+ const f=controls(line);
+ return Boolean(txt(f.lengthIn.value)||txt(f.widthIn.value))&&!(line.cfmEdited?.has('lengthIn')&&line.cfmEdited?.has('widthIn'));
+}
+function reviewVisibility(host){
+ const box=host.querySelector('[data-ct-review-row]');
+ if(!box)return;
+ box.hidden=!getLines(host).some(draftNeedsReview);
+ if(box.hidden)host.querySelector('[data-ct-confirm]').checked=false;
+}
+function removeUntouchedAuto(lines){
+ for(const line of lines){
+  const old=line.cfmAutoTarget;if(!old)continue;
+  const f=controls(line),edits=line.cfmEdited||new Set(),manualDims=edits.has('lengthIn')&&edits.has('widthIn');
+  for(const k of ['part','lengthIn','widthIn']){
+   if(!edits.has(k)&&f[k].value===old[k]&&(k!=='part'||!manualDims)){
+    f[k].value=k==='part'&&!edits.size?f[k].dataset.suggested||'':'';
+    if(k==='part'&&f[k].value==='')f[k].dataset.suggested='';
+   }
+  }
+  line.cfmAutoTarget=null;
+  if(!edits.size)line.cfmEdited=new Set();
+ }
+}
+function applyEagle(host,order,master){
+ if(!host)return;
+ mount(host);
+ const code=norm(master?.code),state=hostState.get(host)||{};
+ const status=norm(master?.status),measurement=txt(master?.measurement),lines=getLines(host);
+ const signature=JSON.stringify([code,status,measurement]);
+ if(state.signature!==signature){
+  const codeChanged=!!state.code&&state.code!==code;
+  removeUntouchedAuto(lines);
+  host.querySelector('[data-ct-confirm]').checked=false;
+  suggest(host,order);
+  const parsed=status==='READY'&&code?deriveMasterTargets(measurement):{rows:[],conflicts:0};
+  let used=0,preserved=0;
+  for(const item of parsed.rows){
+   const key=partKey(item.part);
+   const sameLine=lines.find(line=>partKey(controls(line).part.value)===key);
+   if(sameLine&&(sameLine.cfmEdited?.size||txt(controls(sameLine).lengthIn.value)||txt(controls(sameLine).widthIn.value))){preserved++;continue}
+   const destination=sameLine||lines.find(line=>{
+    const f=controls(line);
+    return !line.cfmEdited?.size&&!txt(f.part.value)&&!txt(f.lengthIn.value)&&!txt(f.widthIn.value);
+   })||lines.find(line=>{
+    const f=controls(line);
+    return !line.cfmEdited?.size&&!line.cfmAutoTarget&&f.part.value===f.part.dataset.suggested&&!txt(f.lengthIn.value)&&!txt(f.widthIn.value)
+     &&!parsed.rows.some(other=>partKey(other.part)===partKey(f.part.value));
+   });
+   if(!destination)continue;
+   const f=controls(destination);
+   if(destination.cfmEdited?.size||txt(f.lengthIn.value)||txt(f.widthIn.value)){preserved++;continue}
+   f.part.value=item.part;f.lengthIn.value=item.lengthIn;f.widthIn.value=item.widthIn;
+   destination.cfmAutoTarget=item;used++;
+  }
+  const hint=host.querySelector('[data-ct-source]');
+  if(!code)hint.textContent='Choose Eagle Code for auto sizes, or type your own below.';
+  else if(status==='VERIFY')hint.textContent='Multiple saved variants for '+code+'. Nothing filled automatically. Check the approved drawing or enter sizes manually.';
+  else if(status!=='READY')hint.textContent='No verified sizes for '+code+'. Enter targets manually.';
+  else if(!parsed.rows.length)hint.textContent='No clear part + size pairs for '+code+'. See the saved note below and enter confirmed targets manually.';
+  else{
+   hint.textContent='Eagle '+code+' · '+used+' target '+(used===1?'row':'rows')+' filled'+(preserved?' · manual rows kept':'')+
+    (parsed.conflicts?' · conflicting parts skipped':'')+'.';
+  }
+  if(codeChanged&&lines.some(line=>line.cfmEdited?.size))hint.textContent+=' Verify any manual entries for the new code.';
+  hostState.set(host,{signature,code});
+  reviewVisibility(host);
+ }
+}
+
 function mount(host){
  if(!host||host.dataset.targetEditor)return;
  host.dataset.targetEditor='1';
  host.innerHTML='<section class="cfm-target-editor" aria-label="Cutting Target Size"><h3>Cutting Target Size <small>Inches · optional</small></h3>'+
- '<p>Fill each part’s Length × Width. Saved sizes print on Design 03. Leave a row blank if its size is not confirmed.</p>'+
+ '<p>Check each part’s Length × Width. You can type or edit any target. Saved sizes print on Design 03.</p>'+
+ '<p data-ct-source role="status" aria-live="polite">Choose Eagle Code for auto sizes, or type your own below.</p>'+
  '<div class="cfm-target-grid" aria-hidden="true"><b>Part / Operation</b><b>Length (in)</b><b>Width (in)</b></div>'+
  Array.from({length:5},(_,i)=>'<div class="cfm-target-grid" data-ct-line="'+i+'">'+
  '<input data-ct-part maxlength="32" aria-label="Target part '+(i+1)+'" placeholder="Part '+(i+1)+'">'+
  '<input data-ct-length maxlength="11" inputmode="decimal" aria-label="Target length '+(i+1)+' in inches" placeholder="L">'+
- '<input data-ct-width maxlength="11" inputmode="decimal" aria-label="Target width '+(i+1)+' in inches" placeholder="W"></div>').join('')+'</section>';
+ '<input data-ct-width maxlength="11" inputmode="decimal" aria-label="Target width '+(i+1)+' in inches" placeholder="W"></div>').join('')+
+ '<label class="cfm-target-review" data-ct-review-row hidden><input type="checkbox" data-ct-confirm> I checked the suggested part names, inches and Length × Width order.</label></section>';
+ for(const line of getLines(host)){
+  line.cfmEdited=new Set();
+  for(const [name,field] of Object.entries(controls(line)))field.addEventListener('input',()=>{line.cfmEdited.add(name);reviewVisibility(host)});
+ }
 }
 function suggest(host,order){
  if(!host)return;
@@ -67,7 +174,7 @@ function suggest(host,order){
  const lines=Array.from(host.querySelectorAll('[data-ct-line]'));
  for(const [i,line] of lines.entries()){
   const field=line.querySelector('[data-ct-part]'),length=line.querySelector('[data-ct-length]'),width=line.querySelector('[data-ct-width]');
-  if(length.value.trim()||width.value.trim())continue;
+  if(line.cfmEdited?.has('part')||length.value.trim()||width.value.trim())continue;
   if(!field.value.trim()||field.value===field.dataset.suggested){
    field.value=labels[i]||'';field.dataset.suggested=field.value;
   }
@@ -75,10 +182,12 @@ function suggest(host,order){
 }
 function collect(host){
  if(!host||host.dataset.targetEditor!=='1')throw Error('Cutting Target Size fields are not ready. Reload Work Order before saving.');
- const rows=Array.from(host.querySelectorAll('[data-ct-line]')).map((line,i)=>({slot:i,
+ const lines=getLines(host);
+ if(lines.some(draftNeedsReview)&&!host.querySelector('[data-ct-confirm]').checked)throw Error('Check the suggested Cutting Target Sizes and tick the inch and L × W confirmation below the size table.');
+ const rows=lines.map((line,i)=>({slot:i,
   part:line.querySelector('[data-ct-part]').value,lengthIn:line.querySelector('[data-ct-length]').value,widthIn:line.querySelector('[data-ct-width]').value
  }));
  return normalizeRows(rows,{strict:true});
 }
-root.CFM_TARGET_SIZES={partsFor,normalizeRows,joinForPrint,mount,suggest,collect};
+root.CFM_TARGET_SIZES={partsFor,normalizeRows,joinForPrint,deriveMasterTargets,mount,suggest,applyEagle,collect};
 })(typeof window==='undefined'?globalThis:window);
