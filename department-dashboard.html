@@ -21,7 +21,13 @@ async function load(){try{const r=await fetch(URL,{headers:{apikey:KEY,Authoriza
 <style>
 #planner input,#planner select,#planner button{font:inherit;padding:8px;border-radius:6px;border:1px solid #bdcbd6}#planner button{cursor:pointer;background:#126484;color:white;border:0;margin:3px}#planner .task{border:1px solid #d6e2ea;padding:10px;margin:8px 0;border-radius:9px;display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:7px}#planner .task label{display:flex;flex-direction:column;font-size:12px}#planner .task input{width:100%;box-sizing:border-box}#planner .danger{background:#a43d36}#printFrame{position:absolute;width:0;height:0;border:0}
 </style>
-<style>.quickActions{position:sticky;bottom:0;background:#fff;padding:10px;border:1px solid #ddd;z-index:2}.quickActions button{padding:9px;background:#176b89;color:white;border:0;border-radius:6px;margin:3px}</style><div class="quickActions"><button onclick="document.getElementById('psave').click()">Save Work Plan</button><button onclick="document.getElementById('pprint').click()">A4 Print Selected Work</button></div><section id="planner"><h3>Daily Department Work • Order / Ready / Done / Balance</h3><label>Date <input id="pdate" type="date"></label> <label>Department <select id="pdept"><option>Cutting</option><option>Stitching</option><option>Packing</option><option>Delivery</option></select></label><p><label>Pending Work Order <select id="pwo"><option value="">Select WO…</option></select></label> <button id="paddwo">+ Add Selected WO</button> <button id="padd">+ Manual Entry</button></p><div id="ptasks"></div><p><button id="psave">☁ Save / Update Cloud</button> <button id="pload">↻ Load Cloud Plan</button> <button id="pprint">🖨 Department A4 Print</button> <button id="pcombined" type="button">🖨 All 4 Departments · Compact A4</button></p><div id="pstatus" role="status"></div><small>Editing a plan changes only the daily plan, not Cutting, Stitching, Packing, Dispatch, Stock or Bill OK records. Plans are shared across devices when Cloud Save succeeds.</small></section><div id="cfmPrintSheet" aria-label="A4 printable work plan"></div><style>#cfmPrintSheet{display:none}@media print{@page{size:A4 landscape;margin:7mm}html,body{margin:0!important;padding:0!important}body>*:not(#cfmPrintSheet){display:none!important}#cfmPrintSheet{display:block!important;color:#111;font:9px/1.12 Arial;width:100%;break-inside:auto}#cfmPrintSheet table{width:100%;border-collapse:collapse;table-layout:fixed}#cfmPrintSheet th,#cfmPrintSheet td{border:1px solid #555;padding:3px 4px;text-align:left;vertical-align:top;overflow-wrap:anywhere}#cfmPrintSheet th{background:#eee!important}#cfmPrintSheet h2{font-size:13px;margin:0 0 3px}#cfmPrintSheet p{margin:2px 0 5px}#cfmPrintSheet tr{break-inside:avoid;page-break-inside:avoid}#cfmPrintSheet th:nth-child(1){width:9%}#cfmPrintSheet th:nth-child(2){width:23%}#cfmPrintSheet th:nth-child(3){width:38%}#cfmPrintSheet th:nth-child(4){width:8%}#cfmPrintSheet th:nth-child(5){width:8%}#cfmPrintSheet th:nth-child(6){width:7%}#cfmPrintSheet th:nth-child(7){width:7%}}</style>
+<style>.quickActions{position:sticky;bottom:0;background:#fff;padding:10px;border:1px solid #ddd;z-index:2}.quickActions button{padding:9px;background:#176b89;color:white;border:0;border-radius:6px;margin:3px}</style><div class="quickActions"><button onclick="document.getElementById('psave').click()">Save Work Plan</button><button onclick="document.getElementById('pprint').click()">A4 Print Selected Work</button></div><section id="planner"><h3>Daily Department Work • Order / Ready / Done / Balance</h3><label>Date <input id="pdate" type="date"></label> <label>Department <select id="pdept"><option>Cutting</option><option>Stitching</option><option>Packing</option><option>Delivery</option></select></label><p><label>Pending Work Order <select id="pwo"><option value="">Select WO…</option></select></label> <button id="paddwo">+ Add Selected WO</button> <button id="padd">+ Manual Entry</button></p><div id="ptasks"></div><p><button id="psave">☁ Save / Update Cloud</button> <button id="pload">↻ Load Cloud Plan</button> <button id="pprint">🖨 Department A4 Print</button> <button id="pcombined" type="button">🖨 All 4 Departments · Compact A4</button></p><div id="pstatus" role="status"></div><small>Editing a plan changes only the daily plan, not Cutting, Stitching, Packing, Dispatch, Stock or Bill OK records. Plans are shared across devices when Cloud Save succeeds.</small></section><section id="cfmShiftReview" style="max-width:1380px;margin:12px auto;padding:14px">
+<h3 style="margin:0 0 6px">5 PM Shift Review · Cutting &amp; Stitching</h3>
+<p style="margin:4px 0">Choose a work date below in the Daily Work Plan. Review saved assigned and done quantities, then enter today's total once per WO.</p>
+<button type="button" id="shiftRefresh" class="primary">Open / Refresh Shift Review</button>
+<button type="button" id="shiftNotify">Enable Desktop Alert</button>
+<p id="shiftStatus" role="status" aria-live="polite"></p><div id="shiftRows"></div>
+<small>Alert: 5:00 PM India time when this ERP dashboard is open and browser notifications are allowed.</small></section><div id="cfmPrintSheet" aria-label="A4 printable work plan"></div><style>#cfmPrintSheet{display:none}@media print{@page{size:A4 landscape;margin:7mm}html,body{margin:0!important;padding:0!important}body>*:not(#cfmPrintSheet){display:none!important}#cfmPrintSheet{display:block!important;color:#111;font:9px/1.12 Arial;width:100%;break-inside:auto}#cfmPrintSheet table{width:100%;border-collapse:collapse;table-layout:fixed}#cfmPrintSheet th,#cfmPrintSheet td{border:1px solid #555;padding:3px 4px;text-align:left;vertical-align:top;overflow-wrap:anywhere}#cfmPrintSheet th{background:#eee!important}#cfmPrintSheet h2{font-size:13px;margin:0 0 3px}#cfmPrintSheet p{margin:2px 0 5px}#cfmPrintSheet tr{break-inside:avoid;page-break-inside:avoid}#cfmPrintSheet th:nth-child(1){width:9%}#cfmPrintSheet th:nth-child(2){width:23%}#cfmPrintSheet th:nth-child(3){width:38%}#cfmPrintSheet th:nth-child(4){width:8%}#cfmPrintSheet th:nth-child(5){width:8%}#cfmPrintSheet th:nth-child(6){width:7%}#cfmPrintSheet th:nth-child(7){width:7%}}</style>
 <script>
 (function(){
 const $=id=>document.getElementById(id), fields=[['wo','Work Order'],['party','Company'],['product','Product / Work'],['qty','Ready Qty'],['worker','Worker'],['done','Done Qty'],['pending','Balance Qty'],['remark','Remark']], plan=$('ptasks'),status=t=>$('pstatus').textContent=t;
@@ -134,7 +140,7 @@ $('pcombined').onclick=async()=>{
 
 // Quick Save updates only the selected work order on the selected day.
 // A stale device cannot overwrite another device's newly saved daily plan.
-async function saveOneDailyDone(date,dept,wo,done){
+async function saveOneDailyDone(date,dept,wo,done,keepAssigned=false){
  const query='?plan_date=eq.'+encodeURIComponent(date)+'&department=eq.'+encodeURIComponent(dept);
  const cloud=await fetch(URL,{headers:{apikey:KEY,Authorization:'Bearer '+KEY,'x-cfm-key':'EAGLE-CFM-28'},cache:'no-store'});
  if(!cloud.ok)throw Error('Cannot check current Work Order (HTTP '+cloud.status+')');
@@ -158,7 +164,9 @@ async function saveOneDailyDone(date,dept,wo,done){
  const dailyBefore=Math.max(0,num(prior?.[5]));
  const ready=Math.min(num(w.orderQty),autoReady(w,dept)+dailyBefore);
  if(done>ready)throw Error('Today Done Qty exceeds available '+dept+' qty ('+ready+')');
- const updated=[wo,w.party||'',w.description||'',ready,prior?.[4]||'',done,ready-done,prior?.[7]||''];
+ const planQty=keepAssigned&&prior?Number(prior[3]):ready;
+ if(!Number.isSafeInteger(planQty)||planQty<done)throw Error('Done Qty exceeds the saved assigned qty');
+ const updated=[wo,w.party||'',w.description||'',planQty,prior?.[4]||'',done,planQty-done,prior?.[7]||''];
  const plan=prior?rows.map(r=>r===prior?updated:r):[...rows,updated];
  const updatedAt=new Date().toISOString();
  let endpoint, options;
@@ -195,6 +203,103 @@ document.getElementById('list').addEventListener('click',async e=>{
  }catch(err){b.textContent='Retry Save';status(err.message+'. No save has been confirmed.')}
  finally{b.disabled=false;if(b.textContent==='Saving…')b.textContent='Save'}
 });
+
+const shiftDateTime=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+function shiftClock(now=new Date()){
+ const p=Object.fromEntries(shiftDateTime.formatToParts(now).map(x=>[x.type,x.value]));
+ return {date:p.year+'-'+p.month+'-'+p.day,hour:Number(p.hour),minute:Number(p.minute)};
+}
+function shiftSummarize(records){
+ if(!Array.isArray(records))throw Error('Saved plan data unavailable');
+ const names=['Cutting','Stitching'];
+ return names.map(name=>{
+  const plans=records.filter(r=>r.department===name);
+  if(plans.length>1||(plans.length&&!Array.isArray(plans[0].plan)))throw Error(name+' plan needs review');
+  const seen=new Set();
+  const rows=(plans[0]?.plan||[]).map(r=>{
+   const wo=String(r[0]||'').trim(),a=Number(r[3]),d=Number(r[5]||0);
+   if(!wo||seen.has(wo)||!Number.isSafeInteger(a)||!Number.isSafeInteger(d)||a<0||d<0)throw Error(name+' has a work order that needs review');
+   seen.add(wo);return {wo,party:String(r[1]||''),assigned:a,done:d,left:Math.max(0,a-d),review:d>a};
+  });
+  const sum=k=>rows.reduce((s,r)=>s+r[k],0);
+  return {name,rows,assigned:sum('assigned'),done:sum('done'),left:sum('left')};
+ });
+}
+async function shiftFetch(date){
+ const r=await fetch(api+'?plan_date=eq.'+encodeURIComponent(date)+'&select=department,plan', {headers:hdr(),cache:'no-store'});
+ if(!r.ok)throw Error('Cloud review is unavailable (HTTP '+r.status+')');
+ return shiftSummarize(await r.json());
+}
+const shiftMessage=(data)=>data.map(x=>x.name+': '+(x.rows.length?x.assigned+' assigned, '+x.done+' done, '+x.left+' left':'no saved plan')).join(' | ');
+const shiftStatus=t=>$('shiftStatus').textContent=t;
+let shiftViewing='',shiftAttempt=false,shiftPageNotified='',shiftLoadId=0,shiftSaveBusy=false;
+async function shiftLoad(date=$('pdate').value){
+ if(!date)return shiftStatus('Choose a work date first.');
+ if(shiftSaveBusy)return;
+ const id=++shiftLoadId;
+ shiftStatus('Loading the saved shift plan for '+date+'…');
+ try {
+  const data=await shiftFetch(date);
+  if(id!==shiftLoadId)return;
+  shiftViewing=date;
+  $('shiftRows').innerHTML=data.map(g=>'<h4>'+esc(g.name)+' · '+(g.rows.length?g.assigned+' assigned / '+g.done+' done / '+g.left+' left':'No saved plan')+'</h4>'+
+   (g.rows.length?'<table><thead><tr><th>WO</th><th>Company</th><th>Assigned</th><th>Saved Done</th><th>Left</th><th>Today Done</th><th>Save</th></tr></thead><tbody>'+
+   g.rows.map(r=>'<tr data-dept="'+esc(g.name)+'" data-wo="'+esc(r.wo)+'"><td>'+esc(r.wo)+'</td><td>'+esc(r.party)+'</td><td>'+r.assigned+'</td><td>'+r.done+'</td><td>'+r.left+'</td><td>'+(r.review?'Review: Done exceeds assigned':'<input inputmode="numeric" min="0" step="1" type="number" value="'+r.done+'" aria-label="Today Done for '+esc(r.wo)+'" style="width:65px">')+'</td><td>'+(r.review?'':'<button class="primary shiftSave" type="button">Save WO</button>')+'</td></tr>').join('')+'</tbody></table>':'')).join('');
+  shiftStatus('Cloud review: '+date+'. Enter today’s total, not an extra quantity.');
+ }catch(e){if(id===shiftLoadId){shiftViewing='';$('shiftRows').replaceChildren();shiftStatus(e.message);}}
+}
+$('shiftRefresh').onclick=()=>shiftLoad();
+$('shiftRows').addEventListener('click',async e=>{
+ const b=e.target.closest('.shiftSave');if(!b||!shiftViewing||shiftSaveBusy)return;
+ const tr=b.closest('tr'), input=tr.querySelector('input'), raw=input.value.trim(), qty=Number(raw);
+ if(!raw||!Number.isSafeInteger(qty)||qty<0)return shiftStatus('Enter a whole Today Done Qty.');
+ const assigned=Number(tr.children[2].textContent);
+ if(Number.isFinite(assigned)&&qty>assigned)return shiftStatus('Today Done cannot exceed the saved assigned qty ('+assigned+').');
+ const date=shiftViewing;shiftSaveBusy=true;b.disabled=true;shiftStatus('Saving '+tr.dataset.wo+'…');
+ try{
+  const r=await saveOneDailyDone(date,tr.dataset.dept,tr.dataset.wo,qty,true);
+  state=r.nextState;
+  shiftSaveBusy=false;await shiftLoad(date);
+  shiftStatus((r.unchanged?'Already saved: ':'Saved to Cloud: ')+tr.dataset.wo+' · '+tr.dataset.dept+' · '+qty+' done on '+date+'.');
+ }catch(e){shiftStatus(e.message+'. No save has been confirmed.')}
+ finally{shiftSaveBusy=false;b.disabled=false}
+});
+const shiftEnabledKey='cfm-shift-review-enabled';
+const shiftSentKey='cfm-shift-review-5pm-date';
+const shiftStored=k=>{try{return localStorage.getItem(k)}catch(_){return null}};
+const shiftSet=(k,v)=>{try{localStorage.setItem(k,v);return true}catch(_){return false}};
+function shiftOpen(date){
+ if($('pdate').value!==date){$('pdate').value=date;}
+ $('cfmShiftReview').scrollIntoView({block:'start',behavior:'smooth'});
+ return shiftLoad(date);
+}
+async function shiftNotifyIfDue(){
+ if(shiftAttempt||!('Notification' in window)||Notification.permission!=='granted'||shiftStored(shiftEnabledKey)!=='yes')return;
+ const clock=shiftClock();
+ if(clock.hour<17||shiftPageNotified===clock.date||shiftStored(shiftSentKey)===clock.date)return;
+ shiftAttempt=true;
+ try{
+  const data=await shiftFetch(clock.date);
+  if(shiftStored(shiftSentKey)===clock.date)return;
+  const alert=new Notification('CFM · 5 PM Shift Review',{body:shiftMessage(data),tag:'cfm-shift-review-'+clock.date});
+  alert.onclick=()=>{window.focus();alert.close();void shiftOpen(clock.date);};
+  shiftPageNotified=clock.date;shiftSet(shiftSentKey,clock.date);
+ }catch(_){/* The next timer or opening the review can retry. Do not display stale totals. */}
+ finally{shiftAttempt=false}
+}
+$('shiftNotify').onclick=async()=>{
+ if(!('Notification' in window))return shiftStatus('Desktop alerts are not supported in this browser. Use Open / Refresh Shift Review.');
+ try{
+  if(await Notification.requestPermission()!=='granted')return shiftStatus('Notifications are not allowed. You can still open the shift review here.');
+  if(!shiftSet(shiftEnabledKey,'yes'))return shiftStatus('This browser could not remember the alert preference.');
+  shiftStatus('5 PM desktop alert enabled on this browser while the dashboard stays open.');
+  await shiftNotifyIfDue();
+ }catch(_){shiftStatus('Could not enable desktop alerts on this browser.');}
+};
+setInterval(()=>void shiftNotifyIfDue(),60000);
+window.addEventListener('focus',()=>void shiftNotifyIfDue());
+void shiftNotifyIfDue();
+
 const oldRender=render;render=function(){oldRender();refreshOrders()};refreshOrders();
 })();
 </script><style id="cfm-clear-daily-work">
