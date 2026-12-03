@@ -56,6 +56,10 @@
    const order=qty(x.orderQty), shipped=actualDispatch(x,day);
    if(order!==null&&order>0&&shipped===order&&seen.get(wo)===1)continue;
    const row={wo:x.workNo,party:x.party,product:x.description,order,cut:null,stitch:null,pack:null,waiting:null,ready:null,shipped,deliveryPlan:prior.get('Delivery|'+wo)??null,notes:[]};
+   if(['DISPATCHED','DELIVERED'].includes(normalize(x.status))||['DISPATCHED','DELIVERED'].includes(normalize(x.dispatchStatus))){
+    row.reviewOnly=true;row.notes.push('Marked dispatched; verify older shipment quantity. Not in active planning.');
+    if(!rows.some(r=>workKey(r.wo)===wo))rows.push(row);continue;
+   }
    if(seen.get(wo)!==1){row.notes.push('Duplicate WO; review before planning');if(rows.some(r=>workKey(r.wo)===wo))continue;rows.push(row);continue;}
    if(order===null||order<1){row.notes.push('Order quantity not verified');rows.push(row);continue;}
    const cuts=totals.get('Cutting|'+wo), stitches=totals.get('Stitching|'+wo), packs=totals.get('Packing|'+wo), delivery=totals.get('Delivery|'+wo);
@@ -131,12 +135,13 @@
    ['Work Order','Company / Product','Order Qty','Cutting Balance','Ready for Stitching','Ready for Packing','Packed, Not Dispatched','Actual Dispatched','Dispatch Balance','Prior Delivery Plan Done*','Review'].forEach(x=>{const th=make('th',x);th.scope='col';heading.append(th);});
    thead.append(heading);table.append(thead);
    const tbody=make('tbody');
-   for(const row of rows){
+   for(const row of rows.filter(r=>!r.reviewOnly)){
     const line=make('tr');
     [row.wo,[row.party,row.product].filter(Boolean).join(' · '),row.order,row.cut,row.stitch,row.pack,row.ready,row.shipped,row.waiting,row.deliveryPlan,row.notes.join('; ')].forEach(x=>line.append(make('td',x??'—')));
     tbody.append(line);
    }
    table.append(tbody);tableWrap.replaceChildren(table,make('small','* Prior Delivery Plan Done is planning history, not proof of shipment. Dispatch Balance = Order Qty minus actual dispatch, including pieces still in production. Check labels and dispatch documents before sending.'));
+   const review=rows.filter(r=>r.reviewOnly);if(review.length){const detail=make('details'),list=make('ul');detail.append(make('summary',review.length+' older dispatched WOs · records to verify (not in plan)'),list);review.forEach(r=>list.append(make('li',r.wo+' · '+(r.shipped===null?'no verified dispatch quantity':'recorded '+r.shipped+' of '+(r.order??'—')))));tableWrap.append(detail);}
   }
   const dateLabel=make('label','Plan date (India) '), datePicker=make('select');
   const today=make('option','Today'), tomorrow=make('option','Tomorrow');
@@ -154,7 +159,8 @@
     if(request!==token)return;
     const cutoff=datePicker.value==='tomorrow'?day:nextDay();
     const rows=build(snapshot,plans,cutoff,{deliveryPlanDay:day});draw(rows);
-    status.textContent=rows.length?rows.length+' open work orders · checked '+new Date().toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata'})+' IST':'No open work orders in the verified Cloud snapshot.';
+    const active=rows.filter(r=>!r.reviewOnly).length;
+    status.textContent=active?active+' open work orders · checked '+new Date().toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata'})+' IST':'No open work orders in the verified Cloud snapshot.';
    }catch(err){
     if(request!==token)return;
     tableWrap.replaceChildren();status.textContent='Plan not ready: '+(err?.message||'Could not load Cloud data.');

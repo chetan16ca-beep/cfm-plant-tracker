@@ -68,7 +68,7 @@ async function load(){try{const r=await fetch(URL,{headers:{apikey:KEY,Authoriza
 <div id="ptasks"></div><p id="flowEmpty" class="flow-note" hidden>No matching work orders.</p>
 <details id="pSavedDetails"><summary id="pSavedTitle">Saved entries</summary><div id="pSavedRows" style="max-height:240px;overflow:auto"></div></details>
 <details id="flowTools"><summary>Other Tools</summary><div class="flow-tools-row"><label>Pending Work Order <select id="pwo"><option value="">Select WO…</option></select></label><button type="button" id="paddwo">Add Selected WO</button><button type="button" id="padd">Manual Entry</button><button type="button" id="psave">Save Full Plan</button><button type="button" id="pprint">Department A4</button></div><small>Use full plan only for manual planning adjustments. Daily Done saves one work order at a time.</small></details>
-</section><section id="cfmNextDayPlan"></section><script defer src="./cfm-next-day-plan.js?v=1"></script><section id="cfmShiftReview" style="max-width:1380px;margin:12px auto;padding:14px">
+</section><section id="cfmNextDayPlan"></section><script defer src="./cfm-next-day-plan.js?v=2"></script><section id="cfmShiftReview" style="max-width:1380px;margin:12px auto;padding:14px">
 <h3 style="margin:0 0 6px">5 PM Shift Review · Cutting &amp; Stitching</h3>
 <p style="margin:4px 0">Choose a work date below in the Daily Work Plan. Review saved assigned and done quantities, then enter today's total once per WO.</p>
 <button type="button" id="shiftRefresh" class="primary">Open / Refresh Shift Review</button>
