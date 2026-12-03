@@ -124,6 +124,7 @@ function applyText(text,sourceFile=null){
  if(typeof window.cfmPOAfterParse==='function')window.cfmPOAfterParse(result);
  const missing=result.found.filter(x=>x.qty===null).length;
  const warnings=[...(result.warnings||[])];
+ if(window.cfmPOIncompleteSource)warnings.push(window.cfmPOIncompleteSource);
  if(!result.party&&!$('party').value)warnings.push('Party name needs manual entry');
  if(!result.po&&!$('po').value)warnings.push('PO number needs manual entry');
  if(!result.date&&!$('date').value)warnings.push('PO date needs manual entry');
@@ -132,7 +133,7 @@ function applyText(text,sourceFile=null){
  status((result.profile?result.profile+' • ':'')+'Text extracted ('+result.lines+' lines). Found '+result.found.length+' possible products. '+(warnings.length?'CHECK: '+warnings.join('; ')+'. ':'')+'Always verify against original PO.',Boolean(warnings.length));
  // Prepare a review-only Work Order draft when critical fields were extracted.
  // Do not tick buyer verification and never save Work Orders automatically.
- const complete=!result.needsReview&&result.found.length>0&&result.found.every(x=>Number.isSafeInteger(x.qty)&&x.qty>0);
+ const complete=!window.cfmPOIncompleteSource&&!result.needsReview&&result.found.length>0&&result.found.every(x=>Number.isSafeInteger(x.qty)&&x.qty>0);
  if(complete&&$('party').value.trim()&&$('po').value.trim()&&$('date').value){
   setTimeout(()=>{
    const button=$('poGenerate');
@@ -184,7 +185,7 @@ async function pdfRead(file){
  if(lib.GlobalWorkerOptions)lib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
  const pdf=await withTimeout(lib.getDocument({data:await file.arrayBuffer()}).promise,45000,'PDF opening');
  let all='',ocrPages=0;const pageWarnings=[];
- const count=Math.min(pdf.numPages,8);
+ const count=Math.min(pdf.numPages,24);
  for(let i=1;i<=count;i++){
   status('Reading PDF page '+i+' / '+count+'…');
   const page=await pdf.getPage(i),tc=await page.getTextContent();
@@ -224,7 +225,7 @@ async function pdfRead(file){
   all+='\n=== PO PAGE '+i+' ===\n'+pageText+'\n';
  }
  if(pdf.numPages>count)pageWarnings.push('Only the first '+count+' of '+pdf.numPages+' pages were read. Check all remaining pages.');
- return {text:all,ocrPages,pages:pdf.numPages,pageWarnings};
+ return {text:all,ocrPages,pages:pdf.numPages,readPages:count,pageWarnings};
 }
 const summary=document.createElement('div');
 summary.className='warn';summary.style.margin='10px 0';
@@ -251,6 +252,9 @@ btn.onclick=async()=>{
   const source=isPdf?await pdfRead(file):{text:await recognizeImage(file),pages:1,ocrPages:1};
   if($('poFile').files[0]!==file)return;
   $('recognized').value=source.text;
+  const embeddedPageCounts=[...source.text.matchAll(/\bPAGE\s*(?:NO\.?\s*)?\d{1,2}\s*(?:OF|\/)\s*(\d{1,2})\b/ig)].map(m=>Number(m[1]));
+  const expectedPages=Math.max(source.pages,...embeddedPageCounts);
+  window.cfmPOIncompleteSource=expectedPages>(source.readPages||source.pages)?'Incomplete PO: '+(source.readPages||source.pages)+' of '+expectedPages+' pages available. Upload the full original PO PDF before transferring.':'';
   if(!source.text.replace(/\W/g,'').length)throw Error('No text could be read. Take a brighter, sharper image; or enter PO details manually.');
   const result=applyText(source.text,file);
   const extra=' • '+source.pages+' page(s) • '+source.ocrPages+' OCR page(s)'+(source.ocrPages?' • Compare OCR codes, sizes and quantities with the original.':'');
