@@ -15,14 +15,55 @@ function productCell(r){
  const d=productDetails(r),field=(label,v)=>'<div class="cfm446Field"><span>'+label+'</span> '+E(v||'Not recorded')+'</div>';
  return '<div class="cfm446Product">'+E(d.description||'Not recorded')+'</div>'+field('EFPPL Code',d.code)+field('Specification',d.spec)+field('Size',d.size)+field('Micron',d.micron)+field('Cloth quality',d.cloth)+field('Roll width (inch)',d.width)+(d.buyerCode?field('Buyer item code',d.buyerCode):'')+(d.measurement?'<details><summary>Recorded measurements</summary><div style="white-space:pre-wrap">'+E(d.measurement)+'</div></details>':'');
 }
-function calculate(p){
+const depts=['Cutting','Stitching','Packing','Delivery'];
+const key=wo=>N(wo).replace(/^CFM[- ]*(?=\d)/,'');
+function readProgress(records){
+ const totals=new Map(),seen=new Set();
+ for(const rec of records){
+  if(!depts.includes(rec.department)||!Array.isArray(rec.plan))continue;
+  for(const row of rec.plan){
+   if(!Array.isArray(row)||!key(row[0]))continue;
+   const id=key(row[0]),ref=rec.plan_date+'|'+rec.department+'|'+id;
+   const done=Number(row[5]??0),prior=totals.get(id)||{};
+   if(seen.has(ref)||!Number.isSafeInteger(done)||done<0)prior[rec.department]=null;
+   else if(prior[rec.department]!==null)prior[rec.department]=(prior[rec.department]||0)+done;
+   seen.add(ref);totals.set(id,prior);
+  }
+ }
+ return totals;
+}
+function progressOf(r,progress){
+ if(!progress)return null;
+ const row=progress.get(key(r.workNo))||{},order=Number(r.orderQty),cut=Math.max(Number(r.cutQty||0),row.Cutting??0);
+ const values=[row.Cutting===null?null:cut,...['Stitching','Packing','Delivery'].map(d=>row[d]===undefined?0:row[d])];
+ const [c,st,pk,d]=values.map(v=>Number.isSafeInteger(order)&&Number.isSafeInteger(v)&&v>=0&&v<=order?v:null);
+ return {c,st,pk,d,left:d===null?null:order-d,missingStitch:st!==null&&pk!==null&&pk>st,packingReview:d!==null&&pk!==null&&d>pk};
+}
+async function loadProgress(signal){
+ const ds=Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).map(x=>[x.type,x.value]));
+ const day=ds.year+'-'+ds.month+'-'+ds.day,records=[];
+ for(let offset=0;;offset+=200){
+  const params=new URLSearchParams({select:'plan_date,department,plan',plan_date:'lte.'+day,order:'plan_date.asc,department.asc',limit:'200',offset:String(offset)});
+  const r=await fetch(CLOUD_URL+'/rest/v1/cfm_department_daily_plans?'+params,{headers:cloudHeaders(),cache:'no-store',signal});
+  if(!r.ok)throw Error('Department plan '+r.status);
+  const page=await r.json();if(!Array.isArray(page))throw Error('Invalid department plan');
+  records.push(...page);if(page.length<200)return readProgress(records);
+ }
+}
+function stageCell(stage){
+ if(!stage)return '<small>Production plan unavailable</small>';
+ const v=n=>n===null?'Review':E(n);
+ const st=stage.missingStitch?'Review':v(stage.st);
+ return '<small style="display:block;white-space:nowrap">Cut '+v(stage.c)+' · Stitch '+st+'<br>Pack '+v(stage.pk)+' · Delivery Plan '+v(stage.d)+'<br><b>Delivery Left '+v(stage.left)+'</b>'+(stage.packingReview?'<br>Packing needs review':'')+'</small>';
+}
+function calculate(p,progress=null){
  const rows=[],seen=new Set();
  for(const r of A(p.pending)){
   if(r.archived||['ARCHIVED','CANCELLED','CANCELED'].includes(N(r.status)))continue;
-  const id=N(r.workNo),order=Number(r.orderQty),cut=Number(r.cutQty||0);
+  const id=key(r.workNo),order=Number(r.orderQty),stage=progressOf(r,progress),cut=stage?.c??Number(r.cutQty||0);
   if(!id||seen.has(id)||!Number.isSafeInteger(order)||order<1||!Number.isFinite(cut)||cut<0||cut>order){rows.push({r,review:'Invalid or duplicate WO / quantity',cutPending:null,dispatchPending:null,bill:null,challan:null});continue}seen.add(id);
   const closed=N(r.status)==='DISPATCHED'||!!r.dispatchDoneAt;
-  const cutPending=closed?0:r.cutEntryPending?null:Math.max(0,order-cut);
+  const cutPending=closed?0:(r.cutEntryPending||stage?.c===null)?null:Math.max(0,order-cut);
   let dispatchPending=null,actual=null,bill=null,challan=null,review=[];
   if(cutPending===null)review.push('Cutting quantity needs review');
   try{
@@ -42,7 +83,7 @@ function calculate(p){
     else if(type==='BILL')bill=s.remaining;else challan=s.remaining;
    }catch(e){review.push(type+' request review')}
   }
-  rows.push({r,order,cutPending,actual,dispatchPending,bill,challan,review:[...new Set(review)].join('; ')});
+  rows.push({r,order,stage,cutPending,actual,dispatchPending,bill,challan,review:[...new Set(review)].join('; ')});
  }
  const totals={cutWO:0,cutQty:0,dispatchWO:0,dispatchQty:0,billWO:0,billQty:0,challanWO:0,challanQty:0,review:0};
  for(const x of rows){for(const [k,f] of [['cut','cutPending'],['dispatch','dispatchPending'],['bill','bill'],['challan','challan']])if(x[f]>0){totals[k+'WO']++;totals[k+'Qty']+=x[f]}if(x.review)totals.review++}
@@ -55,10 +96,10 @@ function render(){
  const metrics=[['CUTTING PENDING',t.cutWO,t.cutQty,'CUT'],['DISPATCH PENDING',t.dispatchWO,t.dispatchQty,'DISPATCH'],['BILL REQUEST BAL.',t.billWO,t.billQty,'BILL'],['CHALLAN REQUEST BAL.',t.challanWO,t.challanQty,'CHALLAN']];
  $('cfm445Metrics').innerHTML=metrics.map(([label,wo,qty,k])=>'<button type="button" data-filter="'+k+'" aria-pressed="'+(filter===k)+'"><small>'+label+'</small><strong>'+qty+' <small>Nos.</small></strong><span>'+wo+' Work Orders</span></button>').join('');
  $('cfm445Review').textContent=t.review+' WO require verification';$('cfm445Review').hidden=!t.review;
- const q=N($('cfm445Search').value),match=x=>filter==='CUT'?x.cutPending>0:filter==='DISPATCH'?x.dispatchPending>0:filter==='BILL'?x.bill>0:filter==='CHALLAN'?x.challan>0:filter==='REVIEW'?!!x.review:x.cutPending>0||x.dispatchPending>0||x.bill>0||x.challan>0||!!x.review;
+ const q=N($('cfm445Search').value),match=x=>filter==='CUT'?x.cutPending>0:filter==='DISPATCH'?x.dispatchPending>0:filter==='BILL'?x.bill>0:filter==='CHALLAN'?x.challan>0:filter==='REVIEW'?!!x.review:filter==='PRODUCTION'?Number.isSafeInteger(x.order):x.cutPending>0||x.dispatchPending>0||x.bill>0||x.challan>0||!!x.review;
  const filtered=rows.filter(match).filter(x=>!q||N([x.r.workNo,x.r.party,x.r.poNo,x.r.description,x.r.description2,x.r.cloth,x.r.itemCode,x.r.efpplCode].join(' ')).includes(q)).sort((a,b)=>T(a.r.deliveryDate||'9999').localeCompare(T(b.r.deliveryDate||'9999'))||T(a.r.workNo).localeCompare(T(b.r.workNo),undefined,{numeric:true}));
  const visible=showAll?filtered:filtered.slice(0,10),val=x=>x===null||x===undefined?'VERIFY':E(x);
- $('cfm445Rows').innerHTML=visible.map(x=>'<tr><td><b>'+E(x.r.workNo)+'</b><br>'+E(x.r.party)+'<br><small>PO: '+E(x.r.poNo||'Awaited')+'</small></td><td>'+productCell(x.r)+'</td><td>'+val(x.order)+'</td><td>'+val(x.cutPending)+'</td><td>'+val(x.actual)+'</td><td><b>'+val(x.dispatchPending)+'</b></td><td>'+val(x.bill)+'</td><td>'+val(x.challan)+'</td><td>'+E(x.r.deliveryDate||'—')+(x.review?'<br><small>'+E(x.review)+'</small>':'')+'</td></tr>').join('')||'<tr><td colspan="9">No matching pending work.</td></tr>';
+ $('cfm445Rows').innerHTML=visible.map(x=>'<tr><td><b>'+E(x.r.workNo)+'</b><br>'+E(x.r.party)+'<br><small>PO: '+E(x.r.poNo||'Awaited')+'</small></td><td>'+productCell(x.r)+'</td><td>'+'<b>'+val(x.order)+'</b>'+stageCell(x.stage)+'</td><td>'+val(x.cutPending)+'</td><td>'+val(x.actual)+'</td><td><b>'+val(x.dispatchPending)+'</b></td><td>'+val(x.bill)+'</td><td>'+val(x.challan)+'</td><td>'+E(x.r.deliveryDate||'—')+(x.review?'<br><small>'+E(x.review)+'</small>':'')+'</td></tr>').join('')||'<tr><td colspan="9">No matching pending work.</td></tr>';
  $('cfm445Count').textContent=visible.length+' / '+filtered.length+' Work Orders';
  $('cfm445All').hidden=filtered.length<=10;$('cfm445All').textContent=showAll?'Show first 10':'Show all '+filtered.length;
  $('cfm445Filter').value=filter;
@@ -67,18 +108,18 @@ async function refresh(){
  if(busy||document.hidden)return;busy=true;const status=$('cfm445Status');if(!status){busy=false;return}
  status.textContent=lastRead?'Refreshing · previous result '+lastRead:'Reading live database…';
  const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),18000);
- try{const s=await cloudFetch(ctrl.signal);if(!s||!validState(s.payload))throw Error('Invalid Cloud snapshot');data=calculate(s.payload);lastRead=new Date().toLocaleString('en-IN',{timeZone:'Asia/Kolkata'});render();status.textContent='LIVE • '+lastRead+' IST · V'+s.version}catch(e){status.textContent='Cloud read failed'+(lastRead?' · STALE: '+lastRead:'')+' · Refresh to retry';if(!lastRead)$('cfm445Rows').innerHTML='<tr><td colspan="9">Live figures unavailable.</td></tr>'}finally{clearTimeout(timer);busy=false}
+ try{const [s,progress]=await Promise.all([cloudFetch(ctrl.signal),loadProgress(ctrl.signal).catch(()=>null)]);if(!s||!validState(s.payload))throw Error('Invalid Cloud snapshot');data=calculate(s.payload,progress);lastRead=new Date().toLocaleString('en-IN',{timeZone:'Asia/Kolkata'});render();status.textContent='LIVE • '+lastRead+' IST · V'+s.version+(progress?'':' · Production plan unavailable')}catch(e){status.textContent='Cloud read failed'+(lastRead?' · STALE: '+lastRead:'')+' · Refresh to retry';if(!lastRead)$('cfm445Rows').innerHTML='<tr><td colspan="9">Live figures unavailable.</td></tr>'}finally{clearTimeout(timer);busy=false}
 }
 function mount(){
  const host=$('view-dashboard');if(!host||$('cfm445Morning'))return;
  const root=document.createElement('section');root.id='cfm445Morning';
- root.innerHTML='<style>#cfm445Morning{border:1px solid #b8cedd;border-radius:10px;padding:9px;margin:8px 0;background:#fff;color:#183b53;font:13px system-ui}#cfm445Morning *{box-sizing:border-box}#cfm445Morning button,#cfm445Morning select,#cfm445Morning input{border:1px solid #a9bdcc;border-radius:6px;padding:7px;background:white;color:#183b53;font:inherit}#cfm445Metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin:8px 0}#cfm445Metrics button{text-align:left;padding:8px}#cfm445Metrics button[aria-pressed=true]{border:2px solid #17618a;background:#eef7fc}#cfm445Metrics strong,#cfm445Metrics span{display:block}#cfm445Metrics strong{font-size:22px;color:#174b75}#cfm445Metrics small{font-size:10px}#cfm445Morning table{width:100%;border-collapse:collapse;font-size:12px;min-width:840px}#cfm445Morning th,#cfm445Morning td{border:1px solid #ccdbe5;padding:6px;text-align:left;vertical-align:top}#cfm445Morning th{background:#eaf2f7;position:sticky;top:0}#cfm445Morning .cfm446Product{font-weight:750;min-width:225px;overflow-wrap:anywhere;margin-bottom:4px}#cfm445Morning .cfm446Field{font-size:11px;border-top:1px solid #e0e8ee;padding:2px 0;overflow-wrap:anywhere}#cfm445Morning .cfm446Field span{font-weight:700;color:#486779}#cfm445Morning small{color:#486779}#cfm445Morning .cfm445Controls{display:flex;flex-wrap:wrap;gap:5px;align-items:center}</style><div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:16px">DAILY PENDING CONTROL</b><button type="button" id="cfm445Refresh">Refresh</button></div><small id="cfm445Status">Reading live database…</small><div id="cfm445Metrics"></div><button type="button" id="cfm445Review" hidden></button><div class="cfm445Controls"><select id="cfm445Filter"><option value="DISPATCH">Dispatch Pending</option><option value="CUT">Cutting Pending</option><option value="BILL">Bill Request Balance</option><option value="CHALLAN">Challan Request Balance</option><option value="REVIEW">Review</option><option value="ALL">All Pending / Review</option></select><input type="search" id="cfm445Search" placeholder="Company / WO / PO" style="min-width:120px;flex:1"><span id="cfm445Count"></span></div><div style="overflow:auto;max-height:330px;margin-top:6px"><table><thead><tr><th>WO / Company / PO</th><th>Product / Full Specification</th><th>Order Qty</th><th>Cut Bal.</th><th>Actual Sent</th><th>Dispatch Bal.</th><th>Bill Req. Bal.</th><th>Challan Req. Bal.</th><th>Due / Review</th></tr></thead><tbody id="cfm445Rows"><tr><td colspan="9">Loading…</td></tr></tbody></table></div><button type="button" id="cfm445All" hidden>Show all</button><p style="font-size:11px;margin:5px 0 0">Dispatch = recorded packing slips, not bill requests. Bill/Challan balances are separate possible request quantities, not confirmed invoices or mandatory document counts. Uncertain history excluded from totals and listed in Review.</p>';
+ root.innerHTML='<style>#cfm445Morning{border:1px solid #b8cedd;border-radius:10px;padding:9px;margin:8px 0;background:#fff;color:#183b53;font:13px system-ui}#cfm445Morning *{box-sizing:border-box}#cfm445Morning button,#cfm445Morning select,#cfm445Morning input{border:1px solid #a9bdcc;border-radius:6px;padding:7px;background:white;color:#183b53;font:inherit}#cfm445Metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin:8px 0}#cfm445Metrics button{text-align:left;padding:8px}#cfm445Metrics button[aria-pressed=true]{border:2px solid #17618a;background:#eef7fc}#cfm445Metrics strong,#cfm445Metrics span{display:block}#cfm445Metrics strong{font-size:22px;color:#174b75}#cfm445Metrics small{font-size:10px}#cfm445Morning table{width:100%;border-collapse:collapse;font-size:12px;min-width:840px}#cfm445Morning th,#cfm445Morning td{border:1px solid #ccdbe5;padding:6px;text-align:left;vertical-align:top}#cfm445Morning th{background:#eaf2f7;position:sticky;top:0}#cfm445Morning .cfm446Product{font-weight:750;min-width:225px;overflow-wrap:anywhere;margin-bottom:4px}#cfm445Morning .cfm446Field{font-size:11px;border-top:1px solid #e0e8ee;padding:2px 0;overflow-wrap:anywhere}#cfm445Morning .cfm446Field span{font-weight:700;color:#486779}#cfm445Morning small{color:#486779}#cfm445Morning .cfm445Controls{display:flex;flex-wrap:wrap;gap:5px;align-items:center}</style><div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:16px">DAILY PENDING CONTROL</b><button type="button" id="cfm445Refresh">Refresh</button></div><small id="cfm445Status">Reading live database…</small><div id="cfm445Metrics"></div><button type="button" id="cfm445Review" hidden></button><div class="cfm445Controls"><select id="cfm445Filter"><option value="DISPATCH">Dispatch Pending</option><option value="CUT">Cutting Pending</option><option value="PRODUCTION">Production / All WO</option><option value="BILL">Bill Request Balance</option><option value="CHALLAN">Challan Request Balance</option><option value="REVIEW">Review</option><option value="ALL">All Pending / Review</option></select><input type="search" id="cfm445Search" placeholder="Company / WO / PO" style="min-width:120px;flex:1"><span id="cfm445Count"></span></div><div style="overflow:auto;max-height:330px;margin-top:6px"><table><thead><tr><th>WO / Company / PO</th><th>Product / Full Specification</th><th>Order Qty / Production Done</th><th>Cut Bal.</th><th>Actual Sent</th><th>Dispatch Bal.</th><th>Bill Req. Bal.</th><th>Challan Req. Bal.</th><th>Due / Review</th></tr></thead><tbody id="cfm445Rows"><tr><td colspan="9">Loading…</td></tr></tbody></table></div><button type="button" id="cfm445All" hidden>Show all</button><p style="font-size:11px;margin:5px 0 0">Delivery Plan and Delivery Left are planning numbers. Actual Sent / Dispatch Bal. use confirmed dispatch records only. Bill/Challan balances are separate possible request quantities, not confirmed invoices or mandatory document counts. Uncertain history excluded from totals and listed in Review.</p>';
  host.prepend(root);
  $('cfm445Refresh').onclick=refresh;$('cfm445Search').oninput=()=>{showAll=false;render()};$('cfm445Filter').onchange=e=>{filter=e.target.value;showAll=false;render()};$('cfm445All').onclick=()=>{showAll=!showAll;render()};$('cfm445Review').onclick=()=>{filter='REVIEW';showAll=false;render()};$('cfm445Metrics').onclick=e=>{const b=e.target.closest('[data-filter]');if(b){filter=b.dataset.filter;showAll=false;render()}};
  refresh();setInterval(()=>{if(root.getClientRects().length)refresh()},60000);
  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&root.getClientRects().length)refresh()});
 }
-window.CFM_MORNING_V445={calculate,refresh,mount,productDetails,productCell};
+window.CFM_MORNING_V445={calculate,refresh,mount,productDetails,productCell,readProgress,progressOf};
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount);else mount();
 let n=0;const timer=setInterval(()=>{mount();if($('cfm445Morning')||++n>120)clearInterval(timer)},500);
 })();
