@@ -249,31 +249,27 @@ function getPersonReportRows(date,selected=''){
 function employeePrintLabel(r){
  return r.po||(r.poConflict?'Verify WO':'Not recorded');
 }
+
 function personPrintHTML(shown,date,department,logo=''){
- const groups=new Map();
- for(const r of shown){
-  const name=T(r.worker),key=N(name);
-  if(!groups.has(key))groups.set(key,{name,rows:[]});
-  groups.get(key).rows.push(r);
- }
- const body=[...groups.values()].sort((a,b)=>Number(!a.name)-Number(!b.name)||a.name.localeCompare(b.name)).map(group=>
- '<tr class="employee"><th colspan="5" scope="rowgroup">'+E(group.name||'Employee not recorded')+' <span>· '+group.rows.length+' '+(group.rows.length===1?'entry':'entries')+'</span></th></tr>'+
- group.rows.map(r=>'<tr><td>'+E(r.department)+'</td><td>'+E(r.task||'—')+'</td><td>'+E(r.wo||'No Work Order')+'</td><td>'+E(r.wo?employeePrintLabel(r):'—')+'</td><td class="qty">'+E(r.qty)+'</td></tr>').join('')).map(rows=>'<tbody>'+rows+'</tbody>').join('');
+ const entries=shown.map(r=>({r,name:T(r.worker)})).sort((a,b)=>Number(!a.name)-Number(!b.name)||N(a.name).localeCompare(N(b.name)));
+ const missing=entries.filter(x=>!x.name).length;
+ const body=entries.map(({r,name})=>'<tr'+(name?'':' class="unassigned"')+'><td class="worker">'+E(name||'Not recorded')+'</td><td>'+E(r.department)+'</td><td>'+E(r.task||'—')+'</td><td>'+E(r.wo||'No Work Order')+'</td><td>'+E(r.wo?employeePrintLabel(r):'')+'</td><td class="qty">'+E(r.qty)+'</td></tr>').join('');
  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CFM Daily Person Work · ${E(date)}</title><style>
- @page{size:A4 portrait;margin:10mm}*{box-sizing:border-box}body{font:11px/1.32 Arial,sans-serif;color:#111;margin:0}header{border-bottom:2px solid #222;display:flex;align-items:center;gap:12px;padding:0 0 8px;margin:0 0 8px}
- img{width:72px;height:44px;object-fit:contain;background:white}.company{font-weight:700;letter-spacing:.02em}h1{font-size:19px;margin:3px 0 0}
- .meta{display:flex;flex-wrap:wrap;gap:6px 16px;margin:7px 0 8px}table{width:100%;border-collapse:collapse;table-layout:fixed}
- thead{display:table-header-group}th,td{border:0.6px solid #777;padding:4px 5px;text-align:left;vertical-align:top;overflow-wrap:anywhere}
- thead th,.employee th{background:#eee}tr{break-inside:avoid;page-break-inside:avoid}.employee{break-after:avoid;page-break-after:avoid}.employee span{font-size:10px;font-weight:400}.qty{text-align:right;font-weight:700}
- footer{margin-top:12px;break-inside:avoid;line-height:1.5}.toolbar{margin:0 0 10px}.toolbar button{padding:6px 10px}
- @media screen{body{max-width:210mm;margin:12px auto;padding:10px 12px}}@media print{.toolbar{display:none}}
+ @page{size:A4 portrait;margin:10mm}*{box-sizing:border-box}body{font:10.5px/1.28 Arial,sans-serif;color:#192d25;margin:0}header{border-bottom:1.5px solid #254936;display:flex;align-items:center;gap:11px;padding:0 0 6px;margin:0 0 7px}
+ img{width:66px;height:40px;object-fit:contain;background:#fff}.company{font-size:10px;font-weight:700;letter-spacing:.02em}h1{font-size:18px;margin:2px 0}
+ .layout{font-size:8px;font-weight:700;color:#3c5b4c;letter-spacing:.06em;text-transform:uppercase}.meta{display:flex;flex-wrap:wrap;gap:4px 15px;margin:6px 0 8px}table{width:100%;border-collapse:collapse;table-layout:fixed}
+ thead{display:table-header-group}th,td{border:.5px solid #a4aea8;padding:3px 4px;text-align:left;vertical-align:top;overflow-wrap:anywhere}
+ thead th{color:#193c2c;background:#e4eee8;font-size:9.5px;font-weight:700}tbody tr:nth-child(even){background:#f7f9f7}tbody tr.unassigned .worker{color:#4d5550;font-style:italic}tr{break-inside:avoid;page-break-inside:avoid}.worker,.qty{font-weight:700}.qty{text-align:right;font-variant-numeric:tabular-nums}
+ footer{margin-top:10px;break-inside:avoid;line-height:1.5}.toolbar{margin:0 0 10px}.toolbar button{padding:6px 10px}
+ @media screen{body{max-width:210mm;margin:12px auto;padding:10px 12px}}@media print{.toolbar{display:none}thead th,tbody tr{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
  </style></head><body>
  <div class="toolbar"><button type="button" onclick="window.print()">Print / Save as PDF</button></div>
- <header>${logo?'<img src="'+E(logo)+'" alt="Eagle logo">':''}<div><div class="company">Eagle Filtration Product Pvt. Ltd.</div><h1>Daily Person Work Report</h1></div></header>
- <div class="meta"><span><b>Work Date:</b> ${E(date.split('-').reverse().join('/'))}</span><span><b>Department:</b> ${E(department||'All Departments')}</span><span><b>Entries:</b> ${shown.length}</span></div>
- <table><colgroup><col style="width:17%"><col style="width:38%"><col style="width:17%"><col style="width:17%"><col style="width:11%"></colgroup><thead><tr><th>Stage</th><th>Work / Stitching Step</th><th>Work Order</th><th>PO No.</th><th>Done Qty</th></tr></thead>${body}</table>
+ <header>${logo?'<img src="'+E(logo)+'" alt="Eagle logo">':''}<div><div class="company">Eagle Filtration Product Pvt. Ltd.</div><h1>Daily Person Work Report</h1><div class="layout">Compact Table</div></div></header>
+ <div class="meta"><span><b>Work Date:</b> ${E(date.split('-').reverse().join('/'))}</span><span><b>Department:</b> ${E(department||'All Departments')}</span><span><b>Entries:</b> ${entries.length}</span>${missing?'<span><b>Employee not recorded:</b> '+missing+'</span>':''}</div>
+ <table><colgroup><col style="width:15%"><col style="width:13%"><col style="width:33%"><col style="width:14%"><col style="width:17%"><col style="width:8%"></colgroup><thead><tr><th scope="col">Employee</th><th scope="col">Stage</th><th scope="col">Work / Stitching Step</th><th scope="col">Work Order</th><th scope="col">PO No.</th><th scope="col" class="qty">Done Qty</th></tr></thead><tbody>${body}</tbody></table>
  <footer>Prepared by: ____________________ &nbsp; &nbsp; Supervisor: ____________________</footer></body></html>`;
 }
+
 function openPersonDailyPrint(){
  const date=$('cfmPersonDashboardDate').value,department=$('cfmPersonDashboardDept').value;
  const list=getPersonReportRows(date,department);
@@ -441,7 +437,7 @@ function calculate(p,progress=null){
  return {rows,totals};
 }
 window.printDailyCuttingPlan=function(){
- const target=new URL('./cutting-print-live.html?v=design03-open-only',document.baseURI);
+ const target=new URL('./cutting-print-live.html?v=design03-wo-target',document.baseURI);
  const selected=$('printDate')?.value;
  if(selected)target.searchParams.set('date',selected);
  window.top.location.assign(target.href);
@@ -508,7 +504,7 @@ function mountUnifiedPrintCenter(root){
  <header><h2 id="cfmPrintCenterTitle">Print Center</h2><button type="button" id="cfmPrintMenuClose">Close</button></header>
  <main><section><h3>Production</h3><div class="cfmPrintGrid">
  <button type="button" data-print-action="wo">Work Order Summary<small>Select WO · A4 / PDF</small></button>
- <a target="_top" href="./cutting-print-live.html?v=design03-open-only">Live Cutting Register<small>Design 03 · Target and Actual Size</small></a>
+ <a target="_top" href="./cutting-print-live.html?v=design03-wo-target">Live Cutting Register<small>Design 03 · Target and Actual Size</small></a>
  <button type="button" data-print-action="person">Daily Person Work<small>Employee-wise · date and department</small></button>
  <a target="_top" href="./department-dashboard.html?rev=employee-daily#pcombined">Combined Department Plan<small>Open Daily Work → Compact A4</small></a>
  </div><div id="cfmPrintWOPicker" hidden><label for="cfmPrintWOSelect">Select Work Order</label><select id="cfmPrintWOSelect"><option value="">Select Work Order</option></select><button type="button" data-print-action="previewWo">Preview Work Order A4</button></div></section>

@@ -101,7 +101,8 @@ function productParts(o){
 function savedTargetSizes(o){
  const found=new Map();
  const code=normal(o.eagleCode),source=normal(o.measurementSource),status=normal(o.measurementStatus);
- if(!code||source!=='AUTO FROM EAGLE CODE '+code||(status&&status!=='READY'))return found;
+ const verified=source==='AUTO FROM EAGLE CODE '+code||source.startsWith('EXACT EAGLE CODE '+code+' · MASTER ');
+ if(!code||!verified||(status&&status!=='READY'))return found;
  // Use an exact previously verified Eagle-code result only. Supply a target only
  // when the part label, size pair, and inch units are explicit. No guesswork from
  // actual cutting, overall WO dimensions, ambiguous variants or unlabeled values.
@@ -127,9 +128,9 @@ function summaryRow(o,n){
  '<td>'+(prior===null?'—':esc(fmt(prior)))+'</td><td class="hand"><span class="write-line"></span></td><td>'+esc(balance)+'</td></tr>';
 }
 function registerRows(o,n){
- const parts=productParts(o),target=savedTargetSizes(o);
+ const parts=productParts(o),target=savedTargetSizes(o),rows=window.CFM_TARGET_SIZES?.joinForPrint(o,parts,target);
  return '<tbody class="cut-lines" aria-label="Work Order '+esc(o.workNo||ref(n))+'">'+Array.from({length:5},(_,line)=>{
-  const part=parts[line]||'',size=target.get(normal(part))||'';
+  const part=rows?.[line]?.part??parts[line]??'',size=rows?.[line]?.size??target.get(normal(part))??'';
   return '<tr>'+(line===0?'<th scope="rowgroup" rowspan="5" class="ref bigref">'+ref(n)+'</th>':'')+
    '<td class="line-index">'+(line+1)+'</td><td>'+esc(part)+'</td><td class="hand"></td><td class="hand"></td>'+
    '<td class="target">'+esc(size)+'</td><td class="hand"></td><td class="hand"></td><td class="hand"></td><td class="hand"></td></tr>';
@@ -164,6 +165,7 @@ async function load(){
   if(!response.ok)throw Error('Cloud HTTP '+response.status);
   const data=await response.json();const row=data?.[0];if(!Array.isArray(row?.pending))throw Error('Live Work Order list missing');
   const ledger=window.CFM_BILL_DISPATCH_LEDGER;
+  if(typeof window.CFM_TARGET_SIZES?.joinForPrint!=='function')throw Error('Target Size module not loaded. Refresh the page.');
   if(typeof ledger?.summarize!=='function'||!Object.hasOwn(row,'packingSlips')||(row.packingSlips!=null&&!Array.isArray(row.packingSlips)))throw Error('Dispatch history could not be verified');
   all.splice(0,all.length,...row.pending.filter(x=>x&&typeof x==='object'));
   eligible.clear();

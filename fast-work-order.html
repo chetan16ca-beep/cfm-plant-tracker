@@ -40,10 +40,18 @@ label.check{display:flex;gap:9px;align-items:flex-start;margin:12px 0;font-size:
 label.check input{width:19px;height:19px;margin:0;flex:none}
 #savedReceipt{display:none}.pill{font-size:11px;color:#075b83;background:#deeff8;border-radius:20px;padding:6px 9px;font-weight:700}
 @media(max-width:420px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}section{padding:12px}header h1{font-size:18px}input,select{font-size:14px}}
+
+.cfm-target-editor{border:1px solid #c6dad2!important;border-radius:9px!important;background:#f6faf8!important;margin:0!important;padding:9px 10px!important}
+.cfm-target-editor h3{margin:0 0 3px;color:#1b5341;font-size:14px}
+.cfm-target-editor h3 small{font-size:11px;color:#526b61}
+.cfm-target-editor p{margin:0 0 7px;font-size:11px;color:#526b61}
+.cfm-target-grid{display:grid;grid-template-columns:minmax(90px,2fr) minmax(58px,1fr) minmax(58px,1fr);gap:6px;margin:4px 0}
+.cfm-target-grid b{font-size:11px}.cfm-target-grid input{width:100%;min-width:0;margin:0;padding:5px}
 </style>
 <link rel="stylesheet" href="./cfm-standalone-compact-v346.css?v=346">
 <script src="./cfm-efppl-master-v330.js?v=439" defer></script>
 <script src="./cfm-fast-eagle-measurements-v417.js?v=417" defer></script>
+<script src="./cfm-cut-target-sizes.js?v=wo-target-v1"></script>
 </head><body>
 <header><h1>EAGLE CFM • Fast Work Order</h1><p>No heavy ERP dashboard • Direct Cloud Save • V417</p></header>
 <main>
@@ -110,7 +118,7 @@ function rowHtml(i){
  '<button class="eagle-show-all" data-eagle-all type="button">Show all Eagle Codes</button>'+
  '<input data-eagle placeholder="Selected Eagle Code (EFP-P…); manual entry also allowed" autocomplete="off">'+
  '<div class="eagle-hint" data-eagle-count>Measurement Master loading…</div></label>'+
- '<div class="measure-preview" data-measurement data-status="REQUIRED" role="status"><b>Auto Measurements · Selected Eagle Item Code</b>Select an Eagle Code above. Verified size appears here.</div>'+
+ '<div class="full" data-target-host></div><div class="measure-preview" data-measurement data-status="REQUIRED" role="status"><b>Auto Measurements · Selected Eagle Item Code</b>Select an Eagle Code above. Verified size appears here.</div>'+
  '<label>Buyer PO Item Code<input data-buyer placeholder="Optional"></label>'+
  '<label class="full">Active SRL (optional, multiple allowed)<select data-srl multiple size="3"><option value="">Select after Cloth + Width</option></select></label></div></div>';
 }
@@ -208,7 +216,20 @@ function fillProducts(row){
   if(found&&!el.value)el.value=found.code;
  });
 }
-function addItem(){if(locked)return;const i=document.querySelectorAll('[data-item]').length;$('items').insertAdjacentHTML('beforeend',rowHtml(i));const row=$('items').lastElementChild;fillProducts(row);wireEagle(row);renumber()}
+function syncTargetParts(row){
+ const target=window.CFM_TARGET_SIZES,host=row.querySelector('[data-target-host]');
+ if(!target||!host)return;
+ target.mount(host);target.suggest(host,{description:row.querySelector('[data-desc]').value,description2:row.querySelector('[data-extra]').value});
+}
+function addItem(){
+ if(locked)return;const i=document.querySelectorAll('[data-item]').length;
+ $('items').insertAdjacentHTML('beforeend',rowHtml(i));
+ const row=$('items').lastElementChild;fillProducts(row);wireEagle(row);syncTargetParts(row);
+ row.querySelector('[data-desc]').addEventListener('input',()=>syncTargetParts(row));
+ row.querySelector('[data-extra]').addEventListener('input',()=>syncTargetParts(row));
+ row.querySelector('[data-code]').addEventListener('change',()=>syncTargetParts(row));
+ renumber()
+}
 $('addItem').onclick=addItem;
 // Refresh the company-specific Eagle code choices while Party / Company is typed.
 $('party').addEventListener('input',()=>{
@@ -254,6 +275,7 @@ async function loadReference(){
 $('reload').onclick=loadReference;
 function collect(){
  const party=$('party').value.trim(),poNo=$('po').value.trim();
+ if(!window.CFM_TARGET_SIZES)throw Error('Cutting Target Size fields are not ready. Reload Work Order before saving.');
  if(!party)throw Error('Party name required.');
  if(!$('orderDate').value)throw Error('Order date required.');
  const items=[...document.querySelectorAll('[data-item]')].map(row=>({
@@ -266,7 +288,8 @@ function collect(){
   width:Number(row.querySelector('[data-width]').value),
   orderQty:Number(row.querySelector('[data-qty]').value),
   selectedSrl:[...row.querySelector('[data-srl]').selectedOptions].map(opt=>opt.value).filter(Boolean).join(', '),
-  ...measurementForCode(row.querySelector('[data-eagle]').value)
+  cuttingTargetSizes:window.CFM_TARGET_SIZES.collect(row.querySelector('[data-target-host]')),
+   ...measurementForCode(row.querySelector('[data-eagle]').value)
  }));
  if(!items.length||items.length>40)throw Error('Enter 1–40 Work Order items.');
  for(const i of items)if(!i.description||!i.cloth||!(i.width>0)||!Number.isSafeInteger(i.orderQty)||i.orderQty<1)throw Error('Complete Description, Cloth, Width and Qty for every item.');
@@ -288,9 +311,25 @@ function renderSuccess(created){
 }
 async function verifyPending(){
  if(!pending)return false;
- const check=await rpc('cfm_check_pending_orders',{p_worknos:pending.map(x=>x.workNo)},9000);
- const rows=Array.isArray(check?.records)?check.records:[];
- const exists=pending.every(it=>rows.some(r=>norm(r.workNo)===norm(it.workNo)&&norm(r.party)===norm(it.party)&&norm(r.poNo)===norm(it.poNo)&&norm(r.description)===norm(it.description)&&Number(r.orderQty)===Number(it.orderQty)));
+ const needsTargets=pending.some(x=>x.cuttingTargetSizes?.length);
+ let rows;
+ if(needsTargets){
+  // The existing receipt RPC intentionally returns only identity + quantity.
+  // Verify saved target fields separately against the same read-only cloud snapshot
+  // that Cutting Print reads. Never submit an order again to obtain confirmation.
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),9000);
+  try{
+   const rsp=await fetch(CLOUD+'/rest/v1/cfm_shared_state?id=eq.main&select=pending%3Apayload-%3Epending',{method:'GET',headers:headers(),cache:'no-store',signal:controller.signal});
+   if(!rsp.ok)throw Error('Could not verify saved Target Size (Cloud HTTP '+rsp.status+')');
+   const snap=await rsp.json();rows=Array.isArray(snap?.[0]?.pending)?snap[0].pending:[];
+  }finally{clearTimeout(timer)}
+ }else{
+  const check=await rpc('cfm_check_pending_orders',{p_worknos:pending.map(x=>x.workNo)},9000);
+  rows=Array.isArray(check?.records)?check.records:[];
+ }
+ const exists=pending.every(it=>rows.some(r=>norm(r.workNo)===norm(it.workNo)&&norm(r.party)===norm(it.party)&&norm(r.poNo)===norm(it.poNo)&&norm(r.description)===norm(it.description)&&Number(r.orderQty)===Number(it.orderQty)&&(
+  !it.cuttingTargetSizes?.length||JSON.stringify(window.CFM_TARGET_SIZES.normalizeRows(r.cuttingTargetSizes))===JSON.stringify(it.cuttingTargetSizes)
+ )));
  if(exists){renderSuccess(pending);return true}
  return false;
 }
@@ -319,6 +358,7 @@ $('woForm').addEventListener('submit',async e=>{
    workNo:'CFM-'+(base+index),party:data.party,poNo:data.poNo,orderDate:data.orderDate,deliveryDate:data.deliveryDate,
    eagleCode:i.eagleCode,itemCode:i.itemCode,buyerItemCode:i.buyerItemCode,description:i.description,description2:i.description2,
    measurementAuto:i.measurementAuto,measurementSource:i.measurementSource,measurementStatus:i.measurementStatus,
+    ...(i.cuttingTargetSizes.length?{cuttingTargetSizes:i.cuttingTargetSizes}:{}),
    cloth:i.cloth,width:i.width,orderQty:i.orderQty,cutQty:0,priority:data.priority,status:'PENDING',
    selectedSrl:i.selectedSrl,reservedSrl:i.selectedSrl,
    billStatus:'',challanStatus:'',billNo:'',challanNo:'',dispatchDate:'',accountsRemark:'',remark:''
@@ -333,10 +373,10 @@ $('woForm').addEventListener('submit',async e=>{
    $('verifyActions').style.display='flex';
    return;
   }
-  if(response?.ok===true&&pending.every(x=>(response.workNos||[]).some(n=>norm(x.workNo)===norm(n)))){renderSuccess(pending);return}
+  if(response?.ok===true&&pending.every(x=>(response.workNos||[]).some(n=>norm(x.workNo)===norm(n)))&&!pending.some(x=>x.cuttingTargetSizes?.length)){renderSuccess(pending);return}
   try{if(await verifyPending())return}catch(_){}
   $('verifyActions').style.display='flex';
-  updateStatus('saveStatus','Cloud receipt incomplete. Check status without re-saving.','error');
+  updateStatus('saveStatus','Cloud receipt or Target Size not confirmed. Use Verify Existing Work Order; do not re-save.','error');
  }catch(e){
   if(!pending){locked=false;$('save').disabled=false}
   updateStatus('saveStatus',e.message,'error');
@@ -376,6 +416,7 @@ try{
     const note=[x.buyerItemCode?'Buyer PO code: '+x.buyerItemCode:'',imp.issue&&imp.reason?'Quantity discrepancy approved: '+imp.issue+' | '+imp.reason:''].filter(Boolean).join(' | ');
     row.querySelector('[data-extra]').value=note.slice(0,600);
     row.dataset.importedCode=String(x.efpplCode||'');
+    syncTargetParts(row);
    }
    updateStatus('saveStatus','Imported '+imp.items.length+' verified PO lines. Fill Cloth and Width, review EFPPL codes, then tick verification. Nothing saved yet.');
    // Assign codes after the deferred Product Master has populated dropdowns.
@@ -396,7 +437,7 @@ document.addEventListener('DOMContentLoaded',()=>{
  for(const row of document.querySelectorAll('[data-item]')){
   const code=row.querySelector('[data-code]');
   if(code&&code.options.length<=1)fillProducts(row);
-  wireEagle(row);populateEagleCodes(row);
+  wireEagle(row);populateEagleCodes(row);syncTargetParts(row);
  }
 });
 })();
