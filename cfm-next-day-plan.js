@@ -31,8 +31,10 @@
  function actualDispatch(x,day){
   const history=x.manualDispatchHistory;
   if(Array.isArray(history)&&history.length){
-   if(history.some(h=>!h||!dayPat.test(h.dispatchDate)||typeof h.recordedAt!=='string'||!Number.isFinite(Date.parse(h.recordedAt))||qty(h.total)===null))return null;
-   const events=history.filter(h=>h.dispatchDate<day).slice().sort((a,b)=>Date.parse(a.recordedAt)-Date.parse(b.recordedAt));
+   if(history.some(h=>!h||String(h.dispatchDate??'').trim()!==''&&!dayPat.test(h.dispatchDate)||typeof h.recordedAt!=='string'||!Number.isFinite(Date.parse(h.recordedAt))||qty(h.total)===null))return null;
+   // Legacy confirmations carry an actual cumulative quantity and a save timestamp,
+   // but no shipment date. Use save date for inclusion only; never show it as a shipment date.
+   const events=history.filter(h=>dayText(new Date(h.recordedAt))<day&&(!h.dispatchDate||h.dispatchDate<day)).slice().sort((a,b)=>Date.parse(a.recordedAt)-Date.parse(b.recordedAt));
    if(events.length===0)return 0;
    if(events.length>1&&events.at(-2).recordedAt===events.at(-1).recordedAt&&qty(events.at(-2).total)!==qty(events.at(-1).total))return null;
    return qty(events.at(-1).total);
@@ -126,7 +128,7 @@
   function draw(rows){
    const table=make('table');table.style.minWidth='980px';
    const thead=make('thead'), heading=make('tr');
-   ['Work Order','Company / Product','Order Qty','Cutting Balance','Ready for Stitching','Ready for Packing','Dispatch Ready Qty','Actual Dispatched','Dispatch Balance','Prior Delivery Plan Done*','Review'].forEach(x=>{const th=make('th',x);th.scope='col';heading.append(th);});
+   ['Work Order','Company / Product','Order Qty','Cutting Balance','Ready for Stitching','Ready for Packing','Packed, Not Dispatched','Actual Dispatched','Dispatch Balance','Prior Delivery Plan Done*','Review'].forEach(x=>{const th=make('th',x);th.scope='col';heading.append(th);});
    thead.append(heading);table.append(thead);
    const tbody=make('tbody');
    for(const row of rows){
@@ -134,7 +136,7 @@
     [row.wo,[row.party,row.product].filter(Boolean).join(' · '),row.order,row.cut,row.stitch,row.pack,row.ready,row.shipped,row.waiting,row.deliveryPlan,row.notes.join('; ')].forEach(x=>line.append(make('td',x??'—')));
     tbody.append(line);
    }
-   table.append(tbody);tableWrap.replaceChildren(table,make('small','* Prior Delivery Plan Done is planning history, not proof of shipment. Dispatch Balance = Order Qty minus actual dispatch, including pieces still in production.'));
+   table.append(tbody);tableWrap.replaceChildren(table,make('small','* Prior Delivery Plan Done is planning history, not proof of shipment. Dispatch Balance = Order Qty minus actual dispatch, including pieces still in production. Check labels and dispatch documents before sending.'));
   }
   const dateLabel=make('label','Plan date (India) '), datePicker=make('select');
   const today=make('option','Today'), tomorrow=make('option','Tomorrow');
