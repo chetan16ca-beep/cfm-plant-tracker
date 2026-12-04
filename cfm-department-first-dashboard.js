@@ -52,7 +52,7 @@ function mount(el){
  card.addEventListener('click',()=>go('pending'));
  strip.append(card);if(stock)strip.append(stock);nav.before(strip);
  const shortcuts=document.createElement('nav');shortcuts.id='cfmFrontShortcuts';shortcuts.setAttribute('aria-label','Dashboard shortcuts');
- shortcuts.innerHTML='<button type="button" data-front-shortcut="departments">All Departments</button><a target="_top" href="./department-dashboard.html?rev=alert-history#cfmAlertHistory" data-front-shortcut="alertHistory">🔔 Notification History</a><a target="_top" href="./department-dashboard.html?rev=qty-check#cfmNextDayPlan" data-front-shortcut="qtyCheck">Qty Check</a><button type="button" data-front-shortcut="print">Print</button><a target="_top" href="./index.html?view=store&amp;rev=store-direct2" data-front-shortcut="store">Store</a><button type="button" data-front-shortcut="packing">Packing Slip</button><button type="button" data-front-shortcut="label">Label</button><button type="button" data-front-shortcut="srlLabel">SRL Label</button><button type="button" data-front-shortcut="active">Active SRL</button><button type="button" data-front-shortcut="cleaning">Cleaning SOPs</button><button type="button" data-front-shortcut="tools">More Tools</button><button type="button" data-front-shortcut="home" id="cfmFrontClose" hidden>Close Details</button>';
+ shortcuts.innerHTML='<button type="button" data-front-shortcut="work" aria-controls="cfmPersonDashboard">Daily Person Work</button><button type="button" data-front-shortcut="departments">All Departments</button><a target="_top" href="./department-dashboard.html?rev=alert-history#cfmAlertHistory" data-front-shortcut="alertHistory">🔔 Notification History</a><a target="_top" href="./department-dashboard.html?rev=qty-check#cfmNextDayPlan" data-front-shortcut="qtyCheck">Qty Check</a><button type="button" data-front-shortcut="print">Print</button><a target="_top" href="./index.html?view=store&amp;rev=store-direct2" data-front-shortcut="store">Store</a><button type="button" data-front-shortcut="packing">Packing Slip</button><button type="button" data-front-shortcut="label">Label</button><button type="button" data-front-shortcut="srlLabel">SRL Label</button><button type="button" data-front-shortcut="active">Active SRL</button><button type="button" data-front-shortcut="cleaning">Cleaning SOPs</button><button type="button" data-front-shortcut="tools">More Tools</button><button type="button" data-front-shortcut="home" id="cfmFrontClose" hidden>Close Details</button>';
  strip.after(shortcuts);
  shortcuts.addEventListener('click',e=>{
   const action=e.target.closest('[data-front-shortcut]')?.dataset.frontShortcut;if(!action)return;
@@ -60,6 +60,14 @@ function mount(el){
   const pane=name=>root.querySelector('[data-cfm-open="'+name+'"]')?.click();
   const launch=id=>{const control=$(id);if(control)control.click();else alert.textContent='This option is loading. Try again shortly.'};
   if(action==='departments'||action==='tools'||action==='home'){pane(action);return;}
+  if(action==='work'){
+   const tab=root.querySelector('[data-cfm-open="work"]'),report=$('cfmPersonDashboard');
+   if(!tab||!report){alert.textContent='Daily Person Work is loading. Try again shortly.';return;}
+   tab.click();
+   const entry=$('cfmEmpEntry');if(entry)entry.open=true;
+   report.scrollIntoView({block:'start'});
+   return;
+  }
   if(action==='print'){launch('cfmUnifiedPrintLaunch');return;}
   if(action==='cleaning'){
    if(typeof window.cfmOpenCleaningSopToday==='function')window.cfmOpenCleaningSopToday();else alert.textContent='Cleaning SOPs are loading. Try again shortly.';
