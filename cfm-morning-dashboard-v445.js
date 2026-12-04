@@ -2,14 +2,14 @@
 (function(){
 'use strict';
 const $=id=>document.getElementById(id),T=x=>String(x??'').trim(),N=x=>T(x).toUpperCase(),A=x=>Array.isArray(x)?x:[],E=x=>T(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-function productDetails(r){
+function productDetails(r,{lookupCode=true}={}){
  const description=T(r.description),spec=T(r.description2||r.specification);
  const source=[description,spec].filter(Boolean).join(' ');
  // Extract only explicitly labelled micron / pore size, not an arbitrary number in a code.
  const micron=T(r.micron)||source.match(/(?:pore\s*size|micron)\s*[:=-]?\s*(\d+(?:\.\d+)?)\s*(?:microns?|[µμ]m?)?/i)?.[1]||source.match(/(\d+(?:\.\d+)?)\s*(?:microns?\b|[µμ]m?)/i)?.[1]||'';
  const size=T(r.size||r.productSize)||source.match(/(?:\bCF\s*BAG\b|\bCF[-\s]*)(?:\s*[-/]\s*|\s*)(\d+(?:\.\d+)?)\s*(?:"|″|”|inch\b)/i)?.[1]||source.match(/(\d+(?:\.\d+)?)\s*(?:"|″|”|inch\b)\s*CF\s*BAG\b/i)?.[1]||'';
  const code=T(r.itemCode||r.efpplCode);
- return {description,spec,micron,size: T(r.size||r.productSize)|| (size?size+' inch':''),cloth:T(r.cloth),width:T(r.width),code:/^EFPPL[- ]/i.test(code)?code:T(r.efpplCode)||T(window.CFM_EFPPL?.codeForRow?.(r)?.code)||'',buyerCode:T(r.buyerItemCode||r.partyProductCode),measurement:T(r.measurementAuto)};
+ return {description,spec,micron,size: T(r.size||r.productSize)|| (size?size+' inch':''),cloth:T(r.cloth),width:T(r.width),code:/^EFPPL[- ]/i.test(code)?code:T(r.efpplCode)||(lookupCode?T(window.CFM_EFPPL?.codeForRow?.(r)?.code):''),buyerCode:T(r.buyerItemCode||r.partyProductCode),measurement:T(r.measurementAuto)};
 }
 function productCell(r){
  const d=productDetails(r),field=(label,v)=>'<div class="cfm446Field"><span>'+label+'</span> '+E(v||'Not recorded')+'</div>';
@@ -140,6 +140,21 @@ function dashboardPersonRows(recs,orders,date){
  }
  return out.sort((a,b)=>b.loggedAt.localeCompare(a.loggedAt));
 }
+function personOrderPreview(order,manual){
+ if(!order)return manual?'Employee entry only. No Work Order or PO will be linked.':'';
+ const d=productDetails(order,{lookupCode:false}),product=d.description||T(order.productName)||T(order.product);
+ const fields=[
+  ['Eagle / EFPPL Code',T(order.eagleCode)||d.code],
+  ['Buyer Item Code',d.buyerCode],
+  ['Specification',d.spec],['Product Size',d.size],['Micron',d.micron],
+  ['Cloth',d.cloth],['Roll Width (in)',d.width],
+  ['PO',savedPO(order)||'Not recorded'],['Order Qty',T(order.orderQty)]
+ ];
+ const displayed=fields.filter(([label,value])=>value&&!(label==='Buyer Item Code'&&value===(T(order.eagleCode)||d.code)));
+ const targets=window.CFM_TARGET_SIZES?.normalizeRows?.(order.cuttingTargetSizes)||[];
+ return 'Product: '+(product||'Not recorded')+'\n'+displayed.map(([label,value])=>label+': '+value).join('  ·  ')+
+  (targets.length?'\nCutting Target (in): '+targets.map(row=>row.part+' '+row.lengthIn+' × '+row.widthIn).join('  ·  '):'');
+}
 let employeeSnapshot=null,employeeDraft=null,employeeSaving=false,employeeFormSignature='';
 function employeeFormData(){
  const pick=$('cfmEmpWO').value,manual=pick===noPersonWO;
@@ -179,7 +194,9 @@ function syncEmployeeForm(){
  qty.disabled=locked||(!w&&!manual)||!proc||(ops.length&&!op.value);
  if(w)qty.max=String(w.orderQty);else qty.removeAttribute('max');
  const detail=$('cfmEmpOrder');
- detail.textContent=w?'PO: '+(savedPO(w)||'Not recorded')+' · Order Qty: '+w.orderQty+(T(w.description)?' · '+T(w.description):''):(manual?'Employee entry only. No Work Order or PO will be linked.':'');
+ const preview=personOrderPreview(w,manual);
+ if(detail.textContent!==preview)detail.textContent=preview;
+ detail.hidden=!preview;
  button.disabled=employeeSaving||(!employeeDraft&&(!employeeSnapshot||!person.value||(!w&&!manual)||!proc||(ops.length&&!op.value)));
  button.textContent=employeeSaving?'Saving…':employeeDraft?'Retry same entry':'Save Person Work';
 }
@@ -192,19 +209,22 @@ function mountEmployeeEntry(section){
  #cfmEmpEntry .cfmEmpFields{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
  #cfmEmpEntry .cfmEmpFields select,#cfmEmpEntry .cfmEmpFields input{width:100%;min-width:0}#cfmEmpEntry #cfmEmpActivityWrap{grid-column:span 2}
  #cfmEmpEntry #cfmEmpWoWrap{grid-column:span 2}
- #cfmEmpEntry #cfmEmpOrder{min-height:15px}
+ #cfmEmpEntry #cfmEmpOrder{grid-column:1/-1;margin:0;padding:9px 11px;border:1px solid #c9ddd2;border-radius:8px;background:#fff;color:#183f34;font:600 12px/1.55 system-ui;white-space:pre-wrap;overflow-wrap:anywhere}
+ #cfmEmpEntry #cfmEmpOrder[hidden]{display:none}
+ #cfmEmpEntry #cfmEmpOrder::first-line{font-weight:750}
  #cfmEmpEntry #cfmEmpResult{display:inline-block;margin-left:6px}
  @media(max-width:650px){#cfmEmpEntry .cfmEmpFields{grid-template-columns:repeat(2,minmax(0,1fr))}#cfmEmpEntry #cfmEmpPersonWrap{grid-column:span 2}}
  </style><summary>Add Person Work</summary><form id="cfmEmpForm">
  <div class="cfmEmpFields">
  <label id="cfmEmpPersonWrap">1. Employee<select id="cfmEmpPerson" required><option value="">Select employee</option></select></label>
  <label id="cfmEmpWoWrap">2. Work Order<select id="cfmEmpWO" required><option value="">Select Work Order</option></select></label>
+ <p id="cfmEmpOrder" role="status" aria-live="polite" hidden></p>
  <label>3. Stage<select id="cfmEmpStage" required><option value="">Select stage</option><option value="CUTTING">Cutting</option><option value="STITCHING">Stitching</option><optgroup label="Packing • 3 stages"><option value="THREAD CUTTING">Thread Cutting</option><option value="GUN">Gun Finish</option><option value="PACKING">Packing</option></optgroup><option id="cfmEmpGeneral" value="GENERAL WORK" disabled>General Work</option></select></label>
  <label id="cfmEmpSubWrap" hidden>Stitching step<select id="cfmEmpSub" required></select></label>
  <label id="cfmEmpActivityWrap" hidden>Work done<input id="cfmEmpActivity" placeholder="e.g. packing cartons prepared" maxlength="160" required disabled></label>
  <label>4. Done Qty<input id="cfmEmpQty" type="number" inputmode="numeric" min="1" step="1" required></label>
  </div>
- <p id="cfmEmpOrder"></p><label id="cfmEmpHandoffWrap" hidden><input type="checkbox" id="cfmEmpHandoff" disabled> Count in Auto Plan (full pieces completed, not parts or a repeat entry)</label><p>Uses the selected work date. This does not change stock or dispatch.</p>
+ <label id="cfmEmpHandoffWrap" hidden><input type="checkbox" id="cfmEmpHandoff" disabled> Count in Auto Plan (full pieces completed, not parts or a repeat entry)</label><p>Uses the selected work date. This does not change stock or dispatch.</p>
  <button id="cfmEmpSave" type="submit" disabled>Save Person Work</button><div id="cfmEmpResult" role="status" aria-live="polite"></div>
  </form>`;
  section.querySelector('.cfmPersonDashHead').after(panel);
