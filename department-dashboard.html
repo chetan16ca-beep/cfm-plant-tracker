@@ -68,13 +68,18 @@ async function load(){try{const r=await fetch(URL,{headers:{apikey:KEY,Authoriza
 <div id="ptasks"></div><p id="flowEmpty" class="flow-note" hidden>No matching work orders.</p>
 <details id="pSavedDetails"><summary id="pSavedTitle">Saved entries</summary><div id="pSavedRows" style="max-height:240px;overflow:auto"></div></details>
 <details id="flowTools"><summary>Other Tools</summary><div class="flow-tools-row"><label>Pending Work Order <select id="pwo"><option value="">Select WO…</option></select></label><button type="button" id="paddwo">Add Selected WO</button><button type="button" id="padd">Manual Entry</button><button type="button" id="psave">Save Full Plan</button><button type="button" id="pprint">Department A4</button></div><small>Use full plan only for manual planning adjustments. Daily Done saves one work order at a time.</small></details>
-</section><section id="cfmNextDayPlan"></section><script defer src="./cfm-next-day-plan.js?v=3"></script><section id="cfmShiftReview" style="max-width:1380px;margin:12px auto;padding:14px">
-<h3 style="margin:0 0 6px">5 PM Shift Review · Cutting &amp; Stitching</h3>
+</section><section id="cfmNextDayPlan"></section><script defer src="./cfm-next-day-plan.js?v=3"></script><details id="cfmAlertHistory" style="scroll-margin-top:16px;background:#fff;border:1px solid #cbdce3;border-radius:14px">
+<summary style="cursor:pointer;font-weight:800;color:#173f59">🔔 Notification History</summary>
+<p>Recent ERP alerts stay here after you open or clear them on the phone. History shows what ERP sent, not whether Android displayed it.</p>
+<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button id="cfmAlertHistoryRefresh" type="button" class="primary">Refresh History</button><a href="#cfmBackgroundAlerts" id="cfmAlertSound">Sound / Test Alert</a></div>
+<p id="cfmAlertHistoryStatus" role="status" aria-live="polite"></p><ul id="cfmAlertHistoryList" style="list-style:none;margin:8px 0;padding:0"></ul>
+</details><section id="cfmShiftReview" style="max-width:1380px;margin:12px auto;padding:14px">
+<h3 style="margin:0 0 6px">5 PM Shift Review · Cutting &amp; Stitching</h3><p><a href="#cfmAlertHistory">🔔 Notification History</a></p>
 <p style="margin:4px 0">Choose a work date below in the Daily Work Plan. Review saved assigned and done quantities, then enter today's total once per WO.</p>
 <button type="button" id="shiftRefresh" class="primary">Open / Refresh Shift Review</button>
 <button type="button" id="shiftNotify">Enable Phone / PC Alerts</button><button type="button" id="shiftNotifyTest">Send Test Alert</button><details id="cfmBackgroundAlerts" style="margin:12px 0;padding:10px;border:1px solid #c2d6df;border-radius:9px;background:#f4f9fb"><summary style="cursor:pointer;font-weight:750">Background Alerts (Chrome)</summary><p>Receive the 5 PM Shift Review and saved ERP updates on this device. Use Google Chrome and allow notifications.</p><label for="cfmPushPairCode">One-time setup code</label> <input id="cfmPushPairCode" type="text" maxlength="30" autocomplete="off" autocapitalize="characters" spellcheck="false" style="max-width:100%;width:225px"><div style="display:flex;flex-wrap:wrap;gap:7px;margin-top:7px"><button type="button" id="cfmPushLink">Link This Device</button><button type="button" id="cfmPushTest">Send Background Test</button><button type="button" id="cfmPushOff">Turn Off Background Alerts</button></div><p id="cfmPushStatus" role="status" aria-live="polite" style="font-size:12px;margin:8px 0 0"></p></details>
 <p id="shiftStatus" role="status" aria-live="polite"></p><div id="shiftRows"></div>
-<small>5:00 PM IST · Use Background Alerts to receive reminders with ERP closed. The regular alert above works while Daily Work is open.</small></section><div id="cfmPrintSheet" aria-label="A4 printable work plan"></div><style>#cfmPrintSheet{display:none}@media print{@page{size:A4 landscape;margin:7mm}html,body{margin:0!important;padding:0!important}body>*:not(#cfmPrintSheet){display:none!important}#cfmPrintSheet{display:block!important;color:#111;font:9px/1.12 Arial;width:100%;break-inside:auto}#cfmPrintSheet table{width:100%;border-collapse:collapse;table-layout:fixed}#cfmPrintSheet th,#cfmPrintSheet td{border:1px solid #555;padding:3px 4px;text-align:left;vertical-align:top;overflow-wrap:anywhere}#cfmPrintSheet th{background:#eee!important}#cfmPrintSheet h2{font-size:13px;margin:0 0 3px}#cfmPrintSheet p{margin:2px 0 5px}#cfmPrintSheet tr{break-inside:avoid;page-break-inside:avoid}#cfmPrintSheet th:nth-child(1){width:9%}#cfmPrintSheet th:nth-child(2){width:23%}#cfmPrintSheet th:nth-child(3){width:38%}#cfmPrintSheet th:nth-child(4){width:8%}#cfmPrintSheet th:nth-child(5){width:8%}#cfmPrintSheet th:nth-child(6){width:7%}#cfmPrintSheet th:nth-child(7){width:7%}}</style>
+<small>5:00 PM IST · Use Background Alerts to receive reminders with ERP closed. The regular alert above works while Daily Work is open.</small><p style="font-size:13px">Android sound: use an <strong>Alerting</strong> notification category in Chrome / ERP app settings, turn up notification volume, and switch off Do Not Disturb during the test.</p></section><div id="cfmPrintSheet" aria-label="A4 printable work plan"></div><style>#cfmPrintSheet{display:none}@media print{@page{size:A4 landscape;margin:7mm}html,body{margin:0!important;padding:0!important}body>*:not(#cfmPrintSheet){display:none!important}#cfmPrintSheet{display:block!important;color:#111;font:9px/1.12 Arial;width:100%;break-inside:auto}#cfmPrintSheet table{width:100%;border-collapse:collapse;table-layout:fixed}#cfmPrintSheet th,#cfmPrintSheet td{border:1px solid #555;padding:3px 4px;text-align:left;vertical-align:top;overflow-wrap:anywhere}#cfmPrintSheet th{background:#eee!important}#cfmPrintSheet h2{font-size:13px;margin:0 0 3px}#cfmPrintSheet p{margin:2px 0 5px}#cfmPrintSheet tr{break-inside:avoid;page-break-inside:avoid}#cfmPrintSheet th:nth-child(1){width:9%}#cfmPrintSheet th:nth-child(2){width:23%}#cfmPrintSheet th:nth-child(3){width:38%}#cfmPrintSheet th:nth-child(4){width:8%}#cfmPrintSheet th:nth-child(5){width:8%}#cfmPrintSheet th:nth-child(6){width:7%}#cfmPrintSheet th:nth-child(7){width:7%}}</style>
 <script>
 (function(){
 const $=id=>document.getElementById(id), fields=[['wo','Work Order'],['party','Company'],['product','Product / Work'],['qty','Ready Qty'],['worker','Employee'],['done','Done Qty'],['pending','Balance Qty'],['remark','Remark']], plan=$('ptasks'),status=t=>$('pstatus').textContent=t;
@@ -610,6 +615,48 @@ $('cfmPushTest').onclick=()=>void bgAction('test');
 $('cfmPushOff').onclick=()=>void bgAction('remove');
 bgPaint();
 void bgRestoreCredential();
+const cfmHistoryBox=$('cfmAlertHistory'), cfmHistoryList=$('cfmAlertHistoryList'), cfmHistoryStatus=$('cfmAlertHistoryStatus');
+const cfmHistoryRefresh=$('cfmAlertHistoryRefresh');
+let cfmHistoryBusy=false;
+const historyTime=new Intl.DateTimeFormat('en-IN',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kolkata'});
+function historyNode(tag,txt){const el=document.createElement(tag);if(txt)el.textContent=txt;return el;}
+async function cfmLoadAlertHistory(){
+ if(cfmHistoryBusy)return;
+ cfmHistoryBusy=true;cfmHistoryRefresh.disabled=true;cfmHistoryStatus.textContent='Checking Notification History…';
+ try{
+  if(!bgCredential&&!shiftStored(bgDeviceKey))await bgRestoreCredential();
+  const token=shiftStored(bgDeviceKey)||bgCredential;
+  if(!token){cfmHistoryList.replaceChildren();cfmHistoryStatus.textContent='Open ERP in the same Chrome browser linked for Background Alerts. No new code is needed if you are already linked there.';return;}
+  const r=await fetch('https://soluxixriexliipfnznc.supabase.co/functions/v1/cfm-alert-history',{
+   method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({device:token}),cache:'no-store',signal:AbortSignal.timeout(12000)
+  });
+  const result=await r.json().catch(()=>null);
+  if(!r.ok||result?.ok!==true||!Array.isArray(result.events))throw Error(result?.error||'Could not load history. Try Refresh.');
+  const content=[];
+  for(const row of result.events.slice(0,60)){
+   if(!row||typeof row.title!=='string'||!Number.isFinite(Date.parse(row.time)))continue;
+   const li=historyNode('li');li.style.cssText='display:grid;gap:4px;padding:10px 12px;margin:6px 0;border:1px solid #cbdce3;border-radius:8px;background:#f6fafc;color:#1e4054';
+   const title=historyNode('strong',row.title),time=historyNode('time',historyTime.format(new Date(row.time))+' IST');
+   time.dateTime=row.time;
+   li.append(title,time,historyNode('small',String(row.status||'Delivery not confirmed')));
+   content.push(li);
+  }
+  cfmHistoryList.replaceChildren(...content);
+  cfmHistoryStatus.textContent=content.length?'Latest alerts from the last '+Number(result.days)+' days.':'No alerts recorded in the last '+Number(result.days)+' days.';
+ }catch(e){
+  cfmHistoryList.replaceChildren();cfmHistoryStatus.textContent=e?.name==='TimeoutError'?'History took too long to load. Try Refresh.':e?.message||'History unavailable. Try Refresh.';
+ }finally{cfmHistoryBusy=false;cfmHistoryRefresh.disabled=false;}
+}
+function cfmHistoryNavigate(){
+ if(location.hash==='#cfmAlertHistory'){cfmHistoryBox.open=true;historyScroll(cfmHistoryBox);void cfmLoadAlertHistory();}
+}
+function historyScroll(el){if(typeof el.scrollIntoView==='function')el.scrollIntoView({block:'start'});}
+cfmHistoryBox.addEventListener('toggle',()=>{if(cfmHistoryBox.open)void cfmLoadAlertHistory();});
+cfmHistoryRefresh.onclick=()=>void cfmLoadAlertHistory();
+$('cfmAlertSound').addEventListener('click',()=>{$('cfmBackgroundAlerts').open=true;});
+window.addEventListener('hashchange',cfmHistoryNavigate);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&cfmHistoryBox.open)void cfmLoadAlertHistory();});
+cfmHistoryNavigate();
 
 const oldRender=render;render=function(){oldRender();refreshOrders()};refreshOrders();window.cfmLoadWorkOnOpen=loadPlan;
 })();
