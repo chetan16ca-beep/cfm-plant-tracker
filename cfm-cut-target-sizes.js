@@ -9,25 +9,31 @@ const presets={
  RNF:['DIA','DIWAL','KONA','COL'],
  SNF:['BOTTOM','DIWAL','KONA'],
  BASKET:['DIA','DIWAL1','DIWAL2','COL'],
- 'MICRONIZER JET MILL':['1st Layer','2nd Layer','3rd Layer','Rope / Pipe'],
+ 'JET MILL FINGER BAG':['DIA','FINGER','COL'],
+ 'MICRONIZER JET MILL':['1st Layer','2nd Layer','3rd Layer'],
+ 'JET MILL':[],
  'ANF / ANFD':['1st Joint','2nd Joint'],'SPARKLER FILTER CLOTH':['Dia'],
  'FILTER PRESS':['Top cloth','Bottom cloth']
 };
-const scopedFamilies=new Set(['RNF','SNF','CF BAG','FBD','BASKET']);
+const scopedFamilies=new Set(['RNF','SNF','CF BAG','FBD','BASKET','JET MILL FINGER BAG','MICRONIZER JET MILL']);
 function familyFor(order){
  const o=order||{},selected=norm(o.actualProductType);
  if(selected==='OTHER')return selected;
  if(/^(?:BASKET(?: FILTER BAG)?|BFB)$/.test(selected))return 'BASKET';
+ if(/MICRON+I[ZS]ER/.test(selected))return 'MICRONIZER JET MILL';
+ if(/\bJET[\s-]*MILL\b.*\bFINGER\b/.test(selected))return 'JET MILL FINGER BAG';
  if(Object.hasOwn(presets,selected))return selected;
  const code=norm(o.productFamilyCode||o.efpplCode);
  if(/^EFPPL-1\d{3}-FBD(?:-|$)/.test(code))return 'FBD';
  if(/^EFPPL-2\d{3}-CF(?:-|$)/.test(code))return 'CF BAG';
- const fromCode={'EFPPL-3000-RNF':'RNF','EFPPL-3001-SNF':'SNF','EFPPL-3002-BFB':'BASKET'};
+ const fromCode={'EFPPL-3000-RNF':'RNF','EFPPL-3001-SNF':'SNF','EFPPL-3002-BFB':'BASKET','EFPPL-3005-JM-FINGER':'JET MILL FINGER BAG','EFPPL-3006-JM-MICRONIZER':'MICRONIZER JET MILL'};
  if(Object.hasOwn(fromCode,code))return fromCode[code];
  const s=[o.description,o.description2,o.item,o.product,o.productName].map(txt).join(' ').toUpperCase();
  const rules=[
  [/SPARKLER.*CLOTH/,'SPARKLER FILTER CLOTH'],[/\bANFD?\b/,'ANF / ANFD'],
- [/\bBASKET\b|\bBFB\b/,'BASKET'],[/MICRONI[ZS]ER|JET\s*MILL/,'MICRONIZER JET MILL'],
+ [/\bBASKET\b|\bBFB\b/,'BASKET'],[/MICRON+I[ZS]ER/,'MICRONIZER JET MILL'],
+ [/\bJET[\s-]*MILL\b.*\bFINGER\b|\bFINGER\b.*\bJET[\s-]*MILL\b/,'JET MILL FINGER BAG'],
+ [/\bJET[\s-]*MILL\b/,'JET MILL'],
  [/\bFBD\b|FINGER\s*BAG/,'FBD'],[/\bSNF\b/,'SNF'],[/\bRNF\b/,'RNF'],
  [/\bCF[\s-]*BAG\b|CENTRIFUGE|\bCF[\s-]*\d/,'CF BAG'],
  [/FILTER\s*PRESS|FILTER\s*PRES\b/,'FILTER PRESS']
@@ -54,7 +60,7 @@ function normalizeRows(items,{strict=false}={}){
 function joinForPrint(order,fallback,verifiedTargets){
  const manual=normalizeRows(order?.cuttingTargetSizes);
  const slots=new Map(manual.map(x=>[x.slot,x])),manualParts=new Set(manual.map(x=>partKey(x.part)));
- const parts=partsFor(order),labels=parts.length||familyFor(order)==='OTHER'?parts:fallback;
+ const parts=partsFor(order),labels=familyFor(order)?parts:fallback;
  const verifiedByPart=new Map([...verifiedTargets].map(([k,v])=>[partKey(k),v]));
  return Array.from({length:5},(_,idx)=>{
   const explicit=slots.get(idx);
@@ -74,7 +80,10 @@ const alias={
  DIA:'Dia',FINGER:'Finger',TOPLA:'Topla',KONA:'Kona',CIRCLE:'Circle',TOP:'Top',
  'ROPE HOUSE':'Rope House','ROPE GHR':'Rope House','NADA GHAR':'Rope House',
  'TOP CLOTH':'Top cloth','BOTTOM CLOTH':'Bottom cloth',
- '1ST JOINT':'1st Joint','2ND JOINT':'2nd Joint','1ST LAYER':'1st Layer','2ND LAYER':'2nd Layer','3RD LAYER':'3rd Layer'
+ '1ST JOINT':'1st Joint','2ND JOINT':'2nd Joint',
+ '1ST LAYER':'1st Layer','1 ST LAYER':'1st Layer','LAYER 1':'1st Layer','FIRST LAYER':'1st Layer',
+ '2ND LAYER':'2nd Layer','2 ND LAYER':'2nd Layer','LAYER 2':'2nd Layer','SECOND LAYER':'2nd Layer',
+ '3RD LAYER':'3rd Layer','3 RD LAYER':'3rd Layer','LAYER 3':'3rd Layer','THIRD LAYER':'3rd Layer'
 };
 const own=(obj,k)=>Object.hasOwn(obj,k)?obj[k]:undefined;
 const partKey=v=>norm(own(alias,norm(v))||v);
