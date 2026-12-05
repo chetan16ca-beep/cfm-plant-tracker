@@ -4,25 +4,37 @@
 'use strict';
 const txt=v=>String(v??'').trim(),norm=v=>txt(v).replace(/\s+/g,' ').toUpperCase();
 const presets={
- 'CF BAG':['Collar','Bottom','Filter','Dome / Patta','Rope'],FBD:['Dia','Finger','Topla'],
- RNF:['Dia','Collar','Filter'],SNF:['Bottom','Filter','Kona'],
+ 'CF BAG':['COL','BOT','FIL','PATTA'],
+ FBD:['DIA','FINGER','TOPLA','PATTA'],
+ RNF:['DIA','DIWAL','KONA','COL'],
+ SNF:['BOTTOM','DIWAL','KONA'],
+ BASKET:['DIA','DIWAL1','DIWAL2','COL'],
  'MICRONIZER JET MILL':['1st Layer','2nd Layer','3rd Layer','Rope / Pipe'],
  'ANF / ANFD':['1st Joint','2nd Joint'],'SPARKLER FILTER CLOTH':['Dia'],
  'FILTER PRESS':['Top cloth','Bottom cloth']
 };
-function partsFor(order){
+const scopedFamilies=new Set(['RNF','SNF','CF BAG','FBD','BASKET']);
+function familyFor(order){
  const o=order||{},selected=norm(o.actualProductType);
- if(selected==='OTHER')return [];
- if(Object.hasOwn(presets,selected))return [...presets[selected]];
+ if(selected==='OTHER')return selected;
+ if(/^(?:BASKET(?: FILTER BAG)?|BFB)$/.test(selected))return 'BASKET';
+ if(Object.hasOwn(presets,selected))return selected;
+ const code=norm(o.productFamilyCode||o.efpplCode);
+ if(/^EFPPL-1\d{3}-FBD(?:-|$)/.test(code))return 'FBD';
+ if(/^EFPPL-2\d{3}-CF(?:-|$)/.test(code))return 'CF BAG';
+ const fromCode={'EFPPL-3000-RNF':'RNF','EFPPL-3001-SNF':'SNF','EFPPL-3002-BFB':'BASKET'};
+ if(Object.hasOwn(fromCode,code))return fromCode[code];
  const s=[o.description,o.description2,o.item,o.product,o.productName].map(txt).join(' ').toUpperCase();
  const rules=[
  [/SPARKLER.*CLOTH/,'SPARKLER FILTER CLOTH'],[/\bANFD?\b/,'ANF / ANFD'],
- [/\bFBD\b|FINGER\s*BAG/,'FBD'],[/MICRONI[ZS]ER|JET\s*MILL/,'MICRONIZER JET MILL'],
- [/\bSNF\b/,'SNF'],[/\bRNF\b/,'RNF'],[/\bCF[\s-]*BAG\b|CENTRIFUGE|\bCF[\s-]*\d/,'CF BAG'],
+ [/\bBASKET\b|\bBFB\b/,'BASKET'],[/MICRONI[ZS]ER|JET\s*MILL/,'MICRONIZER JET MILL'],
+ [/\bFBD\b|FINGER\s*BAG/,'FBD'],[/\bSNF\b/,'SNF'],[/\bRNF\b/,'RNF'],
+ [/\bCF[\s-]*BAG\b|CENTRIFUGE|\bCF[\s-]*\d/,'CF BAG'],
  [/FILTER\s*PRESS|FILTER\s*PRES\b/,'FILTER PRESS']
  ];
- return [...(presets[rules.find(([re])=>re.test(s))?.[1]]||[])];
+ return rules.find(([re])=>re.test(s))?.[1]||'';
 }
+function partsFor(order){return [...(presets[familyFor(order)]||[])];}
 const positive=v=>/^(?:\d{1,6}(?:\.\d{1,4})?|\.\d{1,4})$/.test(v)&&Number(v)>0;
 function normalizeRows(items,{strict=false}={}){
  if(!Array.isArray(items))return [];
@@ -41,19 +53,23 @@ function normalizeRows(items,{strict=false}={}){
 }
 function joinForPrint(order,fallback,verifiedTargets){
  const manual=normalizeRows(order?.cuttingTargetSizes);
- const slots=new Map(manual.map(x=>[x.slot,x])),manualParts=new Set(manual.map(x=>norm(x.part)));
+ const slots=new Map(manual.map(x=>[x.slot,x])),manualParts=new Set(manual.map(x=>partKey(x.part)));
+ const parts=partsFor(order),labels=parts.length||familyFor(order)==='OTHER'?parts:fallback;
+ const verifiedByPart=new Map([...verifiedTargets].map(([k,v])=>[partKey(k),v]));
  return Array.from({length:5},(_,idx)=>{
   const explicit=slots.get(idx);
   if(explicit)return {part:explicit.part,size:explicit.lengthIn+' × '+explicit.widthIn};
-  const part=fallback[idx]||'';
-  if(manualParts.has(norm(part)))return {part:'',size:''};
-  return {part,size:verifiedTargets.get(norm(part))||''};
+  const part=labels[idx]||'';
+  if(manualParts.has(partKey(part)))return {part:'',size:''};
+  return {part,size:part?verifiedByPart.get(partKey(part))||'':''};
  });
 }
 
 const alias={
  COL:'Collar',COLLAR:'Collar',BOT:'Bottom',BOTTOM:'Bottom',
  DIWAL:'Filter',WALL:'Filter',FIL:'Filter','FILTER BODY':'Filter',FILTER:'Filter',
+ DIWAL1:'Diwal1','DIWAL 1':'Diwal1','DIWAL-1':'Diwal1',WALL1:'Diwal1','WALL 1':'Diwal1',
+ DIWAL2:'Diwal2','DIWAL 2':'Diwal2','DIWAL-2':'Diwal2',WALL2:'Diwal2','WALL 2':'Diwal2',
  DOME:'Dome',PATTA:'Patta',PATTI:'Patti','DOME / PATTA':'Dome / Patta',ROPE:'Rope','ROPE / PIPE':'Rope / Pipe',
  DIA:'Dia',FINGER:'Finger',TOPLA:'Topla',KONA:'Kona',CIRCLE:'Circle',TOP:'Top',
  'ROPE HOUSE':'Rope House','ROPE GHR':'Rope House','NADA GHAR':'Rope House',
@@ -142,8 +158,9 @@ function applyEagle(host,order,master){
  if(!host)return;
  mount(host);
  const code=norm(master?.code),state=hostState.get(host)||{};
- const status=norm(master?.status),measurement=txt(master?.measurement),lines=getLines(host);
- const signature=JSON.stringify([code,status,measurement,master?.historyWorkNo,master?.conflictWorkNos,master?.historyRows,master?.approvedReference,master?.historyNeedsReview]);
+ const status=norm(master?.status),measurement=txt(master?.measurement),lines=getLines(host),family=familyFor(order);
+ const expected=new Map(partsFor(order).map(name=>[partKey(name),name]));
+ const signature=JSON.stringify([family,code,status,measurement,master?.historyWorkNo,master?.conflictWorkNos,master?.historyRows,master?.approvedReference,master?.historyNeedsReview]);
  if(state.signature!==signature){
   const codeChanged=!!state.code&&state.code!==code;
   removeUntouchedAuto(lines);
@@ -151,8 +168,21 @@ function applyEagle(host,order,master){
   suggest(host,order);
   const parsed=master?.historyRows?.length?{rows:master.historyRows.map(r=>({...r,review:!!master.historyNeedsReview})),conflicts:0}:status==='READY'&&code?deriveMasterTargets(measurement):{rows:[],conflicts:0};
   let used=0,preserved=0;
-  for(const item of parsed.rows){
-   const key=partKey(item.part);
+  if(scopedFamilies.has(family)&&!master?.historyRows?.length){
+   const allowed=[];
+   for(const item of parsed.rows){
+    const display=expected.get(partKey(item.part));
+    if(display)allowed.push({...item,part:display});
+    else{
+     parsed.unassigned??=[];
+     parsed.unassigned.push({label:item.part,lengthIn:item.lengthIn,widthIn:item.widthIn});
+     parsed.unmapped=(parsed.unmapped||0)+1;
+    }
+   }
+   parsed.rows=allowed;
+  }
+  for(const raw of parsed.rows){
+   const key=partKey(raw.part),item={...raw,part:expected.get(key)||raw.part};
    const sameLine=lines.find(line=>partKey(controls(line).part.value)===key);
    if(sameLine&&(sameLine.cfmEdited?.size||txt(controls(sameLine).lengthIn.value)||txt(controls(sameLine).widthIn.value))){preserved++;continue}
    const destination=sameLine||lines.find(line=>{
