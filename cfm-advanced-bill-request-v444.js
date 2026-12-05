@@ -189,6 +189,112 @@ async function simpleAction(mode){
   await simpleShare(rec,mode);
  }catch(e){simpleStatus('NOT CONFIRMED · '+e.message);alert(e.message)}finally{simpleBusy=false}
 }
+
+function installBillQuick(anchor){
+ const grid=anchor.closest('.bill-request-grid'),left=grid?.firstElementChild,works=$('billRequestWork');
+ if(!left||!works||$('billQuickFind'))return;
+ const type=$('billRequestType'),remark=$('billRequestRemark'),buttons=left.querySelector('.bill-request-actions');
+ const search=document.createElement('section');search.id='billQuickEntry';
+ search.innerHTML='<label for="billQuickFind"><b>1. Find Work Order</b></label><input id="billQuickFind" autocomplete="off" type="search" placeholder="Type WO no., company or PO"><div id="billQuickResults" aria-label="Matching Work Orders"></div><p id="billQuickSelected" aria-live="polite"></p><div id="billQuickBalance" role="status"></div><div id="billQuickActor"></div><details id="billQuickOptions"><summary>More: Challan, Bill + Challan, or remark</summary><label for="billRequestType">Request type</label><label for="billRequestRemark">Remark (optional)</label></details><div id="billQuickButtons"></div>';
+ const legacy=document.createElement('div');legacy.hidden=true;legacy.id='billQuickLegacy';
+ while(left.firstChild)legacy.append(left.firstChild);
+ left.append(search,legacy);
+ $('billQuickOptions').querySelector('label[for="billRequestType"]').after(type);
+ $('billQuickOptions').querySelector('label[for="billRequestRemark"]').after(remark);
+ $('billQuickButtons').append(buttons);
+ const [shareBtn,copyBtn,saveBtn]=[...buttons.querySelectorAll('button')];
+ saveBtn.textContent='Save Bill Request';copyBtn.textContent='Save & Copy';shareBtn.textContent='Save & Share';
+ buttons.prepend(saveBtn);
+ const actor=$('abrActor')?.closest('label');if(actor)$('billQuickActor').append(actor);
+ const subtitle=grid.closest('.bill-request-panel')?.querySelector('.section-head p');if(subtitle)subtitle.textContent='Find Work Order → Check qty → Save request';
+ const title=anchor.parentElement?.querySelector('label');if(title)title.textContent='3. Check the request';
+ const style=document.createElement('style');style.textContent='#billQuickEntry{display:grid;gap:6px;min-width:0}#billQuickResults{display:grid;gap:4px;max-height:222px;overflow:auto}#billQuickResults button{width:100%;text-align:left;white-space:normal;padding:8px;color:#1a456b;background:#f4f8fc;border:1px solid #cbdce9;border-radius:6px;cursor:pointer}#billQuickResults button strong,#billQuickResults button small{display:block;overflow-wrap:anywhere}#billQuickResults button[aria-pressed=true]{background:#e4f2ed;border-color:#81b2a3}#billQuickEntry #billQuickSelected,#billQuickEntry #billQuickBalance{margin:0;font-size:12px;color:#3a5871}#billQuickOptions{margin:4px 0;padding:6px;border:1px solid #d5e2ec;border-radius:7px}#billQuickOptions summary{cursor:pointer;font-weight:600}#billQuickEntry #billQuickActor label{display:block}#billQuickEntry .bill-request-actions{display:flex;flex-wrap:wrap;gap:6px}';document.head.append(style);
+ let serial=0,lastSelection='';const edited=new Set(),suggested=new Map();
+ const field=$('billQuickFind'), results=$('billQuickResults'), selection=$('billQuickSelected'), balance=$('billQuickBalance');
+ const oldPreview=window.updateBillRequestPreview;
+ function selectedIds(){return new Set([...works.selectedOptions].map(x=>N(x.value)))}
+ function rowCandidates(){
+  const q=N(field.value), all=A(state.pending).filter(r=>r.workNo&&!r.archived&&!r.deliveredMaterial&&!['ARCHIVED','CANCELLED','CANCELED'].includes(N(r.status)));
+  if(!q)return [];
+  const tokens=q.split(/\s+/).filter(Boolean),id=q.replace(/^CFM[\s-]*/,'');
+  const rank=r=>N(r.workNo).replace(/^CFM[\s-]*/,'')===id?0:N(r.workNo).includes(q)?1:2;
+  return all.filter(r=>{const s=N([r.workNo,r.party,r.poNo,r.description].join(' '));return tokens.every(t=>s.includes(t))||rank(r)===0})
+   .sort((a,b)=>rank(a)-rank(b)||T(b.workNo).localeCompare(T(a.workNo),undefined,{numeric:true})).slice(0,12);
+ }
+ function paintSearch(){
+  const q=T(field.value),picked=selectedIds(),rows=rowCandidates();
+  results.innerHTML=q?rows.map(r=>'<button type="button" data-bill-quick-wo="'+E(r.workNo)+'" aria-pressed="'+picked.has(N(r.workNo))+'"><strong>'+E(r.workNo)+' · '+E(r.party)+'</strong><small>'+E(r.description||'')+' · PO '+E(r.poNo||'—')+'</small></button>').join('')||'<small>No matching Work Order.</small>':'<small>Enter a Work Order number to begin.</small>';
+  selection.replaceChildren(document.createTextNode(picked.size?picked.size+' selected · ':''));
+  [...works.selectedOptions].forEach(o=>{const b=document.createElement('button');b.type='button';b.className='btn btn-sm';b.dataset.billQuickRemove=o.value;b.textContent=o.value+' ×';b.setAttribute('aria-label','Remove '+o.value);selection.append(b);});
+ }
+ function redrawQty(){const panel=$('cfmBillQtyPanel442');if(panel)delete panel.dataset.signature;oldPreview?.();decorateQty();}
+ function decorateQty(){
+  const requestName=kindSafe()==='BOTH'?'Bill + Challan':kindSafe()==='CHALLAN'?'Challan':'Bill';
+  saveBtn.textContent='Save '+requestName+' Request';
+  const panel=$('cfmBillQtyPanel442');if(!panel)return;
+  if(panel.parentElement!==search)$('billQuickActor').before(panel);
+  const heading=panel.querySelector('b');if(heading)heading.textContent='2. Check Request Qty (Nos.)';
+  for(const [i,input] of [...panel.querySelectorAll('input[type=number]')].entries()){
+   const row=selectedBillRequests()[i],data=row&&suggested.get(cfmBillKey442(row));
+   if(!row||!data)continue;
+   const caption=input.parentElement?.querySelector('span');if(caption)caption.textContent=row.workNo+' · '+(data.blocked?'Needs review':data.remaining+' left to request');
+   if(!data.blocked)input.max=String(data.remaining);
+   if(!edited.has(cfmBillKey442(row)))input.value=cfmBillQtyValue442(row);
+  }
+ }
+ async function limits(){
+  const ticket=++serial,rows=selectedBillRequests(),requestType=kindSafe();
+  if(!rows.length){balance.textContent='';return;}
+  balance.textContent='Checking live request balance…';
+  try{
+   const s=await cloudFetch();if(ticket!==serial)return;
+   if(!s||!validState(s.payload))throw Error('Cloud balance unavailable.');
+   let review=0;
+   for(const r of rows){
+    const key=cfmBillKey442(r),live=A(s.payload.pending).filter(x=>N(x.workNo)===N(r.workNo));let d;
+    try{if(live.length!==1||identity(live[0])!==identity(r))throw Error('Changed');const v=summary(s.payload,live[0],requestType);d={blocked:v.legacy||v.remaining<=0,remaining:v.remaining};}catch(_){d={blocked:true};}
+    suggested.set(key,d);if(d.blocked)review++;
+    if(!edited.has(key))cfmBillQty442.set(key,d.blocked?'':String(d.remaining));
+   }
+   balance.textContent=review?review+' selected Work Order(s) need review before saving.':'Live request balance checked. Change the qty if needed.';
+   const qtyPanel=$('cfmBillQtyPanel442');
+   if(!qtyPanel?.contains(document.activeElement))redrawQty();else decorateQty();
+  }catch(_){if(ticket===serial)balance.textContent='Could not check the balance. Use Refresh or try again before saving.';}
+ }
+ function kindSafe(){return $('billRequestType')?.value||'BILL'}
+ function select(id,remove=false){
+  const current=selectedIds(),k=N(id),r=A(state.pending).find(x=>N(x.workNo)===k);
+  if((!r||r.archived||r.deliveredMaterial)&&!remove)return;
+  if(remove||current.has(k))current.delete(k);
+  else{current.add(k);const k2=cfmBillKey442(r);edited.delete(k2);suggested.delete(k2);cfmBillQty442.set(k2,'');}
+  const co=$('billRequestCompany'),cs=$('billRequestCompanySearch');if(co)co.value='';if(cs)cs.value='';
+  populateBillRequestWork();
+  [...works.options].forEach(x=>x.selected=current.has(N(x.value)));
+  field.value='';window.updateBillRequestPreview();
+ }
+ field.addEventListener('input',paintSearch);
+ field.addEventListener('keydown',ev=>{if(ev.key==='Enter'){ev.preventDefault();const top=rowCandidates()[0];if(top)select(top.workNo);}});
+ results.addEventListener('click',e=>{const id=e.target.closest('[data-bill-quick-wo]')?.dataset.billQuickWo;if(id)select(id);});
+ selection.addEventListener('click',e=>{const id=e.target.closest('[data-bill-quick-remove]')?.dataset.billQuickRemove;if(id)select(id,true);});
+ grid.addEventListener('input',e=>{
+  const panel=$('cfmBillQtyPanel442');if(!panel?.contains(e.target))return;
+  const row=selectedBillRequests()[[...panel.querySelectorAll('input[type=number]')].indexOf(e.target)];
+  if(row)edited.add(cfmBillKey442(row));
+ },true);
+ window.updateBillRequestPreview=function(){
+  const fingerprint=JSON.stringify([kindSafe(),[...selectedIds()].sort()]);
+  const changed=fingerprint!==lastSelection;
+  if(changed){
+   lastSelection=fingerprint;suggested.clear();
+   for(const row of selectedBillRequests()){const key=cfmBillKey442(row);if(!edited.has(key))cfmBillQty442.set(key,'');}
+   const panel=$('cfmBillQtyPanel442');if(panel)delete panel.dataset.signature;
+  }
+  oldPreview?.();paintSearch();decorateQty();
+  if(changed)void limits();
+ };
+ window.updateBillRequestPreview();
+}
+
 function mount(){
  // The existing plain form uses this global formatter for its live preview.
  if(typeof window.cfmBillRequestFormat442==='function'&&window.cfmBillRequestFormat442!==formatRequestCompact)window.cfmBillRequestFormat442=formatRequestCompact;
@@ -199,6 +305,7 @@ function mount(){
  $('abrNew').onclick=()=>{if(simpleBusy||simpleAttempt){simpleStatus('Resolve the unverified save first.');return}lastSimple=null;simpleStatus('New request ready. Verify quantity before saving.')};
  $('abrHistoryRefresh').onclick=async()=>{try{const s=await cloudFetch();if(!s||!validState(s.payload))throw Error('Database unavailable');snap=s;showHistory(s.payload)}catch(e){simpleStatus(e.message)}};
  $('abrHistory').onclick=e=>{const id=e.target.dataset.simpleCopy||e.target.dataset.simpleShare,r=A(snap?.payload.accountsQtyRequests).find(x=>x.id===id);if(r)simpleShare(r,e.target.dataset.simpleShare?'share':'copy')};
+ installBillQuick(anchor);
  window.CFM_ADV_BILL_V444.open=()=>simpleAction('save');
  window.CFM_ADV_BILL_V444.simpleAction=simpleAction;
  try{window.updateBillRequestPreview?.()}catch(_){}
