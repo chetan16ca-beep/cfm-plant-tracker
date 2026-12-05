@@ -195,7 +195,7 @@ function installBillQuick(anchor){
  if(!left||!works||$('billQuickFind'))return;
  const type=$('billRequestType'),remark=$('billRequestRemark'),buttons=left.querySelector('.bill-request-actions');
  const search=document.createElement('section');search.id='billQuickEntry';
- search.innerHTML='<label for="billQuickFind"><b>1. Find Work Order</b></label><input id="billQuickFind" autocomplete="off" type="search" placeholder="Type WO no., company or PO"><div id="billQuickResults" aria-label="Matching Work Orders"></div><p id="billQuickSelected" aria-live="polite"></p><div id="billQuickBalance" role="status"></div><div id="billQuickActor"></div><details id="billQuickOptions"><summary>More: Challan, Bill + Challan, or remark</summary><label for="billRequestType">Request type</label><label for="billRequestRemark">Remark (optional)</label></details><div id="billQuickButtons"></div>';
+ search.innerHTML='<label for="billQuickFind"><b>1. Find Work Order</b></label><div class="billQuickSearchLine"><input id="billQuickFind" autocomplete="off" type="search" placeholder="Type WO no., company or PO"><button type="button" class="btn btn-sm" id="billQuickToggle" aria-expanded="false" aria-label="Show Work Orders dropdown" aria-controls="billQuickResults">▾</button></div><div id="billQuickResults" aria-label="Matching Work Orders"></div><p id="billQuickSelected" aria-live="polite"></p><div id="billQuickBalance" role="status"></div><div id="billQuickActor"></div><details id="billQuickOptions"><summary>More: Challan, Bill + Challan, or remark</summary><label for="billRequestType">Request type</label><label for="billRequestRemark">Remark (optional)</label></details><div id="billQuickButtons"></div>';
  const legacy=document.createElement('div');legacy.hidden=true;legacy.id='billQuickLegacy';
  while(left.firstChild)legacy.append(left.firstChild);
  left.append(search,legacy);
@@ -208,14 +208,14 @@ function installBillQuick(anchor){
  const actor=$('abrActor')?.closest('label');if(actor)$('billQuickActor').append(actor);
  const subtitle=grid.closest('.bill-request-panel')?.querySelector('.section-head p');if(subtitle)subtitle.textContent='Find Work Order → Check qty → Save request';
  const title=anchor.parentElement?.querySelector('label');if(title)title.textContent='3. Check the request';
- const style=document.createElement('style');style.textContent='#billQuickEntry{display:grid;gap:6px;min-width:0}#billQuickResults{display:grid;gap:4px;max-height:222px;overflow:auto}#billQuickResults button{width:100%;text-align:left;white-space:normal;padding:8px;color:#1a456b;background:#f4f8fc;border:1px solid #cbdce9;border-radius:6px;cursor:pointer}#billQuickResults button strong,#billQuickResults button small{display:block;overflow-wrap:anywhere}#billQuickResults button[aria-pressed=true]{background:#e4f2ed;border-color:#81b2a3}#billQuickEntry #billQuickSelected,#billQuickEntry #billQuickBalance{margin:0;font-size:12px;color:#3a5871}#billQuickOptions{margin:4px 0;padding:6px;border:1px solid #d5e2ec;border-radius:7px}#billQuickOptions summary{cursor:pointer;font-weight:600}#billQuickEntry #billQuickActor label{display:block}#billQuickEntry .bill-request-actions{display:flex;flex-wrap:wrap;gap:6px}';document.head.append(style);
- let serial=0,lastSelection='';const edited=new Set(),suggested=new Map();
+ const style=document.createElement('style');style.textContent='#billQuickEntry{display:grid;gap:6px;min-width:0}#billQuickEntry .billQuickSearchLine{display:flex;gap:5px;align-items:center}#billQuickEntry .billQuickSearchLine input{flex:1;min-width:0;width:auto}#billQuickResults{display:grid;gap:4px;max-height:222px;overflow:auto}#billQuickResults button{width:100%;text-align:left;white-space:normal;padding:8px;color:#1a456b;background:#f4f8fc;border:1px solid #cbdce9;border-radius:6px;cursor:pointer}#billQuickResults button strong,#billQuickResults button small{display:block;overflow-wrap:anywhere}#billQuickResults button[aria-pressed=true]{background:#e4f2ed;border-color:#81b2a3}#billQuickEntry #billQuickSelected,#billQuickEntry #billQuickBalance{margin:0;font-size:12px;color:#3a5871}#billQuickOptions{margin:4px 0;padding:6px;border:1px solid #d5e2ec;border-radius:7px}#billQuickOptions summary{cursor:pointer;font-weight:600}#billQuickEntry #billQuickActor label{display:block}#billQuickEntry .bill-request-actions{display:flex;flex-wrap:wrap;gap:6px}';document.head.append(style);
+ let serial=0,lastSelection='',listOpen=false;const edited=new Set(),suggested=new Map();
  const field=$('billQuickFind'), results=$('billQuickResults'), selection=$('billQuickSelected'), balance=$('billQuickBalance');
  const oldPreview=window.updateBillRequestPreview;
  function selectedIds(){return new Set([...works.selectedOptions].map(x=>N(x.value)))}
  function rowCandidates(){
   const q=N(field.value), all=A(state.pending).filter(r=>r.workNo&&!r.archived&&!r.deliveredMaterial&&!['ARCHIVED','CANCELLED','CANCELED'].includes(N(r.status)));
-  if(!q)return [];
+  if(!q)return listOpen?all.slice().sort((a,b)=>T(b.workNo).localeCompare(T(a.workNo),undefined,{numeric:true})).slice(0,12):[];
   const tokens=q.split(/\s+/).filter(Boolean),id=q.replace(/^CFM[\s-]*/,'');
   const rank=r=>N(r.workNo).replace(/^CFM[\s-]*/,'')===id?0:N(r.workNo).includes(q)?1:2;
   return all.filter(r=>{const s=N([r.workNo,r.party,r.poNo,r.description].join(' '));return tokens.every(t=>s.includes(t))||rank(r)===0})
@@ -223,7 +223,8 @@ function installBillQuick(anchor){
  }
  function paintSearch(){
   const q=T(field.value),picked=selectedIds(),rows=rowCandidates();
-  results.innerHTML=q?rows.map(r=>'<button type="button" data-bill-quick-wo="'+E(r.workNo)+'" aria-pressed="'+picked.has(N(r.workNo))+'"><strong>'+E(r.workNo)+' · '+E(r.party)+'</strong><small>'+E(r.description||'')+' · PO '+E(r.poNo||'—')+'</small></button>').join('')||'<small>No matching Work Order.</small>':'<small>Enter a Work Order number to begin.</small>';
+  $('billQuickToggle').setAttribute('aria-expanded',String(listOpen||!!q));
+  results.innerHTML=(q||listOpen)?rows.map(r=>'<button type="button" data-bill-quick-wo="'+E(r.workNo)+'" aria-pressed="'+picked.has(N(r.workNo))+'"><strong>'+E(r.workNo)+' · '+E(r.party)+'</strong><small>'+E(r.description||'')+' · PO '+E(r.poNo||'—')+'</small></button>').join('')||'<small>No matching Work Order.</small>':'<small>Open ▼ or type a Work Order number.</small>';
   selection.replaceChildren(document.createTextNode(picked.size?picked.size+' selected · ':''));
   [...works.selectedOptions].forEach(o=>{const b=document.createElement('button');b.type='button';b.className='btn btn-sm';b.dataset.billQuickRemove=o.value;b.textContent=o.value+' ×';b.setAttribute('aria-label','Remove '+o.value);selection.append(b);});
  }
@@ -270,9 +271,10 @@ function installBillQuick(anchor){
   const co=$('billRequestCompany'),cs=$('billRequestCompanySearch');if(co)co.value='';if(cs)cs.value='';
   populateBillRequestWork();
   [...works.options].forEach(x=>x.selected=current.has(N(x.value)));
-  field.value='';window.updateBillRequestPreview();
+  field.value='';listOpen=false;window.updateBillRequestPreview();
  }
- field.addEventListener('input',paintSearch);
+ $('billQuickToggle').onclick=()=>{listOpen=!listOpen;if(!listOpen)field.value='';paintSearch();};
+ field.addEventListener('input',()=>{listOpen=!!T(field.value);paintSearch();});
  field.addEventListener('keydown',ev=>{if(ev.key==='Enter'){ev.preventDefault();const top=rowCandidates()[0];if(top)select(top.workNo);}});
  results.addEventListener('click',e=>{const id=e.target.closest('[data-bill-quick-wo]')?.dataset.billQuickWo;if(id)select(id);});
  selection.addEventListener('click',e=>{const id=e.target.closest('[data-bill-quick-remove]')?.dataset.billQuickRemove;if(id)select(id,true);});
