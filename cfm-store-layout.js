@@ -230,9 +230,115 @@ function mountAllSRL(view, before){
  window.addEventListener('cfm:store-srl-confirmed',()=>{if(view.classList.contains('active'))void refresh(true);});
  draw();void refresh();
 }
+
+function stockRegisterRead(source){
+ const rows=Array.isArray(source?.store)?source.store:[];
+ const physical=new Set(physicalStockRows(source));
+ const keys=new Map();
+ for(const row of rows){const k=norm(row?.srlNo);if(k)keys.set(k,(keys.get(k)||0)+1);}
+ const result={live:[],hold:[],history:[]};
+ for(const row of rows){
+  if(!row)continue;
+  const serial=S(row.srlNo), key=norm(serial), recon=norm(row._physicalReconStatus);
+  const statuses=[norm(row.status),norm(row.excelTrackerStatus)];
+  const info={serial:serial||'No SRL',party:shortSupplierLabel(row)||'—',code:norm(row.efpplCode||row.clothRateCode)||'—',quality:S(row.quality||row.description),width:S(row.width)};
+  if(!key||keys.get(key)>1||statuses.some(v=>v==='HOLD'||v==='BLOCKED')||['METER_PENDING','METER_NOT_CONFIRMED'].includes(recon)){
+   result.hold.push({...info,reason:!key?'SRL missing':keys.get(key)>1?'Duplicate SRL · verify':recon.includes('METER')?'Meter to verify':'On hold'});continue;
+  }
+  if(!physical.has(row)){
+   result.history.push({...info,reason:recon==='NOT_PHYSICAL'?'Not in physical stock':'Old record · live balance not verified'});continue;
+  }
+  const balance=srlBalance(row,source);
+  if(!(Number.isFinite(balance)&&balance>0)){
+   result.history.push({...info,reason:'No available balance'});continue;
+  }
+  result.live.push({...info,balance,estimated:recon==='ESTIMATED',used:physicalStockPostCountUsed(row,source)});
+ }
+ for(const rows of Object.values(result))rows.sort((a,b)=>a.serial.localeCompare(b.serial,undefined,{numeric:true}));
+ return result;
+}
+const stockFmt=new Intl.NumberFormat('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
+function mountStockRegister(view,before=null){
+ if(!view||view.querySelector('.cfmStockRegister'))return;
+ const box=document.createElement('section');
+ box.className='cfmStockRegister';
+ box.setAttribute('aria-label','Stock Calculator and SRL records');
+ box.innerHTML='<div class="cfmStockTotal"><div><small>STOCK CALCULATOR</small><h3>Total Available Stock</h3><span data-stock-rolls>Loading Store…</span></div><strong data-stock-total aria-live="polite">—</strong></div><p class="cfmStockNote" data-stock-breakdown></p>'+
+ '<details data-stock-panel="live"><summary>Stock Breakdown <span data-stock-count></span></summary><div class="cfmStockFilters"><label>Party<select data-stock-party aria-label="Filter by party"></select></label><label>Cloth Code<select data-stock-code aria-label="Filter by cloth code"></select></label><label>Roll Status<select data-stock-type><option value="">All available</option><option value="running">Running</option><option value="low">5–10 m left</option><option value="unused">No cutting logged since baseline</option></select></label></div><p data-stock-subtotal aria-live="polite"></p><div class="cfmStockRows" data-stock-rows></div></details>'+
+ '<details data-stock-panel="hold"><summary>Hold / Verify <span data-stock-count></span></summary><div class="cfmStockRows" data-stock-rows></div></details>'+
+ '<details data-stock-panel="history"><summary>Purane SRL / History <span data-stock-count></span></summary><div class="cfmStockRows" data-stock-rows></div></details>';
+ if(before)before.before(box);else view.prepend(box);
+ const get=sel=>box.querySelector(sel), party=get('[data-stock-party]'), code=get('[data-stock-code]'), type=get('[data-stock-type]');
+ const panels=[...box.querySelectorAll('[data-stock-panel]')];
+ let data, frame=0;
+ function paintRows(panel){
+  if(!panel.open||!data)return;
+  const key=panel.dataset.stockPanel;
+  let rows=data[key];
+  if(key==='live'){
+   rows=rows.filter(r=>(!party.value||party.value===r.party)&&(!code.value||code.value===r.code)&&(!type.value||(type.value==='running'?r.used>0:type.value==='low'?r.balance>=5&&r.balance<=10:r.used===0)));
+   get('[data-stock-subtotal]').textContent='Filtered balance: '+stockFmt.format(rows.reduce((a,r)=>a+r.balance,0))+' running m · '+rows.length+' rolls';
+  }
+  panel.querySelector('[data-stock-rows]').innerHTML=rows.map(r=>'<div class="cfmStockRow"><div><b>'+esc(r.serial)+'</b><small>'+esc([r.party,r.code,r.width?r.width+'″':'',r.quality].filter(Boolean).join(' · '))+'</small></div><div>'+(key==='live'?'<b>'+stockFmt.format(r.balance)+' m</b><small>'+(r.estimated?'Estimated':'Measured')+'</small>':esc(r.reason))+'</div></div>').join('')||'<p>No matching rolls.</p>';
+ }
+ function choices(select, values, all){
+  const saved=select.value;
+  select.replaceChildren(new Option(all,''),...[...new Set(values)].sort().map(v=>new Option(v,v)));
+  if(values.includes(saved))select.value=saved;
+ }
+ function paint(){
+  frame=0;
+  if(!box.isConnected||!view.classList.contains('active'))return;
+  if(typeof state==='undefined'||!Array.isArray(state.store)||!Array.isArray(state.cutting))return;
+  data=stockRegisterRead(state);
+  const measured=data.live.reduce((a,r)=>a+(r.estimated?0:r.balance),0);
+  const estimated=data.live.reduce((a,r)=>a+(r.estimated?r.balance:0),0);
+  const val=stockFmt.format(measured+estimated)+' running m';
+  if(get('[data-stock-total]').textContent!==val)get('[data-stock-total]').textContent=val;
+  get('[data-stock-rolls]').textContent=data.live.length+' available rolls';
+  get('[data-stock-breakdown]').textContent='Measured '+stockFmt.format(measured)+' m + Estimated '+stockFmt.format(estimated)+' m. Hold and old records excluded.';
+  choices(party,data.live.map(r=>r.party),'All parties');choices(code,data.live.map(r=>r.code),'All codes');
+  for(const panel of panels){
+   panel.querySelector('[data-stock-count]').textContent=data[panel.dataset.stockPanel].length;
+   paintRows(panel);
+  }
+ }
+ function refresh(){if(!frame)frame=requestAnimationFrame(paint);}
+ for(const panel of panels)panel.addEventListener('toggle',()=>paintRows(panel));
+ for(const field of [party,code,type])field.addEventListener('change',()=>paintRows(panels[0]));
+ new MutationObserver(refresh).observe(view,{attributes:true,attributeFilter:['class']});
+ const livePanel=document.getElementById('cfmPhysicalStockDashboard');
+ if(livePanel){
+  function onStockUpdate(){
+   if(view.id==='view-dashboard'){
+    const labels=livePanel.getElementsByTagName('div');
+    for(const label of labels)if(label.childElementCount===0&&label.textContent==='TOTAL AVAILABLE'){
+     label.parentElement.style.display='none';break;
+    }
+   }
+   refresh();
+  }
+  new MutationObserver(onStockUpdate).observe(livePanel,{childList:true});
+  onStockUpdate();
+ }
+ const list=document.getElementById('storeList');
+ if(list)new MutationObserver(refresh).observe(list,{childList:true});
+ window.addEventListener('cfm:store-srl-confirmed',refresh);
+ refresh();
+}
+const stockRegisterCss=`
+.cfmStockRegister{margin:12px 0;padding:12px;border:1px solid #cad8e6;border-radius:12px;background:#fff;color:#152e48}
+.cfmStockTotal{padding:13px;border-radius:10px;background:#f0f6fc;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:7px 15px}
+.cfmStockTotal h3{margin:2px 0;font-size:17px}.cfmStockTotal small,.cfmStockTotal span,.cfmStockNote{font-size:12px;color:#445c74}
+.cfmStockTotal strong{font-size:clamp(19px,4.5vw,28px);color:#113e69}.cfmStockNote{margin:7px 2px 10px}
+.cfmStockRegister details{border-top:1px solid #dce5ee}.cfmStockRegister summary{padding:10px 3px;font-weight:700;cursor:pointer}.cfmStockRegister summary span{margin-left:6px;border-radius:10px;background:#ebf1f7;padding:2px 7px;font-size:11px}
+.cfmStockFilters{display:flex;flex-wrap:wrap;gap:6px}.cfmStockFilters label{flex:1 1 120px;min-width:0;font-size:12px;font-weight:600}.cfmStockFilters select{display:block;width:100%;min-height:34px;color:#183652;background:white}
+.cfmStockRows{max-height:330px;overflow:auto}.cfmStockRow{display:flex;justify-content:space-between;gap:8px;padding:7px 3px;border-bottom:1px solid #e8eef5;font-size:12px;overflow-wrap:anywhere}.cfmStockRow>div:last-child{text-align:right;max-width:45%}.cfmStockRow small{display:block;color:#445c74}.cfmStockRegister [data-stock-subtotal]{font-size:12px;font-weight:700;margin:8px 0}
+`;
+
 function setup(){
  if(!$('view-store')||!$('view-srltracker')||$('cfmSrlPreview'))return;
- const style=document.createElement('style');style.textContent=labelCss;document.head.append(style);
+ const style=document.createElement('style');style.textContent=labelCss+stockRegisterCss;document.head.append(style);
  const dlg=document.createElement('dialog');
  dlg.id='cfmSrlPreview';dlg.setAttribute('aria-labelledby','cfmSrlPreviewTitle');
  dlg.innerHTML='<header><h2 id="cfmSrlPreviewTitle">SRL Label Preview</h2></header><div id="cfmSrlPreviewBody" role="status"></div><footer><span>A4 · 6 labels per page · 90 × 85 mm each</span></footer>';
@@ -254,7 +360,7 @@ function setup(){
   const panel=document.createElement('div');panel.className='cfmSrlSheetBar';
   panel.innerHTML='<div><strong>A4 Label Sheet</strong> <span class="cfmSrlSelectedCount" aria-live="polite"></span><small class="cfmSrlSelectedNames"></small></div>';
   panel.append(button('Print A4 Labels','btn btn-primary',()=>{if(selected.size)showLabel([...selected.values()]);}),button('Clear selection','btn',()=>{selected.clear();updateSelection();}));
-  if(key==='store')mountAllSRL(v,list);else bar.after(panel);
+  if(key==='store'){mountStockRegister(v,bar);mountAllSRL(v,list);}else bar.after(panel);
   if(key==='srltracker'){
    const nav=document.createElement('div');nav.className='card-actions';
    nav.append(button('Back to Store','btn',()=>showView('store')));head.append(nav);
@@ -262,6 +368,8 @@ function setup(){
   decorate(list);
   new MutationObserver(()=>decorate(list)).observe(list,{childList:true});
  });
+ const dash=$('view-dashboard'), physicalDash=$('cfmPhysicalStockDashboard');
+ if(dash){if(physicalDash?.nextSibling && physicalDash.nextSibling.nodeType===1)mountStockRegister(dash,physicalDash.nextSibling);else mountStockRegister(dash);}
  window.addEventListener('cfm:store-srl-confirmed',ev=>{
   const r=ev.detail;if(!S(r?.srlNo))return;
   const view=$('view-store');
