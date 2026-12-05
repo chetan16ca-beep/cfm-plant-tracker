@@ -56,7 +56,7 @@ label.check input{width:19px;height:19px;margin:0;flex:none}
 <link rel="stylesheet" href="./cfm-standalone-compact-v346.css?v=346">
 <script src="./cfm-efppl-master-v330.js?v=439" defer></script>
 <script src="./cfm-fast-eagle-measurements-v417.js?v=417" defer></script>
-<script src="./cfm-cut-target-sizes.js?v=bulk-eagle-target-v1"></script>
+<script src="./cfm-cut-target-sizes.js?v=plant-part-lists-v1"></script>
 <script src="./cfm-approved-measurements.js?v=1"></script>
 <meta name="cfm-release" content="r458"><link rel="stylesheet" href="./cfm-release-info.css?v=r458"><script defer src="./cfm-release-info.js?v=r458"></script><style id="wo-side-layout">
 body.wo-side{background:#eef3f8!important;color:#102940!important}
@@ -209,7 +209,7 @@ function updateMeasurement(row){
  body.textContent=(m.measurementStatus==='READY'?'✓ ':m.measurementStatus==='VERIFY'?'⚠ ':'')+m.measurementAuto+' · '+m.measurementSource;
  const product=row.querySelector('[data-desc]')?.value,details=row.querySelector('[data-extra]')?.value;
  const target=window.CFM_TARGET_SIZES;
- const probe={party:$('party').value,description:product,description2:details,eagleCode:value,buyerItemCode:row.querySelector('[data-buyer]')?.value,cloth:row.querySelector('[data-cloth]')?.value,width:row.querySelector('[data-width]')?.value};
+ const probe={party:$('party').value,description:product,description2:details,productFamilyCode:row.querySelector('[data-code]')?.value,eagleCode:value,buyerItemCode:row.querySelector('[data-buyer]')?.value,cloth:row.querySelector('[data-cloth]')?.value,width:row.querySelector('[data-width]')?.value};
  const match=target?.findRepeatTargets?.(probe,repeatRows);
  const consistent=match?.status==='ready'&&m.measurementStatus==='READY'?target.deriveMasterTargets(m.measurementAuto).rows.filter(x=>!x.review).every(x=>!match.rows.some(y=>norm(x.part)===norm(y.part)&&(Number(x.lengthIn)!==Number(y.lengthIn)||Number(x.widthIn)!==Number(y.widthIn)))):true;
  let choice={code:value,status:m.measurementStatus,measurement:m.measurementAuto};
@@ -305,14 +305,14 @@ function fillProducts(row){
 function syncTargetParts(row){
  const target=window.CFM_TARGET_SIZES,host=row.querySelector('[data-target-host]');
  if(!target||!host)return;
- target.mount(host);target.suggest(host,{description:row.querySelector('[data-desc]').value,description2:row.querySelector('[data-extra]').value});
+ target.mount(host);target.suggest(host,{description:row.querySelector('[data-desc]').value,description2:row.querySelector('[data-extra]').value,productFamilyCode:row.querySelector('[data-code]')?.value});
 }
 function addItem(){
  if(locked)return;const i=document.querySelectorAll('[data-item]').length;
  $('items').insertAdjacentHTML('beforeend',rowHtml(i));
  const row=$('items').lastElementChild;fillProducts(row);wireEagle(row);syncTargetParts(row);
  for(const field of ['[data-desc]','[data-extra]','[data-buyer]','[data-cloth]','[data-width]'])row.querySelector(field)?.addEventListener('input',()=>{syncTargetParts(row);updateMeasurement(row)});
- row.querySelector('[data-code]').addEventListener('change',()=>syncTargetParts(row));
+ row.querySelector('[data-code]').addEventListener('change',()=>{syncTargetParts(row);updateMeasurement(row);});
  renumber()
 }
 $('addItem').onclick=addItem;
@@ -521,6 +521,7 @@ try{
      const code=row.dataset.importedCode;
      if(code&&[...row.querySelector('[data-code]').options].some(opt=>opt.value===code)){
       row.querySelector('[data-code]').value=code;
+      syncTargetParts(row);updateMeasurement(row);
      }
     }
    },0));
