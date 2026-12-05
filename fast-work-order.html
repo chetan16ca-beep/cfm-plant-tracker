@@ -82,6 +82,18 @@ body.wo-side>main{max-width:1440px!important;padding:12px clamp(10px,2vw,30px) 2
  .wo-side .wo-preview{grid-column:2;grid-row:1/3;position:sticky;top:76px;max-height:calc(100vh - 90px);overflow:auto}
 }
 @media(max-width:859px){.wo-side .wo-preview{margin:9px 0}}
+</style><style id="wo-party-combo-style">
+.wo-party-combo{position:relative;grid-column:1/-1;min-width:0}
+.wo-party-combo>label{display:block}
+.wo-party-input-row{display:flex;align-items:stretch;gap:5px}
+.wo-party-input-row input{flex:1 1 auto}
+.wo-party-input-row button{flex:0 0 40px;margin-top:4px;color:#123e64;background:#edf4fa;border:1px solid #bfd4e3}
+.wo-party-box{position:absolute;top:100%;left:0;right:0;z-index:15;border:1px solid #b9ccdd;border-radius:9px;background:white;box-shadow:0 9px 24px #10263c2c;overflow:hidden}
+.wo-party-box[hidden]{display:none}
+.wo-party-list{padding:4px;margin:0;max-height:min(40vh,280px);overflow:auto;overscroll-behavior:contain;list-style:none}
+.wo-party-list [role=option]{padding:9px;border-radius:5px;color:#153652;cursor:pointer;font-size:13px;overflow-wrap:anywhere;min-height:35px}
+.wo-party-list [role=option][aria-selected=true]{background:#e3effc;color:#0e395f;box-shadow:inset 3px 0 #1b5c94}
+.wo-party-status{font-size:11px;color:#506579;padding:5px 10px;background:#f2f6fa}
 </style></head><body class="wo-side">
 <header><h1>EAGLE CFM • Fast Work Order <span class="wo-brandmark">SIDE-BY-SIDE</span></h1><p>Editable order · Live preview · Direct Cloud Save</p></header>
 <main>
@@ -90,7 +102,11 @@ body.wo-side>main{max-width:1440px!important;padding:12px clamp(10px,2vw,30px) 2
 <section>
 <h2>1. Company / PO Details</h2>
 <div class="grid">
-<label class="full">Party Name *<input id="party" list="parties" required placeholder="Select or type customer"><datalist id="parties"></datalist></label>
+<div class="wo-party-combo" id="woPartyCombo">
+<label for="party">Party Name *</label><div class="wo-party-input-row"><input id="party" required role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="woPartyMatches" autocomplete="off" placeholder="Type or select customer"><button type="button" id="woPartyToggle" aria-label="Show matching parties" aria-controls="woPartyMatches" aria-expanded="false" tabindex="-1">▾</button></div>
+<datalist id="parties"></datalist>
+<div id="woPartyBox" class="wo-party-box" hidden><ul id="woPartyMatches" class="wo-party-list" role="listbox" aria-label="Matching parties"></ul><div class="wo-party-status" id="woPartyStatus" role="status" aria-live="polite"></div></div>
+</div>
 <label>PO / Reference<input id="po" placeholder="PO Number"></label>
 <label>Order Date *<input id="orderDate" type="date" required></label>
 <label>Default Delivery Date<input id="deliveryDate" type="date"></label>
@@ -569,6 +585,80 @@ root.addEventListener('input',queue);root.addEventListener('change',queue);root.
 new MutationObserver(queue).observe(items,{childList:true,subtree:true,attributes:true,attributeFilter:['data-status','hidden']});
 document.addEventListener('DOMContentLoaded',queue);
 queue();
+})();
+</script>
+<script id="wo-party-combo-script">
+(function(){
+'use strict';
+const by=id=>document.getElementById(id);
+const wrap=by('woPartyCombo'),field=by('party'),source=by('parties'),toggle=by('woPartyToggle'),box=by('woPartyBox'),list=by('woPartyMatches'),status=by('woPartyStatus');
+if(!wrap||!field||!source||!toggle||!box||!list||!status)return;
+const key=v=>String(v??'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('en-IN').replace(/[^a-z0-9]+/g,' ').trim();
+const order=new Intl.Collator('en-IN',{sensitivity:'base',numeric:true});
+let matches=[], at=-1, committed=false;
+function rank(label,q){
+ const name=key(label),a=q.replace(/ /g,''),b=name.replace(/ /g,'');
+ if(!q)return 0;
+ if(name===q||b===a)return 0;
+ if(name.startsWith(q)||b.startsWith(a))return 1;
+ if(name.includes(' '+q))return 2;
+ if(name.includes(q)||b.includes(a))return 3;
+ return Infinity;
+}
+function active(index,scroll=false){
+ if(at>=0)list.children[at]?.setAttribute('aria-selected','false');
+ at=index;
+ if(index<0){field.removeAttribute('aria-activedescendant');return;}
+ const item=list.children[index];if(!item)return;
+ item.setAttribute('aria-selected','true');field.setAttribute('aria-activedescendant',item.id);
+ if(scroll)item.scrollIntoView({block:'nearest',inline:'nearest'});
+}
+function close(){
+ box.hidden=true;field.setAttribute('aria-expanded','false');toggle.setAttribute('aria-expanded','false');active(-1);
+}
+function show(){
+ const q=key(field.value),seen=new Set();
+ matches=[...source.options].map(x=>x.value.trim()).filter(v=>{
+  const k=v.toLocaleLowerCase('en-IN');if(!v||seen.has(k))return false;seen.add(k);return true;
+ }).map(v=>({v,n:rank(v,q)})).filter(x=>Number.isFinite(x.n)).sort((x,y)=>x.n-y.n||order.compare(x.v,y.v)).map(x=>x.v);
+ const fragment=document.createDocumentFragment();
+ for(let i=0;i<matches.length;i++){
+  const li=document.createElement('li');li.id='woPartyMatch'+i;li.setAttribute('role','option');li.setAttribute('aria-selected','false');li.dataset.match=String(i);li.textContent=matches[i];fragment.append(li);
+ }
+ list.replaceChildren(fragment);at=-1;list.scrollTop=0;box.hidden=false;
+ field.setAttribute('aria-expanded','true');toggle.setAttribute('aria-expanded','true');
+ status.textContent=matches.length?matches.length+' matching '+(matches.length===1?'party':'parties')+' · ↑ ↓ then Enter':source.options.length?'No matching party. You can keep the name you typed.':'Party list loading. You can still type the name.';
+ active(matches.length?0:-1);
+}
+function choose(index){
+ if(!matches[index])return;
+ field.value=matches[index];committed=true;
+ field.dispatchEvent(new Event('input',{bubbles:true}));field.dispatchEvent(new Event('change',{bubbles:true}));
+ if(document.activeElement!==field)field.focus();
+ close();committed=false;
+}
+field.addEventListener('focus',()=>{if(!committed)show();});
+field.addEventListener('input',ev=>{if(!committed&&!ev.isComposing)show();});
+field.addEventListener('compositionend',()=>{if(!committed)show();});
+field.addEventListener('keydown',ev=>{
+ if(ev.isComposing||ev.keyCode===229)return;
+ if(ev.key==='ArrowDown'||ev.key==='ArrowUp'){
+  ev.preventDefault();if(box.hidden){show();if(ev.key==='ArrowUp'&&matches.length)active(matches.length-1,true);return;}
+  if(matches.length)active(Math.min(matches.length-1,Math.max(0,at+(ev.key==='ArrowDown'?1:-1))),true);
+ }else if(ev.key==='Escape'&&!box.hidden){ev.preventDefault();ev.stopPropagation();close();}
+ else if(ev.key==='Enter'&&!box.hidden&&!ev.ctrlKey&&!ev.metaKey&&!ev.altKey){ev.preventDefault();if(at>=0)choose(at);else close();}
+ else if(ev.key==='Tab')close();
+});
+toggle.addEventListener('mousedown',ev=>ev.preventDefault());
+toggle.addEventListener('click',()=>{
+ if(!box.hidden){close();return;}
+ field.focus();if(box.hidden)show();
+});
+list.addEventListener('mousedown',ev=>ev.preventDefault());
+list.addEventListener('click',ev=>{const item=ev.target.closest('[data-match]');if(item)choose(Number(item.dataset.match));});
+wrap.addEventListener('focusout',ev=>{if(!wrap.contains(ev.relatedTarget))close();});
+document.addEventListener('pointerdown',ev=>{if(!wrap.contains(ev.target))close();});
+new MutationObserver(()=>{if(!box.hidden)show();}).observe(source,{childList:true});
 })();
 </script>
 </body></html>
