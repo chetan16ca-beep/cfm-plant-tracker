@@ -53,9 +53,10 @@ function joinForPrint(order,fallback,verifiedTargets){
 
 const alias={
  COL:'Collar',COLLAR:'Collar',BOT:'Bottom',BOTTOM:'Bottom',
- DIWAL:'Filter',WALL:'Filter','FILTER BODY':'Filter',FILTER:'Filter',
+ DIWAL:'Filter',WALL:'Filter',FIL:'Filter','FILTER BODY':'Filter',FILTER:'Filter',
  DOME:'Dome',PATTA:'Patta',PATTI:'Patti','DOME / PATTA':'Dome / Patta',ROPE:'Rope','ROPE / PIPE':'Rope / Pipe',
- DIA:'Dia',FINGER:'Finger',TOPLA:'Topla',KONA:'Kona',
+ DIA:'Dia',FINGER:'Finger',TOPLA:'Topla',KONA:'Kona',CIRCLE:'Circle',TOP:'Top',
+ 'ROPE HOUSE':'Rope House','ROPE GHR':'Rope House','NADA GHAR':'Rope House',
  'TOP CLOTH':'Top cloth','BOTTOM CLOTH':'Bottom cloth',
  '1ST JOINT':'1st Joint','2ND JOINT':'2nd Joint','1ST LAYER':'1st Layer','2ND LAYER':'2nd Layer','3RD LAYER':'3rd Layer'
 };
@@ -63,18 +64,21 @@ const own=(obj,k)=>Object.hasOwn(obj,k)?obj[k]:undefined;
 const partKey=v=>norm(own(alias,norm(v))||v);
 function deriveMasterTargets(text){
  const seen=new Map(),conflicts=new Set();
- for(const piece of txt(text).split(/[|;\n]+/)){
-  const x=piece.trim().match(/^([^:]{1,44}):\s*(\d{1,6}(?:\.\d{1,4})?|\.\d{1,4})\s*(in(?:ch(?:es)?)?\b|["″])?\s*[x×]\s*(\d{1,6}(?:\.\d{1,4})?|\.\d{1,4})\s*(in(?:ch(?:es)?)?\b|["″])?\s*$/i);
-  if(!x||Number(x[2])<=0||Number(x[4])<=0)continue;
+ let unmapped=0;
+ const unassigned=[];
+ for(const piece of txt(text).split(/[|;\n]+/).filter(s=>s.trim())){
+  // Single values, shorthand and unlabeled product dimensions are reference notes.
+  const x=piece.trim().match(/^([^:]{1,64}):\s*((?:\d{1,6}(?:\.\d{1,4})?|\.\d{1,4}))\s*(in(?:ch(?:es)?)?\b|["″])?\s*[x×]\s*((?:\d{1,6}(?:\.\d{1,4})?|\.\d{1,4}))\s*(in(?:ch(?:es)?)?\b|["″])?\s*$/i);
+  if(!x||!positive(x[2])||!positive(x[4])){unmapped++;continue;}
   const label=norm(x[1]);
-  const base=label.replace(/\s*-\s*\d+(?:\.\d+)?(?:\s*\+\s*\d+(?:\.\d+)?)*$/,'');
-  const part=own(alias,label)||own(alias,base);if(!part)continue;
+  const base=label.replace(/\s*-\s*\d+(?:\.\d+)?\s*["″]?(?:\s*[+X×]\s*\d+(?:\.\d+)?\s*["″]?)*$/,'').trim();
+  const part=own(alias,label)||own(alias,base);if(!part){unmapped++;unassigned.push({label:txt(x[1]),lengthIn:x[2],widthIn:x[4]});continue;}
   const k=partKey(part),previous=seen.get(k);
   const candidate={part,lengthIn:x[2],widthIn:x[4],review:!x[5]||label!==base};
   if(previous&&(previous.lengthIn!==candidate.lengthIn||previous.widthIn!==candidate.widthIn)){conflicts.add(k);continue}
   if(!previous||previous.review&&!candidate.review)seen.set(k,candidate);
  }
- return {rows:[...seen].filter(([k])=>!conflicts.has(k)).map(([,pair])=>pair),conflicts:conflicts.size};
+ return {rows:[...seen].filter(([k])=>!conflicts.has(k)).map(([,pair])=>pair),conflicts:conflicts.size,unmapped,unassigned};
 }
 function repeatParty(v){
  const s=norm(v).replace(/[^A-Z0-9]+/g,' ').trim();
@@ -165,16 +169,26 @@ function applyEagle(host,order,master){
    f.part.value=item.part;f.lengthIn.value=item.lengthIn;f.widthIn.value=item.widthIn;
    destination.cfmAutoTarget=item;used++;
   }
-  const hint=host.querySelector('[data-ct-source]');
+  const hint=host.querySelector('[data-ct-source]'), reference=host.querySelector('[data-ct-master-reference]');
+  if(reference){
+   const show=Boolean(code&&measurement&&status==='READY'&&!master?.historyRows?.length);
+   reference.hidden=!show;
+   reference.querySelector('[data-ct-ref-value]').textContent=show?measurement:'';
+   reference.cfmPairs=show?(parsed.unassigned||[]):[];
+   const picker=reference.querySelector('[data-ct-pick-pair]');
+   picker.replaceChildren(new Option('Choose saved L × W pair',''),...reference.cfmPairs.map((x,i)=>new Option(x.label+' · '+x.lengthIn+' × '+x.widthIn,String(i))));
+   reference.querySelector('[data-ct-assign]').hidden=!reference.cfmPairs.length;
+   reference.querySelector('[data-ct-pair-status]').textContent='';
+  }
   if(master?.conflictWorkNos?.length)hint.textContent='Saved sizes disagree ('+master.conflictWorkNos.join(', ')+'). Nothing filled. Verify the approved size.';
   else if(master?.historyWorkNo)hint.textContent=(master.approvedReference?'Approved Master ('+master.approvedReference+') · ':master.historyNeedsReview?'Historical suggestion · verify · ':'')+master.historyWorkNo+' · '+used+' target '+(used===1?'row':'rows')+' filled'+(preserved?' · your manual entries kept':'')+'.';
   else if(!code)hint.textContent='Choose Eagle Code for auto sizes, or type your own below.';
   else if(status==='VERIFY')hint.textContent='Multiple saved variants for '+code+'. Nothing filled automatically. Check the approved drawing or enter sizes manually.';
   else if(status!=='READY')hint.textContent='No verified sizes for '+code+'. Enter targets manually.';
-  else if(!parsed.rows.length)hint.textContent='No clear part + size pairs for '+code+'. See the saved note below and enter confirmed targets manually.';
+  else if(!parsed.rows.length)hint.textContent='No clear part + size pairs for '+code+'. Check the Eagle source note below and enter the confirmed part sizes.';
   else{
    hint.textContent='Eagle '+code+' · '+used+' target '+(used===1?'row':'rows')+' filled'+(preserved?' · manual rows kept':'')+
-    (parsed.conflicts?' · conflicting parts skipped':'')+'.';
+    (parsed.conflicts?' · conflicting parts skipped':'')+(parsed.unmapped?' · remaining notes need review':'')+'.';
   }
   if(codeChanged&&lines.some(line=>line.cfmEdited?.size))hint.textContent+=' Verify any manual entries for the new code.';
   hostState.set(host,{signature,code});
@@ -188,12 +202,30 @@ function mount(host){
  host.innerHTML='<section class="cfm-target-editor" aria-label="Cutting Target Size"><h3>Cutting Target Size <small>Inches · optional</small></h3>'+
  '<p>Check each part’s Length × Width. You can type or edit any target. Saved sizes print on Design 03.</p>'+
  '<p data-ct-source role="status" aria-live="polite">Choose Eagle Code for auto sizes, or type your own below.</p>'+
+ '<div data-ct-master-reference hidden style="margin:6px 0 10px;padding:8px 10px;border-left:3px solid #8baac5;background:#eff5fa;font-size:.85em;overflow-wrap:anywhere"><strong>Eagle source note (reference only)</strong><div data-ct-ref-value></div><div data-ct-assign hidden style="margin-top:6px"><select aria-label="Choose Eagle size pair" data-ct-pick-pair></select><select aria-label="Assign to target line" data-ct-pick-slot><option value="">Target line</option>'+Array.from({length:5},(_,i)=>'<option value="'+i+'">Line '+(i+1)+'</option>').join('')+'</select><button type="button" data-ct-use-pair>Use size on line</button><span role="status" data-ct-pair-status></span></div></div>'+
  '<div class="cfm-target-grid" aria-hidden="true"><b>Part / Operation</b><b>Length (in)</b><b>Width (in)</b></div>'+
  Array.from({length:5},(_,i)=>'<div class="cfm-target-grid" data-ct-line="'+i+'">'+
  '<input data-ct-part maxlength="32" aria-label="Target part '+(i+1)+'" placeholder="Part '+(i+1)+'">'+
  '<input data-ct-length maxlength="11" inputmode="decimal" aria-label="Target length '+(i+1)+' in inches" placeholder="L">'+
  '<input data-ct-width maxlength="11" inputmode="decimal" aria-label="Target width '+(i+1)+' in inches" placeholder="W"></div>').join('')+
  '<label class="cfm-target-review" data-ct-review-row hidden><input type="checkbox" data-ct-confirm> I checked the suggested part names, inches and Length × Width order.</label></section>';
+ const reference=host.querySelector('[data-ct-master-reference]');
+ const liveHint=reference.querySelector('[data-ct-pair-status]');
+ reference.querySelector('[data-ct-use-pair]').addEventListener('click',()=>{
+  const pairId=reference.querySelector('[data-ct-pick-pair]').value, slot=reference.querySelector('[data-ct-pick-slot]').value;
+  const pair=pairId===''?null:reference.cfmPairs?.[Number(pairId)];
+  const line=slot===''?null:getLines(host)[Number(slot)];
+  if(!pair||!line){liveHint.textContent='Choose the saved size and target line.';return;}
+  const f=controls(line);
+  if(!txt(f.part.value)){liveHint.textContent='Type the part name on that line first.';f.part.focus();return;}
+  if(txt(f.lengthIn.value)||txt(f.widthIn.value)||line.cfmEdited.has('lengthIn')||line.cfmEdited.has('widthIn')){
+   liveHint.textContent='That line already has a size or a manual edit. Use an empty line or edit it directly.';return;
+  }
+  f.lengthIn.value=pair.lengthIn;f.widthIn.value=pair.widthIn;
+  line.cfmAutoTarget={part:f.part.value,lengthIn:pair.lengthIn,widthIn:pair.widthIn,review:true};
+  host.querySelector('[data-ct-confirm]').checked=false;reviewVisibility(host);
+  liveHint.textContent='Size added to '+txt(f.part.value)+'. Confirm the inches and order before saving.';
+ });
  for(const line of getLines(host)){
   line.cfmEdited=new Set();
   for(const [name,field] of Object.entries(controls(line)))field.addEventListener('input',()=>{line.cfmEdited.add(name);reviewVisibility(host)});
