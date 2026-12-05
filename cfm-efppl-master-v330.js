@@ -8,6 +8,8 @@ const RAW=[
 ['1010','FBD-31','FBD Finger Bag - 31 Finger'],
 ['1011','FBD-12','FBD Finger Bag - 12 Finger'],
 ['1012','FBD-08','FBD Finger Bag - 8 Finger'],
+['1013','FBD-BALLOON','FBD Balloon Bag'],
+['1014','FBD-BOTTOM-PATTA','FBD Bottom Patta'],
 ['2000','CF-48-TLT','CF Bag 48" Top L/T'],
 ['2001','CF-48-ORD','CF Bag 48" Ordinary'],
 ['2002','CF-60-TLT','CF Bag 60" Top L/T'],
@@ -23,10 +25,13 @@ const RAW=[
 ['3002','BFB','Basket Filter Bag'],
 ['3003','CAN','Candle Filter Bag'],
 ['3004','PNFB','Pressure Nutch Filter Bag'],
+['3005','JM-FINGER','Jet Mill Finger Bag'],
+['3006','JM-MICRONIZER','Jet Mill Micronizer'],
 ['4000','FPC-26X30','Filter Press Cloth 26" x 30"'],
 ['4001','FPC-38X42','Filter Press Cloth 38" x 42"'],
 ['4002','FPC-52X54','Filter Press Cloth 52" x 54"'],
 ['4003','FPC-62X64','Filter Press Cloth 62" x 64"'],
+['4004','FPC-ORING','Filter Press Cloth - O-Ring Type'],
 ['5000','ANFD-DC','ANFD Dust Collector Bag'],
 ['5001','ANFD-FC','ANFD Filter Cloth'],
 ['6000','SFP-19X43','Sparkler Filter Cloth Pad 19" x 43"'],
@@ -36,13 +41,26 @@ const RAW=[
 ];
 const MASTER=RAW.map(x=>Object.freeze({itemNo:x[0],code:'EFPPL-'+x[0]+'-'+x[1],oldCode:'EFPPL-'+x[1],description:x[2]}));
 const BYCODE=new Map(MASTER.map(x=>[x.code,x]));
+const BYNUMBER=new Map(MASTER.map(x=>[x.itemNo,x]));
 const normal=x=>String(x||'').toUpperCase().replace(/[“”″]/g,'"').replace(/×/g,'X').replace(/\s+/g,' ').trim();
 function findCode(value){
  const s=normal(value);
  if(!s)return null;
  for(const p of MASTER)if(s.includes(p.code)||s.includes(p.oldCode))return p;
- const m=s.match(/\bEFPPL[- ]?(1008|1009|1010|1011|1012|200[0-9]|300[0-4]|400[0-3]|500[01]|600[0-2]|7000)\b/);
- if(m)return MASTER.find(x=>x.itemNo===m[1])||null;
+ const m=s.match(/\bEFPPL[- ]?(\d{4})\b/);
+ if(m&&BYNUMBER.has(m[1]))return BYNUMBER.get(m[1]);
+ // Exact variants take precedence over generic family or dimension matches.
+ const terms=s.replace(/[\u2010-\u2015]/g,'-');
+ const fbd=/\bF\s*\.?\s*B\s*\.?\s*D\b/.test(terms);
+ const jet=/\bJET[\s-]*MILL\b/.test(terms);
+ const variantMatches=[
+  [fbd&&/\bBAL{1,2}OON\b/.test(terms),'1013'],
+  [fbd&&/\bBOTTOM[\s-]+PATT[AI]\b/.test(terms),'1014'],
+  [jet&&/\bFINGERS?[\s-]*BAGS?\b/.test(terms),'3005'],
+  [jet&&/\bMICRONI[ZS]ER\b/.test(terms),'3006'],
+  [/\bFILTER[\s-]+PRESS\b/.test(terms)&&/\bO[\s-]*RING\b/.test(terms),'4004']
+ ].filter(([ok])=>ok);
+ if(variantMatches.length)return variantMatches.length===1?BYNUMBER.get(variantMatches[0][1]):null;
  if(/\bFBD\b/.test(s)){
   const finger=s.match(/\b(?:FBD(?:\s+FINGER)?(?:\s+BAG)?|FINGER(?:\s+BAG)?)\s*[-:]?\s*(0?8|12|19|31|37)\b/)||
                s.match(/\b(0?8|12|19|31|37)\s*[- ]?\s*FINGERS?\b/);
@@ -107,7 +125,7 @@ function addSingleForm(){
  if(!item||item.dataset.efpplBound)return;
  item.dataset.efpplBound='1';
  const desc=form.querySelector('[name="description"]');
- const label=document.createElement('label');label.textContent='EFPPL Product Code (30-item master)';
+ const label=document.createElement('label');label.textContent='EFPPL Product Code ('+MASTER.length+'-item master)';
  label.style.cssText='font-size:11px;display:block;margin-top:7px;font-weight:700;color:#235377';
  const select=createSelect();label.append(select);
  item.insertAdjacentElement('afterend',label);
