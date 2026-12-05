@@ -233,26 +233,32 @@ function mountAllSRL(view, before){
 
 function stockRegisterRead(source){
  const rows=Array.isArray(source?.store)?source.store:[];
- const physical=new Set(physicalStockRows(source));
+ const cloudRows=window.CFM_LIVE_STOCK_DASH.readRows(source);
+ const bySerial=new Map(cloudRows.map(r=>[norm(r.serial),r]));
  const keys=new Map();
  for(const row of rows){const k=norm(row?.srlNo);if(k)keys.set(k,(keys.get(k)||0)+1);}
  const result={live:[],hold:[],history:[]};
  for(const row of rows){
   if(!row)continue;
   const serial=S(row.srlNo), key=norm(serial), recon=norm(row._physicalReconStatus);
-  const statuses=[norm(row.status),norm(row.excelTrackerStatus)];
+  const status=norm(row.status||row.excelTrackerStatus);
   const info={serial:serial||'No SRL',party:shortSupplierLabel(row)||'—',code:norm(row.efpplCode||row.clothRateCode)||'—',quality:S(row.quality||row.description),width:S(row.width)};
-  if(!key||keys.get(key)>1||statuses.some(v=>v==='HOLD'||v==='BLOCKED')||['METER_PENDING','METER_NOT_CONFIRMED'].includes(recon)){
+  const liveRow=bySerial.get(key);
+  const eligible=liveRow?.included&&liveRow.qty>0&&liveRow.badge!=='review';
+  if(!key||keys.get(key)>1||(!eligible&&(['HOLD','BLOCKED'].includes(status)||['METER_PENDING','METER_NOT_CONFIRMED'].includes(recon)))){
    result.hold.push({...info,reason:!key?'SRL missing':keys.get(key)>1?'Duplicate SRL · verify':recon.includes('METER')?'Meter to verify':'On hold'});continue;
   }
-  if(!physical.has(row)){
+  if(!liveRow?.included){
    result.history.push({...info,reason:recon==='NOT_PHYSICAL'?'Not in physical stock':'Old record · live balance not verified'});continue;
   }
-  const balance=srlBalance(row,source);
+  const balance=liveRow.qty;
+  if(balance>0&&liveRow.badge==='review'){
+   result.hold.push({...info,reason:liveRow.status});continue;
+  }
   if(!(Number.isFinite(balance)&&balance>0)){
    result.history.push({...info,reason:'No available balance'});continue;
   }
-  result.live.push({...info,balance,estimated:recon==='ESTIMATED',used:physicalStockPostCountUsed(row,source)});
+  result.live.push({...info,balance,estimated:liveRow.badge!=='measured',used:physicalStockPostCountUsed(row,source)});
  }
  for(const rows of Object.values(result))rows.sort((a,b)=>a.serial.localeCompare(b.serial,undefined,{numeric:true}));
  return result;
@@ -263,14 +269,14 @@ function mountStockRegister(view,before=null){
  const box=document.createElement('section');
  box.className='cfmStockRegister';
  box.setAttribute('aria-label','Stock Calculator and SRL records');
- box.innerHTML='<div class="cfmStockTotal"><div><small>STOCK CALCULATOR</small><h3>Total Available Stock</h3><span data-stock-rolls>Loading Store…</span></div><strong data-stock-total aria-live="polite">—</strong></div><p class="cfmStockNote" data-stock-breakdown></p>'+
+ box.innerHTML='<div class="cfmStockTotal"><div><small>STOCK CALCULATOR</small><h3>Total Available Stock</h3><span data-stock-rolls>Checking Live Cloud…</span></div><strong data-stock-total aria-live="polite">—</strong></div><div class="cfmStockSubHead"><p class="cfmStockNote" data-stock-breakdown></p><button class="btn btn-sm" type="button" data-stock-refresh>Refresh Cloud Stock</button></div>'+
  '<details data-stock-panel="live"><summary>Stock Breakdown <span data-stock-count></span></summary><div class="cfmStockFilters"><label>Party<select data-stock-party aria-label="Filter by party"></select></label><label>Cloth Code<select data-stock-code aria-label="Filter by cloth code"></select></label><label>Roll Status<select data-stock-type><option value="">All available</option><option value="running">Running</option><option value="low">5–10 m left</option><option value="unused">No cutting logged since baseline</option></select></label></div><p data-stock-subtotal aria-live="polite"></p><div class="cfmStockRows" data-stock-rows></div></details>'+
  '<details data-stock-panel="hold"><summary>Hold / Verify <span data-stock-count></span></summary><div class="cfmStockRows" data-stock-rows></div></details>'+
  '<details data-stock-panel="history"><summary>Purane SRL / History <span data-stock-count></span></summary><div class="cfmStockRows" data-stock-rows></div></details>';
  if(before)before.before(box);else view.prepend(box);
  const get=sel=>box.querySelector(sel), party=get('[data-stock-party]'), code=get('[data-stock-code]'), type=get('[data-stock-type]');
  const panels=[...box.querySelectorAll('[data-stock-panel]')];
- let data, frame=0;
+ let data, seen=null, readyAt=0, busy=false;
  function paintRows(panel){
   if(!panel.open||!data)return;
   const key=panel.dataset.stockPanel;
@@ -288,15 +294,12 @@ function mountStockRegister(view,before=null){
   if(values.includes(saved))select.value=saved;
  }
  function paint(){
-  frame=0;
-  if(!box.isConnected||!view.classList.contains('active'))return;
-  if(typeof state==='undefined'||!Array.isArray(state.store)||!Array.isArray(state.cutting))return;
-  data=stockRegisterRead(state);
+  if(!data)return;
   const measured=data.live.reduce((a,r)=>a+(r.estimated?0:r.balance),0);
   const estimated=data.live.reduce((a,r)=>a+(r.estimated?r.balance:0),0);
   const val=stockFmt.format(measured+estimated)+' running m';
   if(get('[data-stock-total]').textContent!==val)get('[data-stock-total]').textContent=val;
-  get('[data-stock-rolls]').textContent=data.live.length+' available rolls';
+  get('[data-stock-rolls]').textContent=data.live.length+' available rolls · Live Cloud';
   get('[data-stock-breakdown]').textContent='Measured '+stockFmt.format(measured)+' m + Estimated '+stockFmt.format(estimated)+' m. Hold and old records excluded.';
   choices(party,data.live.map(r=>r.party),'All parties');choices(code,data.live.map(r=>r.code),'All codes');
   for(const panel of panels){
@@ -304,10 +307,35 @@ function mountStockRegister(view,before=null){
    paintRows(panel);
   }
  }
- function refresh(){if(!frame)frame=requestAnimationFrame(paint);}
+ async function refresh(force=false){
+  if(busy||!box.isConnected||!view.classList.contains('active')||document.hidden||(!force&&Date.now()-readyAt<45000))return;
+  const btn=get('[data-stock-refresh]');
+  busy=true;btn.disabled=true;
+  if(!seen)get('[data-stock-rolls]').textContent='Checking Live Cloud…';
+  const ctrl=new AbortController();
+  const timer=setTimeout(()=>ctrl.abort(),10000);
+  try{
+   const remote=await cloudFetch(ctrl.signal), source=remote?.payload;
+   if(!Array.isArray(source?.store)||!Array.isArray(source?.cutting))throw Error('No complete Cloud stock snapshot');
+   const v=Number(remote.version);
+   if(!seen||!Number.isFinite(v)||v>=seen.version){
+    data=stockRegisterRead(source);
+    seen={version:Number.isFinite(v)?v:0, at:new Date()};
+    paint();
+   }
+   readyAt=Date.now();
+  }catch(_){
+   get('[data-stock-rolls]').textContent=seen
+    ?data.live.length+' rolls · Last Cloud check '+seen.at.toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata'})+' IST · refresh failed'
+    :'Live Cloud stock unavailable · refresh to retry';
+  }finally{clearTimeout(timer);busy=false;btn.disabled=false;}
+ }
  for(const panel of panels)panel.addEventListener('toggle',()=>paintRows(panel));
  for(const field of [party,code,type])field.addEventListener('change',()=>paintRows(panels[0]));
- new MutationObserver(refresh).observe(view,{attributes:true,attributeFilter:['class']});
+ get('[data-stock-refresh]').addEventListener('click',()=>{void refresh(true);});
+ new MutationObserver(()=>{void refresh(true);}).observe(view,{attributes:true,attributeFilter:['class']});
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refresh();});
+ window.setInterval(()=>{void refresh();},60000);
  const livePanel=document.getElementById('cfmPhysicalStockDashboard');
  if(livePanel){
   function onStockUpdate(){
@@ -317,18 +345,17 @@ function mountStockRegister(view,before=null){
      label.parentElement.style.display='none';break;
     }
    }
-   refresh();
+   void refresh();
   }
   new MutationObserver(onStockUpdate).observe(livePanel,{childList:true});
   onStockUpdate();
  }
- const list=document.getElementById('storeList');
- if(list)new MutationObserver(refresh).observe(list,{childList:true});
- window.addEventListener('cfm:store-srl-confirmed',refresh);
- refresh();
+ window.addEventListener('cfm:store-srl-confirmed',()=>{void refresh(true);});
+ void refresh();
 }
 const stockRegisterCss=`
-#view-store #storeWorkbookKpis>.kpi:first-child .num{display:none!important}
+#view-store #storeWorkbookKpis{display:none!important}
+.cfmStockSubHead{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 8px;margin:6px 0}
 .cfmStockRegister{margin:12px 0;padding:12px;border:1px solid #cad8e6;border-radius:12px;background:#fff;color:#152e48}
 .cfmStockTotal{padding:13px;border-radius:10px;background:#f0f6fc;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:7px 15px}
 .cfmStockTotal h3{margin:2px 0;font-size:17px}.cfmStockTotal small,.cfmStockTotal span,.cfmStockNote{font-size:12px;color:#445c74}
