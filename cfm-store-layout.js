@@ -13,10 +13,10 @@ function clothRateLabelCode(row){
 }
 function shortSupplierLabel(row){
  const explicit=norm(row?.supplierLabelShort);
- if(/^[A-Z0-9]{1,5}$/.test(explicit))return explicit;
+ if(/^[A-Z0-9]{1,5}$/.test(explicit))return explicit==='DFR'?'D':explicit;
  const words=(norm(row?.supplier||row?.vendor||row?.party).match(/[A-Z0-9]+/g)||[]).filter(x=>!['PVT','PRIVATE','LTD','LIMITED','LLP','LLC','CO','COMPANY','AND','THE'].includes(x));
  if(!words.length)return '';
- if(words[0]==='DFR')return 'DFR';
+ if(words[0]==='DFR')return 'D';
  return words.length===1?words[0].slice(0,3):words.slice(0,4).map(x=>x[0]).join('');
 }
 function labelHtml(row, demo=false){
