@@ -202,6 +202,14 @@ async function loadPlan(){
 async function savePlan(){const data=rows();if(data.some(x=>num(x[5])>num(x[3])))return status('Done Qty cannot exceed Plan Qty');if(data.some(x=>!String(x[0]||'').trim()||!Number.isFinite(Number(x[3]))||Number(x[3])<0))return status('Check Work Order and target Qty');if(!data.some(x=>x.some(v=>String(v).trim())))return status('Add work before saving');status('Saving…');try{const r=await fetch(api+'?on_conflict=plan_date,department',{method:'POST',headers:{...hdr(),Prefer:'resolution=merge-duplicates,return=representation'},body:JSON.stringify({plan_date:$('pdate').value,department:$('pdept').value,plan:[...new Map([...(await (async()=>{const previous=await fetch(api+filter(),{headers:hdr(),cache:'no-store'});if(!previous.ok)throw Error('Cannot preserve Cloud history');return ((await previous.json())[0]?.plan||[]);})()).map(v=>[String(v[0]),v]),...data.map(v=>[String(v[0]),v])]).values()],updated_at:new Date().toISOString()})});if(!r.ok)throw Error('HTTP '+r.status+' '+(await r.text()).slice(0,100));await refreshCutPlans();status('✓ Cloud Plan saved. Other devices can Load Cloud Plan.');}catch(e){status('Cloud Save failed: '+e.message)}}
 $('pload').onclick=()=>{if(!quickBusy&&(!hasDraft()||window.confirm('Refresh and discard unsaved inputs?')))void loadPlan();};$('psave').onclick=()=>{if(!quickBusy)void savePlan()};$('pdate').onchange=switchFlow;$('pdept').onchange=switchFlow;
 $('pprint').onclick=()=>{const data=rows().filter(x=>x.some(v=>String(v).trim()));if(!data.length){status('Add a Work Order or Manual Entry before printing.');return}const print=$('cfmPrintSheet');const head=fields.map(x=>'<th>'+esc(x[1])+'</th>').join('');const body=data.map(r=>'<tr>'+r.map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('');print.innerHTML='<h2>EAGLE FILTRATION • NEXT DAY WORK PLAN</h2><p>Date: '+esc($('pdate').value)+' | Department: '+esc($('pdept').value)+' | Shift: 9 AM – 6 PM</p><table><thead><tr>'+head+'</tr></thead><tbody>'+body+'</tbody></table><p style="margin-top:38px">Prepared By: __________________ &nbsp;&nbsp;&nbsp; Supervisor: __________________</p>';status('Opening print dialog. Choose printer or Save as PDF.');window.print()};
+function departmentPrintCode(wo){
+ const codes=[wo?.efpplCode,wo?.itemCode].map(x=>String(x??'').trim());
+ return codes.find(c=>/^EFPPL(?:-|\s)/i.test(c))||'';
+}
+function departmentPrintProduct(description,wo){
+ const code=departmentPrintCode(wo);
+ return esc(description||'')+(code?'<br><small style="overflow-wrap:anywhere">'+esc(code)+'</small>':'');
+}
 // Print only Work Orders assigned to the selected date and department.
 $('pprint').onclick=()=>{
  const data=rows().filter(r=>String(r[0]||'').trim());
@@ -209,7 +217,7 @@ $('pprint').onclick=()=>{
  const dept=$('pdept').value,print=$('cfmPrintSheet');
 
  const head=['WO','Company','Product','Order Qty','Ready Qty','Done Qty','Balance','Remark'].map(x=>'<th>'+esc(x)+'</th>').join('');
- const makeTable=part=>'<table><thead><tr>'+head+'</tr></thead><tbody>'+part.map(r=>{const master=(state.pending||[]).find(x=>String(x.workNo)===String(r[0]));return '<tr>'+[r[0],r[1],r[2],master?num(master.orderQty):'—',r[3],'','',r[7]||''].map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>'}).join('')+'</tbody></table>';
+ const makeTable=part=>'<table><thead><tr>'+head+'</tr></thead><tbody>'+part.map(r=>{const matches=(state.pending||[]).filter(x=>String(x.workNo)===String(r[0])),master=matches.length===1?matches[0]:null;return '<tr>'+[r[0],r[1]].map(v=>'<td>'+esc(v)+'</td>').join('')+'<td>'+departmentPrintProduct(r[2],master)+'</td>'+[master?num(master.orderQty):'—',r[3],'','',r[7]||''].map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>'}).join('')+'</tbody></table>';
  const useTwoColumns=data.length>22;const half=useTwoColumns?Math.ceil(data.length/2):data.length;
  print.className='compact-work-print'+(useTwoColumns?' two-column':' one-column');
  print.dataset.count=String(data.length);
@@ -240,7 +248,7 @@ $('pcombined').onclick=async()=>{
   const checked=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date())+' IST';
   const headers=['WO','Company / Product','Order / Delivery','Cutting','Stitching','Packing','Delivery Ready','Remark'].map(x=>'<th scope="col">'+esc(x)+'</th>').join('');
   const printOrder=x=>{const order=num(x.orderQty),prev=previousDeliveryQty(deliveryHistory,x.workNo,planDate);return '<b>'+esc(order)+'</b><br><small>Prev '+esc(prev)+'<br>Left '+esc(openingDeliveryBalance(order,prev))+'</small>';};
-  const body=work.map(({x,ready})=>'<tr><td class="wo">'+esc(x.workNo)+'</td><td><b>'+esc(x.party||'')+'</b><div>'+esc(x.description||'')+'</div></td><td>'+printOrder(x)+'</td>'+ready.map(n=>'<td>'+(n?esc(n):'–')+'</td>').join('')+'<td></td></tr>').join('');
+  const body=work.map(({x,ready})=>'<tr><td class="wo">'+esc(x.workNo)+'</td><td><b>'+esc(x.party||'')+'</b><div>'+departmentPrintProduct(x.description,x)+'</div></td><td>'+printOrder(x)+'</td>'+ready.map(n=>'<td>'+(n?esc(n):'–')+'</td>').join('')+'<td></td></tr>').join('');
   const frame=document.createElement('iframe');
   document.getElementById('cfmCompactCombinedFrame')?.remove();
   frame.id='cfmCompactCombinedFrame';
