@@ -58,8 +58,32 @@ label.check input{width:19px;height:19px;margin:0;flex:none}
 <script src="./cfm-fast-eagle-measurements-v417.js?v=417" defer></script>
 <script src="./cfm-cut-target-sizes.js?v=eagle-target-link2"></script>
 <script src="./cfm-approved-measurements.js?v=1"></script>
-<meta name="cfm-release" content="r458"><link rel="stylesheet" href="./cfm-release-info.css?v=r458"><script defer src="./cfm-release-info.js?v=r458"></script></head><body>
-<header><h1>EAGLE CFM • Fast Work Order</h1><p>No heavy ERP dashboard • Direct Cloud Save • V417</p></header>
+<meta name="cfm-release" content="r458"><link rel="stylesheet" href="./cfm-release-info.css?v=r458"><script defer src="./cfm-release-info.js?v=r458"></script><style id="wo-side-layout">
+body.wo-side{background:#eef3f8!important;color:#102940!important}
+body.wo-side>header{background:#10263c!important;padding:13px clamp(12px,3vw,36px)!important}
+body.wo-side>main{max-width:1440px!important;padding:12px clamp(10px,2vw,30px) 24px!important}
+.wo-side .wo-brandmark{display:inline-block;margin-left:8px;padding:3px 8px;border:1px solid #6f879e;border-radius:12px;font-size:10px;vertical-align:middle;color:#e4f0fb}
+.wo-side .wo-preview{min-width:0;background:white;border:1px solid #cad8e5;border-radius:13px;padding:15px;color:#18324d;align-self:start}
+.wo-side .wo-preview h2{color:#10263c!important;font-size:17px!important}
+.wo-side .wo-preview .wp-note{font-size:12px;color:#4b657b;margin:3px 0 12px!important}
+.wo-side .wo-preview .wp-flag{display:inline-block;color:#744e0b;background:#fff3d8;padding:3px 8px;border-radius:8px;font-size:10px;font-weight:800}
+.wo-side .wp-summary,.wo-side .wp-item{border:1px solid #dce6ee;border-radius:9px;margin-top:8px;padding:10px;overflow-wrap:anywhere}
+.wo-side .wp-summary{background:#edf4fb}
+.wo-side .wp-item h3{color:#173653!important;font-size:14px!important;margin:0 0 6px!important}
+.wo-side .wp-line{color:#456078;font-size:12px;margin:3px 0}
+.wo-side .wp-line b{color:#142e48}
+.wo-side .wp-grid{display:grid;grid-template-columns:minmax(65px,1.05fr) minmax(57px,.9fr) minmax(48px,.65fr);gap:5px;border-top:1px solid #e5edf4;padding:5px 0;font-size:11.5px;align-items:center}
+.wo-side .wp-grid b{color:#143856}.wo-side .wp-auto{color:#145e48}.wo-side .wp-edited{color:#855106}
+.wo-side button.primary{background:#1c5687!important}
+@media(min-width:860px){
+ body.wo-side #woForm{display:grid;grid-template-columns:minmax(0,1.24fr) minmax(300px,.76fr);gap:10px 14px;align-items:start}
+ body.wo-side #woForm>section{margin:0!important;grid-column:1}
+ body.wo-side #woForm>.wo-save-section{grid-column:1/-1}
+ .wo-side .wo-preview{grid-column:2;grid-row:1/3;position:sticky;top:76px;max-height:calc(100vh - 90px);overflow:auto}
+}
+@media(max-width:859px){.wo-side .wo-preview{margin:9px 0}}
+</style></head><body class="wo-side">
+<header><h1>EAGLE CFM • Fast Work Order <span class="wo-brandmark">SIDE-BY-SIDE</span></h1><p>Editable order · Live preview · Direct Cloud Save</p></header>
 <main>
 <section><div class="actions"><a class="btn secondary" href="./index.html">← Main CFM ERP</a><button type="button" class="secondary" id="reload">↻ Check Latest Cloud</button></div><div class="status" id="cloudStatus">Connecting to Live CFM Cloud…</div><small class="note">Cloud Save is authoritative. This form does not change Cutting, Store or stock balances.</small></section>
 <form id="woForm" autocomplete="off">
@@ -77,7 +101,11 @@ label.check input{width:19px;height:19px;margin:0;flex:none}
 <button class="secondary" type="button" id="addItem">+ Add Another Item</button>
 <p class="note">Every item becomes one Work Order. Choose SRL only if required; actual roll width and estimated meter are displayed for verification.</p>
 </section>
-<section>
+<aside id="woLivePreview" class="wo-preview" aria-labelledby="woLiveTitle">
+<span class="wp-flag">DRAFT · NOT SAVED</span><h2 id="woLiveTitle">Work Order Preview</h2>
+<p class="wp-note">Updates as you edit. Review before saving.</p><div id="woPreviewContent"></div>
+</aside>
+<section class="wo-save-section">
 <label class="check"><input type="checkbox" id="verified">I verified Party, PO, Product, Cloth, Width, Quantity and any Cutting Target Sizes. Do not generate duplicate Work Orders.</label>
 <div class="actions"><button type="submit" class="primary" id="save" disabled>Save Work Orders to Live Cloud</button><a class="btn secondary" href="./index.html">Back to Main ERP</a></div>
 <div id="saveStatus" class="status" role="status" aria-live="polite">Select Party and complete your Work Order details.</div>
@@ -492,6 +520,55 @@ document.addEventListener('DOMContentLoaded',()=>{
   wireEagle(row);populateEagleCodes(row);syncTargetParts(row);
  }
 });
+})();
+</script>
+<script id="wo-side-preview-script">
+(function(){
+'use strict';
+const root=document.getElementById('woForm'),items=document.getElementById('items'),out=document.getElementById('woPreviewContent');
+if(!root||!items||!out)return;
+const make=(tag,cls,text)=>{const el=document.createElement(tag);if(cls)el.className=cls;if(text!=null)el.textContent=text;return el};
+const val=(q,at=root)=>String(at.querySelector(q)?.value||'').trim();
+const date=v=>/^\d{4}-\d\d-\d\d$/.test(v)?v.slice(8,10)+'/'+v.slice(5,7)+'/'+v.slice(0,4):v;
+function line(host,label,value){
+ const el=make('div','wp-line');el.append(make('b','',label+': '),document.createTextNode(value||'—'));host.append(el);
+}
+let frame=0;
+function render(){
+ frame=0;
+ const frag=document.createDocumentFragment(), summary=make('div','wp-summary');
+ line(summary,'Customer',val('#party'));line(summary,'PO / Ref',val('#po'));
+ line(summary,'Order date',date(val('#orderDate')));line(summary,'Delivery',date(val('#deliveryDate')));line(summary,'Priority',val('#priority'));
+ frag.append(summary);
+ [...items.querySelectorAll('[data-item]')].forEach((r,i)=>{
+  const card=make('div','wp-item'), desc=val('[data-desc]',r);
+  card.append(make('h3','',(i+1)+'. '+(desc||'Product not entered')));
+  const extra=val('[data-extra]',r);if(extra)line(card,'Extra spec',extra);
+  line(card,'Eagle Code',val('[data-eagle]',r));
+  const family=val('[data-code]',r);if(family)line(card,'Product family',family);
+  const buyer=val('[data-buyer]',r);if(buyer)line(card,'Buyer item',buyer);
+  line(card,'Cloth / Width',[val('[data-cloth]',r),val('[data-width]',r)?val('[data-width]',r)+'″':''].filter(Boolean).join(' / '));
+  line(card,'Qty',val('[data-qty]',r)?val('[data-qty]',r)+' Nos.':'');
+  const delivery=val('[data-item-delivery]',r);if(delivery)line(card,'Item delivery',date(delivery));
+  const srl=[...(r.querySelector('[data-srl]')?.selectedOptions||[])].map(x=>x.value).filter(Boolean);if(srl.length)line(card,'SRL',srl.join(', '));
+  const targets=[...r.querySelectorAll('[data-ct-line]')].map(x=>({part:val('[data-ct-part]',x),l:val('[data-ct-length]',x),w:val('[data-ct-width]',x),auto:x.cfmAutoTarget,edited:x.cfmEdited?.size>0})).filter(x=>x.l||x.w);
+  if(targets.length){
+   const th=make('div','wp-grid');for(const x of ['Part','L × W (in)','Source'])th.append(make('b','',x));card.append(th);
+   for(const x of targets){
+    const row=make('div','wp-grid'),mode=x.edited?'Manual edit':x.auto?'Eagle / Master':'Manual';
+    row.append(make('span','',x.part||'Part required'),make('b','',(x.l||'—')+' × '+(x.w||'—')),make('span',x.edited?'wp-edited':x.auto?'wp-auto':'',mode));card.append(row);
+   }
+  }else line(card,'Cutting targets','Not entered');
+  if(r.querySelector('[data-ct-review-row]:not([hidden])')&&!r.querySelector('[data-ct-confirm]')?.checked)card.append(make('div','wp-line wp-edited','Confirm suggested sizes in the form before saving.'));
+  frag.append(card);
+ });
+ out.replaceChildren(frag);
+}
+function queue(){if(!frame)frame=requestAnimationFrame(render);}
+root.addEventListener('input',queue);root.addEventListener('change',queue);root.addEventListener('click',queue);
+new MutationObserver(queue).observe(items,{childList:true,subtree:true,attributes:true,attributeFilter:['data-status','hidden']});
+document.addEventListener('DOMContentLoaded',queue);
+queue();
 })();
 </script>
 </body></html>
