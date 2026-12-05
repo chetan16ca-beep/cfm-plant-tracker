@@ -48,7 +48,7 @@ const labelCss=`
 #cfmAllSRL summary{font:750 15px system-ui;cursor:pointer;padding:5px}
 #cfmAllSRL .cfmSRLPickerTools{display:flex;gap:7px;align-items:end;margin:7px 0;flex-wrap:wrap}
 #cfmAllSRL .cfmSRLPickerTools label{display:flex;flex:1;min-width:140px;flex-direction:column;font:650 12px system-ui;gap:3px}
-#cfmAllSRL .cfmSRLPickerTools input{min-height:36px;border:1px solid #b9ccd4;border-radius:6px;padding:5px}
+#cfmAllSRL .cfmSRLPickerTools input,#cfmAllSRL .cfmSRLPickerTools select{min-height:36px;border:1px solid #b9ccd4;border-radius:6px;padding:5px}
 #cfmAllSRL .cfmSRLPickerScroll{max-height:50vh;min-height:48px;overflow:auto;border:1px solid #dce5e7;border-radius:6px}
 #cfmAllSRL table{width:100%;border-collapse:collapse;table-layout:fixed;font:12px system-ui}
 #cfmAllSRL th,#cfmAllSRL td{text-align:left;padding:6px 5px;border-bottom:1px solid #e0eaed;overflow-wrap:anywhere}
@@ -71,18 +71,38 @@ function allSerials(payload){
  }
  return [...by.values()].sort((a,b)=>b.serial.localeCompare(a.serial,undefined,{numeric:true,sensitivity:'base'}));
 }
+const NO_DATE='undated';
+function recordDate(row){
+ const value=S(row?.entryDate);
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(value))return NO_DATE;
+ const d=new Date(value+'T00:00:00Z');
+ return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===value?value:NO_DATE;
+}
+function dateCaption(key){return key===NO_DATE?'No saved entry date':key.split('-').reverse().join('/');}
+function dateChoices(records){
+ const counts=new Map();
+ for(const r of records){const k=recordDate(r.row);counts.set(k,(counts.get(k)||0)+1);}
+ return [...counts.entries()].sort(([a],[b])=>a===NO_DATE?1:b===NO_DATE?-1:b.localeCompare(a));
+}
+function matchingRecords(records,date,query){
+ const needle=norm(query);
+ return records.filter(({row,serial})=>(!date||recordDate(row)===date)&&(!needle||norm([serial,row.quality,row.description,row.width,row.efpplCode,row.billNo,row.supplierInvoiceNo,row.deliveryNoteNo,row.rollNo,row.supplier].join(' ')).includes(needle)));
+}
+function rowsForPreview(payload,ids,entryDate){
+ return ids.map(id=>{const row=verifiedRecord(payload,id);return row&&(!entryDate||recordDate(row)===entryDate)?row:null;});
+}
 function selectionLabel(n){const pages=Math.ceil(n/LABELS_PER_PAGE);return n+' selected'+(n?' · '+pages+' A4 '+(pages===1?'page':'pages'):'');}
 function verifiedRecord(payload, serial){
  const rows=Array.isArray(payload?.store)?payload.store.filter(x=>norm(x.srlNo)===norm(serial)):[];
  return rows.length===1&&S(rows[0].srlNo)?rows[0]:null;
 }
-window.CFM_STORE_LABEL=Object.freeze({html:labelHtml,css:labelCss,verifiedRecord,sheetHtml,allSerials,selectionLabel});
+window.CFM_STORE_LABEL=Object.freeze({html:labelHtml,css:labelCss,verifiedRecord,sheetHtml,allSerials,selectionLabel,dateChoices,matchingRecords,rowsForPreview});
 const $=id=>document.getElementById(id);
 function button(text,cls,fn){
  const b=document.createElement('button');b.type='button';b.className=cls;b.textContent=text;b.addEventListener('click',fn);return b;
 }
 let revision=0;
-function showLabel(serials){
+function showLabel(serials,entryDate){
  const ids=[...new Map((Array.isArray(serials)?serials:[serials]).filter(id=>S(id)).map(id=>[norm(id),id])).values()];
  const serial=ids.join(', ');
  const dlg=$('cfmSrlPreview'),body=$('cfmSrlPreviewBody'),print=$('cfmSrlPrint');
@@ -94,10 +114,10 @@ function showLabel(serials){
  (async()=>{
   try{
    const payload=(await cloudFetch())?.payload;
-   const rows=ids.map(id=>verifiedRecord(payload,id));
+   const rows=rowsForPreview(payload,ids,entryDate);
    if(revision!==request||!dlg.open)return;
    const missing=ids.filter((_,idx)=>!rows[idx]);
-   if(missing.length){body.textContent='Could not uniquely verify: '+missing.join(', ')+'. Check the saved entries before printing.';return}
+   if(missing.length){body.textContent=(entryDate?'Saved entries changed for this date: ':'Could not uniquely verify: ')+missing.join(', ')+'. Refresh the list before printing.';return}
    const html=sheetHtml(rows);
    body.innerHTML=html; print.disabled=false;
    print.onclick=()=>{
@@ -159,26 +179,28 @@ function decorate(list){
 function mountAllSRL(view, before){
  const section=document.createElement('details');
  section.open=true;section.id='cfmAllSRL';
- section.innerHTML='<summary>All SRL Numbers · A4 Labels</summary><div class="cfmSRLPickerTools"><label>Find SRL, cloth, bill or roll<input type="search" id="cfmAllSRLQuery"></label><button type="button" class="btn btn-sm" data-srl-reload>Refresh List</button></div><small role="status" data-srl-picker-status></small><div class="cfmSRLPickerScroll"><table aria-label="All saved serial numbers"><thead><tr><th scope="col">Select</th><th scope="col">SRL No. / Roll</th><th scope="col">Cloth / Status</th></tr></thead><tbody></tbody></table></div><div class="cfmSrlSheetBar"><div><strong>A4 Labels</strong> <span class="cfmSrlSelectedCount" aria-live="polite"></span><small class="cfmSrlSelectedNames"></small></div></div>';
+ section.innerHTML='<summary>All SRL Numbers · A4 Labels</summary><div class="cfmSRLPickerTools"><label>Stock Entry Date<select id="cfmAllSRLDate"><option value="">All dates</option></select></label><label>Find SRL, cloth, bill or roll<input type="search" id="cfmAllSRLQuery"></label><button type="button" class="btn btn-sm" data-srl-reload>Refresh List</button></div><small role="status" data-srl-picker-status></small><div class="cfmSRLPickerScroll"><table aria-label="All saved serial numbers"><thead><tr><th scope="col">Select</th><th scope="col">SRL No. / Roll</th><th scope="col">Cloth / Status</th></tr></thead><tbody></tbody></table></div><div class="cfmSRLPickerTools"><button type="button" class="btn btn-primary" data-srl-date-print disabled>Print This Date</button><small>Prints matching SRLs for the selected date, separately from checked SRLs below.</small></div><div class="cfmSrlSheetBar"><div><strong>A4 Labels</strong> <span class="cfmSrlSelectedCount" aria-live="polite"></span><small class="cfmSrlSelectedNames"></small></div></div>';
  before.before(section);
- const body=section.querySelector('tbody'), input=section.querySelector('input[type="search"]'), status=section.querySelector('[data-srl-picker-status]'), reload=section.querySelector('[data-srl-reload]'), footer=section.querySelector('.cfmSrlSheetBar');
+ const body=section.querySelector('tbody'), input=section.querySelector('input[type="search"]'), status=section.querySelector('[data-srl-picker-status]'), reload=section.querySelector('[data-srl-reload]'), footer=section.querySelector('.cfmSrlSheetBar'),date=section.querySelector('#cfmAllSRLDate'),datePrint=section.querySelector('[data-srl-date-print]');
  footer.append(button('Print A4 Labels','btn btn-primary',()=>{if(selected.size)showLabel([...selected.values()]);}),button('Clear selection','btn',()=>{selected.clear();updateSelection();}));
  let records=null,last=0,busy=false,failed=false;
  function draw(){
-  const needle=norm(input.value), matching=(records||[]).filter(({row,serial})=>!needle||norm([serial,row.quality,row.description,row.width,row.efpplCode,row.billNo,row.supplierInvoiceNo,row.deliveryNoteNo,row.rollNo,row.supplier].join(' ')).includes(needle));
+  const matching=matchingRecords(records||[],date.value,input.value);
+   date.disabled=!records;
+   datePrint.disabled=!date.value||busy||failed||!matching.length||matching.some(r=>r.duplicate);
   const f=document.createDocumentFragment();
   for(const {row,serial,k,duplicate} of matching){
    const tr=document.createElement('tr'), pick=document.createElement('td'), id=document.createElement('td'), descr=document.createElement('td'), check=document.createElement('input');
    check.type='checkbox';check.dataset.cfmSrlCheck=k;check.checked=selected.has(k);check.disabled=duplicate;
    check.setAttribute('aria-label','Select SRL '+serial);
    check.addEventListener('change',()=>{if(check.checked)selected.set(k,serial);else selected.delete(k);updateSelection();});
-   pick.append(check);id.textContent=serial;if(S(row.rollNo)){const roll=document.createElement('small');roll.textContent='Roll '+S(row.rollNo);id.append(roll)}
+   pick.append(check);id.textContent=serial;const meta=document.createElement('small');meta.textContent=dateCaption(recordDate(row))+(S(row.rollNo)?' · Roll '+S(row.rollNo):'');id.append(meta);
    descr.textContent=S(row.quality||row.description)||'—';const badge=document.createElement('small');
    badge.textContent=duplicate?'Duplicate SRL · verify before printing':row._physicalReconStatus==='NOT_PHYSICAL'?'Not in physical stock':S(row.status||row.excelTrackerStatus)||'Saved';
    descr.append(badge);tr.append(pick,id,descr);f.append(tr);
   }
   body.replaceChildren(f);
-  status.textContent=busy?'Reading all saved SRLs…':failed?'Could not refresh the live SRL list. Press Refresh List to retry.':records?matching.length+' of '+records.length+' saved SRLs':'Open Store to load the live SRL list.';
+  status.textContent=busy?'Reading all saved SRLs…':failed?'Could not refresh the live SRL list. Press Refresh List to retry.':records?matching.length+' of '+records.length+' saved SRLs'+(date.value?' · '+dateCaption(date.value):'')+(date.value&&matching.some(r=>r.duplicate)?' · Resolve duplicate SRLs before printing this date.':''):'Open Store to load the live SRL list.';
   updateSelection();
  }
  async function refresh(force=false){
@@ -188,12 +210,21 @@ function mountAllSRL(view, before){
    const payload=(await cloudFetch())?.payload;
    if(!Array.isArray(payload?.store))throw Error('Live rows unavailable');
    records=allSerials(payload);last=Date.now();
+    const prior=date.value, options=dateChoices(records);
+    date.replaceChildren(new Option('All dates',''),...options.map(([key,n])=>new Option(dateCaption(key)+' ('+n+')',key)));
+    if(prior&&!options.some(([k])=>k===prior))date.append(new Option(dateCaption(prior)+' (0)',prior));
+    date.value=prior;
    const available=new Set(records.filter(r=>!r.duplicate).map(r=>r.k));
    for(const k of selected.keys())if(!available.has(k))selected.delete(k);
   }catch(_){failed=true;}
   finally{busy=false;reload.disabled=false;draw();}
  }
- input.addEventListener('input',draw);reload.addEventListener('click',()=>{void refresh(true)});
+ date.addEventListener('change',draw);
+  datePrint.addEventListener('click',()=>{
+   const key=date.value, matching=matchingRecords(records||[],key,input.value);
+   if(key&&!busy&&!failed&&matching.length&&!matching.some(r=>r.duplicate))showLabel(matching.map(r=>r.serial),key);
+  });
+  input.addEventListener('input',draw);reload.addEventListener('click',()=>{void refresh(true)});
  section.addEventListener('toggle',()=>{void refresh()});
  new MutationObserver(()=>{void refresh()}).observe(view,{attributes:true,attributeFilter:['class']});
  window.addEventListener('cfm:store-srl-confirmed',()=>{if(view.classList.contains('active'))void refresh(true);});
