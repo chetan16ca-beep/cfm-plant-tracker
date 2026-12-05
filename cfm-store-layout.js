@@ -16,10 +16,12 @@ function labelHtml(row, demo=false){
  const logo=window.CFM_EAGLE_BRAND?.logoSvg?.(34,28,'#111')||'';
  const raw=S(row.entryDate), date=/^\d{4}-\d{2}-\d{2}$/.test(raw)?raw.split('-').reverse().join('/') : raw;
  const detail=(key,value)=>'<div><small>'+key+'</small><b>'+value+'</b></div>';
+ const invoice=S(row.supplierInvoiceNo),challan=S(row.deliveryNoteNo);
+ const references=(invoice?detail('BILL / INVOICE NO.',text(invoice)):detail('BILL / DOC NO.',text(row.billNo)))+(challan?detail('DELIVERY CHALLAN NO.',text(challan)):'');
  return '<article class="srlLabel"><div class="srlLabelBrand">'+logo+'<div><strong>EAGLE FILTRATION</strong><span>PRODUCT PVT. LTD. · SINCE 1992</span></div><em>'+(demo?'SAMPLE · NOT FOR USE':'MATERIAL / ROLL')+'</em></div>'+
  '<div class="srlLabelSerial"><small>SRL NO.</small><strong>'+esc(row.srlNo)+'</strong></div>'+
  '<div class="srlLabelMain">'+detail('CLOTH / QUALITY',text(row.quality||row.description))+detail('STORE CLOTH CODE',text(row.efpplCode))+detail('WIDTH',text(row.width,'″'))+detail('OPENING MTR',text(row.openingMtr,' MTR'))+(clothRateLabelCode(row)?detail('CLOTH RATE MASTER CODE',text(clothRateLabelCode(row))):'')+'</div>'+
- '<div class="srlLabelRefs">'+detail('ROLL NO.',text(row.rollNo))+detail('BILL NO.',text(row.billNo))+detail('SUPPLIER',text(row.supplier))+detail('ENTRY DATE',text(date))+'</div></article>';
+ '<div class="srlLabelRefs">'+detail('ROLL NO.',text(row.rollNo))+references+detail('SUPPLIER',text(row.supplier))+detail('ENTRY DATE',text(date))+'</div></article>';
 }
 const labelCss=`
 .srlLabel,.srlLabel *{box-sizing:border-box}
