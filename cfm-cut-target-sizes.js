@@ -178,6 +178,9 @@ function applyEagle(host,order,master){
    const picker=reference.querySelector('[data-ct-pick-pair]');
    picker.replaceChildren(new Option('Choose saved L × W pair',''),...reference.cfmPairs.map((x,i)=>new Option(x.label+' · '+x.lengthIn+' × '+x.widthIn,String(i))));
    reference.querySelector('[data-ct-assign]').hidden=!reference.cfmPairs.length;
+   const allButton=reference.querySelector('[data-ct-use-all]');
+   allButton.disabled=false;
+   allButton.textContent='Load all '+reference.cfmPairs.length+' sizes';
    reference.querySelector('[data-ct-pair-status]').textContent='';
   }
   if(master?.conflictWorkNos?.length)hint.textContent='Saved sizes disagree ('+master.conflictWorkNos.join(', ')+'). Nothing filled. Verify the approved size.';
@@ -185,7 +188,9 @@ function applyEagle(host,order,master){
   else if(!code)hint.textContent='Choose Eagle Code for auto sizes, or type your own below.';
   else if(status==='VERIFY')hint.textContent='Multiple saved variants for '+code+'. Nothing filled automatically. Check the approved drawing or enter sizes manually.';
   else if(status!=='READY')hint.textContent='No verified sizes for '+code+'. Enter targets manually.';
-  else if(!parsed.rows.length)hint.textContent='No clear part + size pairs for '+code+'. Check the Eagle source note below and enter the confirmed part sizes.';
+  else if(!parsed.rows.length)hint.textContent=parsed.unassigned?.length
+   ?'Saved sizes found for '+code+'. Load them together, then name the matching parts.'
+   :'No clear part + size pairs for '+code+'. Check the Eagle source note below and enter the confirmed part sizes.';
   else{
    hint.textContent='Eagle '+code+' · '+used+' target '+(used===1?'row':'rows')+' filled'+(preserved?' · manual rows kept':'')+
     (parsed.conflicts?' · conflicting parts skipped':'')+(parsed.unmapped?' · remaining notes need review':'')+'.';
@@ -202,15 +207,44 @@ function mount(host){
  host.innerHTML='<section class="cfm-target-editor" aria-label="Cutting Target Size"><h3>Cutting Target Size <small>Inches · optional</small></h3>'+
  '<p>Check each part’s Length × Width. You can type or edit any target. Saved sizes print on Design 03.</p>'+
  '<p data-ct-source role="status" aria-live="polite">Choose Eagle Code for auto sizes, or type your own below.</p>'+
- '<div data-ct-master-reference hidden style="margin:6px 0 10px;padding:8px 10px;border-left:3px solid #8baac5;background:#eff5fa;font-size:.85em;overflow-wrap:anywhere"><strong>Eagle source note (reference only)</strong><div data-ct-ref-value></div><div data-ct-assign hidden style="margin-top:6px"><select aria-label="Choose Eagle size pair" data-ct-pick-pair></select><select aria-label="Assign to target line" data-ct-pick-slot><option value="">Target line</option>'+Array.from({length:5},(_,i)=>'<option value="'+i+'">Line '+(i+1)+'</option>').join('')+'</select><button type="button" data-ct-use-pair>Use size on line</button><span role="status" data-ct-pair-status></span></div></div>'+
+ '<div data-ct-master-reference hidden style="margin:6px 0 10px;padding:8px 10px;border-left:3px solid #8baac5;background:#eff5fa;font-size:.85em;overflow-wrap:anywhere"><strong>Eagle source note (reference only)</strong><div data-ct-ref-value></div><div data-ct-assign hidden style="margin-top:6px"><button type="button" class="btn btn-primary" style="color:white;background:#1c5687" data-ct-use-all>Load all sizes</button><details style="margin-top:6px"><summary>Load one size instead</summary><select aria-label="Choose Eagle size pair" data-ct-pick-pair></select><select aria-label="Assign to target line" data-ct-pick-slot><option value="">Target line</option>'+Array.from({length:5},(_,i)=>'<option value="'+i+'">Line '+(i+1)+'</option>').join('')+'</select><button type="button" data-ct-use-pair>Use size on line</button></details><span role="status" style="display:block;margin-top:4px" data-ct-pair-status></span></div></div>'+
  '<div class="cfm-target-grid" aria-hidden="true"><b>Part / Operation</b><b>Length (in)</b><b>Width (in)</b></div>'+
  Array.from({length:5},(_,i)=>'<div class="cfm-target-grid" data-ct-line="'+i+'">'+
  '<input data-ct-part maxlength="32" aria-label="Target part '+(i+1)+'" placeholder="Part '+(i+1)+'">'+
  '<input data-ct-length maxlength="11" inputmode="decimal" aria-label="Target length '+(i+1)+' in inches" placeholder="L">'+
  '<input data-ct-width maxlength="11" inputmode="decimal" aria-label="Target width '+(i+1)+' in inches" placeholder="W"></div>').join('')+
- '<label class="cfm-target-review" data-ct-review-row hidden><input type="checkbox" data-ct-confirm> I checked the suggested part names, inches and Length × Width order.</label></section>';
+ '<label class="cfm-target-review" data-ct-review-row hidden><input type="checkbox" data-ct-confirm> I matched each size to the correct part and checked inches and Length × Width order.</label></section>';
  const reference=host.querySelector('[data-ct-master-reference]');
  const liveHint=reference.querySelector('[data-ct-pair-status]');
+ const bulkButton=reference.querySelector('[data-ct-use-all]');
+ bulkButton.addEventListener('click',()=>{
+  const liveLines=getLines(host);
+  const included=new Set(liveLines.map(line=>line.cfmAutoTarget?.sourcePairIndex).filter(n=>Number.isInteger(n)));
+  const pending=(reference.cfmPairs||[]).map((pair,index)=>({pair,index})).filter(x=>!included.has(x.index));
+  if(!pending.length){liveHint.textContent='All saved pairs have already been added.';bulkButton.disabled=true;return;}
+  const slots=liveLines.filter(line=>{
+   const f=controls(line);
+   return !line.cfmAutoTarget&&!line.cfmEdited?.size&&!txt(f.lengthIn.value)&&!txt(f.widthIn.value)
+    &&(!txt(f.part.value)||f.part.value===f.part.dataset.suggested);
+  });
+  if(pending.length>slots.length){
+   liveHint.textContent='Not enough empty target lines. Nothing was changed. Use “Load one size instead” if needed.';
+   return;
+  }
+  pending.forEach(({pair,index},i)=>{
+   const line=slots[i],f=controls(line);
+   // A generic Eagle label does not identify the part. Never pair it with
+   // the suggested name by row order. Leave the part blank for confirmation.
+   f.part.value='';f.part.dataset.suggested='';
+   f.lengthIn.value=pair.lengthIn;f.widthIn.value=pair.widthIn;
+   line.cfmAutoTarget={part:'',lengthIn:pair.lengthIn,widthIn:pair.widthIn,review:true,sourcePairIndex:index};
+  });
+  host.querySelector('[data-ct-confirm]').checked=false;
+  reviewVisibility(host);
+  bulkButton.disabled=true;
+  liveHint.textContent=pending.length+' sizes loaded. Enter the matching part names and confirm inches and L × W before saving.';
+  controls(slots[0]).part.focus();
+ });
  reference.querySelector('[data-ct-use-pair]').addEventListener('click',()=>{
   const pairId=reference.querySelector('[data-ct-pick-pair]').value, slot=reference.querySelector('[data-ct-pick-slot]').value;
   const pair=pairId===''?null:reference.cfmPairs?.[Number(pairId)];
@@ -222,7 +256,7 @@ function mount(host){
    liveHint.textContent='That line already has a size or a manual edit. Use an empty line or edit it directly.';return;
   }
   f.lengthIn.value=pair.lengthIn;f.widthIn.value=pair.widthIn;
-  line.cfmAutoTarget={part:f.part.value,lengthIn:pair.lengthIn,widthIn:pair.widthIn,review:true};
+  line.cfmAutoTarget={part:f.part.value,lengthIn:pair.lengthIn,widthIn:pair.widthIn,review:true,sourcePairIndex:Number(pairId)};
   host.querySelector('[data-ct-confirm]').checked=false;reviewVisibility(host);
   liveHint.textContent='Size added to '+txt(f.part.value)+'. Confirm the inches and order before saving.';
  });
