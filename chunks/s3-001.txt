@@ -291,7 +291,7 @@ window.cfmPostRedPenVerified=async function(payload){
 function cfmPhotoStockPendingRows(){
  return (state.cutting||[]).map((r,i)=>({r,i})).filter(x=>
   x.r&&x.r._redPenPendingStock===true&&
-  (/PHOTO CUTTING|RED PEN PHOTO/i.test(String(x.r.entryType||''))||x.r._photoRowId||x.r._redPenFingerprint));
+  (/PHOTO CUTTING|RED PEN PHOTO/i.test(String(x.r.entryType||''))||x.r._photoRowId||x.r._redPenFingerprint||x.r._batchCutId));
 }
 /* Read-only pending list for the main ERP shell. No stock or cutting writes. */
 window.cfmGetPendingCuttingRows=function(){
@@ -605,11 +605,11 @@ window.cfmRenderPhotoStockReconciliation=function(){
  const recorded=known.reduce((a,s)=>a+Number(s.excelLiveBalanceMtr),0);
  const adjusted=known.reduce((a,s)=>a+srlBalance(s),0);
  const used=posted.reduce((a,r)=>a+Number(r._redPenUsedMtr||0),0);
- sum.innerHTML='<b>'+pending.length+' photo Cutting rows pending meter verification</b> • '+posted.length+' physically confirmed deductions ('+fmt(used)+' MTR). '+
+ sum.innerHTML='<b>'+pending.length+' Cutting rows pending meter verification</b> • '+posted.length+' physically confirmed deductions ('+fmt(used)+' MTR). '+
   '<div style="margin-top:5px">Recorded SRL meter baseline: <b>'+fmt(recorded)+' MTR</b> ('+known.length+'/'+state.store.length+' SRL with recorded balance).<div>Live calculated balance on those SRLs: <b>'+fmt(adjusted)+' MTR</b> (includes verified Cutting issues and physical reading adjustments).</div></div>'+
   '<div style="font-size:11px;color:#765520;margin-top:5px">Part Qty is not used MTR. Missing actual meters, incorrect roll width or unknown SRL balance will never auto-deduct stock.</div>'+cfmPhotoStockEstimateOverview(pending);
  if(box.hidden)return;
- if(!pending.length){box.innerHTML='<div class="notice">✅ No pending photo Cutting meter verification. Verified deductions appear in SRL balance and stock reports.</div>';return}
+ if(!pending.length){box.innerHTML='<div class="notice">✅ No pending Cutting meter verification. Verified deductions appear in SRL balance and stock reports.</div>';return}
  box.innerHTML='<div style="font-size:12px;margin-bottom:9px">Select a line, verify exact SRL and enter actual used MTR to reduce physical stock.</div>'+
  pending.slice(-150).reverse().map(x=>{
   const r=x.r,full=resolveSRL(r.srlNo||''),stock=getStore(full);
