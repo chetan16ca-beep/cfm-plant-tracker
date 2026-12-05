@@ -131,6 +131,47 @@ function viewRows(all){
   return !q||JSON.stringify(r).toLowerCase().includes(q);
  }).sort((a,b)=>String(b.workNo||'').localeCompare(String(a.workNo||''),undefined,{numeric:true}));
 }
+
+function partyPrintGroups(rows){
+ const parties=new Map();
+ for(const r of rows.filter(isOpen)){
+  const name=String(r.party||'').trim()||'Party not recorded';
+  if(!parties.has(name))parties.set(name,{name,rows:[],order:0,cut:0,balance:0});
+  const g=parties.get(name),qty=num(r.orderQty),cut=num(r.cutQty),balance=Math.max(0,qty-cut);
+  g.rows.push({wo:r.workNo,po:r.poNo||r.customerPoNo,product:r.description,qty,cut,balance,stage:latestRecordedStage(r).label});
+  g.order+=qty;g.cut+=cut;g.balance+=balance;
+ }
+ return [...parties.values()].sort((a,b)=>a.name.localeCompare(b.name));
+}
+function partyPrintHtml(groups,scope,stale,stamp){
+ const count=groups.reduce((n,g)=>n+g.rows.length,0), total=groups.reduce((n,g)=>n+g.balance,0);
+ const cell=x=>'<td>'+esc(x??'—')+'</td>';
+ const qty=x=>'<td class="q">'+esc(fmt(x))+'</td>';
+ return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Party-wise Pending Cutting</title><style>'+
+ '@page{size:A4 landscape;margin:11mm}*{box-sizing:border-box}body{margin:0;background:#edf1f5;color:#172637;font:13px system-ui,sans-serif}.sheet{max-width:1160px;margin:16px auto;background:#fff;padding:24px}header{border-bottom:2px solid #1f3850;margin-bottom:12px;padding-bottom:8px}.brand{font-size:12px;font-weight:700;letter-spacing:.04em}h1{margin:5px 0;font-size:25px}p{margin:5px 0;overflow-wrap:anywhere}table{width:100%;border-collapse:collapse;margin:0 0 16px;table-layout:fixed}caption{text-align:left;background:#e8f0f6;font-weight:750;padding:6px 7px;border:1px solid #b6c9d9;break-after:avoid}thead{display:table-header-group}th,td{padding:5px 6px;border:1px solid #c8d3df;text-align:left;overflow-wrap:anywhere}th{background:#f1f4f7}.q{text-align:right;font-variant-numeric:tabular-nums}tr{break-inside:avoid}.sub{font-weight:750;background:#f5f7fa}.warn{border:1px solid #be8a30;padding:5px}.tools{margin-bottom:12px}button{padding:9px 13px;border:0;border-radius:5px;background:#12665c;color:white;font-weight:700;cursor:pointer}@media(max-width:650px){.sheet{margin:0;padding:12px}.group{overflow:auto}table{min-width:680px}}@media print{body{background:#fff;font-size:9pt}.sheet{margin:0;padding:0;max-width:none}.tools{display:none}h1{font-size:18pt}.group{overflow:visible}table{min-width:0}caption{break-after:avoid}}'+
+ '</style></head><body><main class="sheet"><div class="tools"><button type="button" id="cfmPartyDoPrint">Print / Save as PDF</button></div><header><div class="brand">EAGLE FILTRATION PRODUCT PRIVATE LIMITED</div><h1>Party-wise Pending Cutting</h1><p>'+esc(scope)+'</p><p>'+esc(stamp)+' IST · '+groups.length+' '+(groups.length===1?'party':'parties')+' · '+count+' work orders · <strong>Total Cutting Balance: '+esc(fmt(total))+'</strong></p><p>Cutting Balance = Order Qty − Cut Qty. Open cutting orders only; not dispatch balance.</p>'+(stale?'<p class="warn">Last verified Cloud snapshot. The latest recheck was unavailable.</p>':'')+'</header>'+
+ groups.map(g=>'<section class="group"><table><caption>'+esc(g.name)+' · '+g.rows.length+' WO · '+esc(fmt(g.balance))+' pending</caption><colgroup><col style="width:11%"><col style="width:12%"><col style="width:32%"><col style="width:9%"><col style="width:8%"><col style="width:12%"><col style="width:16%"></colgroup><thead><tr><th>Work Order</th><th>PO No.</th><th>Product</th><th class="q">Order Qty</th><th class="q">Cut Qty</th><th class="q">Cutting Bal.</th><th>Stage Status</th></tr></thead><tbody>'+
+ g.rows.map(r=>'<tr>'+cell(r.wo)+cell(r.po)+cell(r.product)+qty(r.qty)+qty(r.cut)+qty(r.balance)+cell(r.stage)+'</tr>').join('')+
+ '<tr class="sub"><td colspan="3">Party total</td>'+qty(g.order)+qty(g.cut)+qty(g.balance)+'<td></td></tr></tbody></table></section>').join('')+'</main></body></html>';
+}
+function printPartyPending(){
+ const all=cloud(),status=board.querySelector('#cfm400PrintStatus');
+ if(!all){status.textContent='Wait for verified Cloud data, then try again.';return;}
+ const groups=partyPrintGroups(viewRows(all));
+ if(!groups.length){status.textContent='No open cutting balance matches these filters.';return;}
+ const out=window.open('','_blank');
+ if(!out){status.textContent='Allow pop-ups for this ERP to open the print preview.';return;}
+ try{
+  out.opener=null;
+  const scope=[partySel.value||'All Parties',productSel.value||'All Products',searchEl?.value?'Search: '+searchEl.value.trim():''].filter(Boolean).join(' · ');
+  const stale=typeof cfmPendingCloudError!=='undefined'&&!!cfmPendingCloudError;
+  const stamp=new Intl.DateTimeFormat('en-IN',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kolkata'}).format(new Date());
+  out.document.open();out.document.write(partyPrintHtml(groups,scope,stale,stamp));out.document.close();
+  out.document.getElementById('cfmPartyDoPrint').addEventListener('click',()=>out.print());
+  status.textContent='';out.focus();
+ }catch(_){out.close();status.textContent='Print preview could not open. Please try again.';}
+}
+
 function productionStages(r){
  const q=num(r.orderQty),c=num(r.cutQty);
  return [
@@ -310,6 +351,10 @@ function init(){
  partySel=document.createElement('select');partySel.id='cfm400Party';partySel.setAttribute('aria-label','Filter by party');
  productSel=document.createElement('select');productSel.id='cfm400Product';productSel.setAttribute('aria-label','Filter by product');
  filter.append(productSel,partySel);
+ const print=document.createElement('button');print.type='button';print.id='cfm400PrintParty';print.className='btn btn-sm';print.textContent='Print Party Pending';print.title='A4 print of the open cutting balance for the selected party and filters';
+ print.addEventListener('click',printPartyPending);filter.append(print);
+ const printStatus=document.createElement('p');printStatus.id='cfm400PrintStatus';printStatus.setAttribute('role','status');printStatus.style.cssText='margin:5px 0;color:#8a3a13;font-weight:650';filter.after(printStatus);
+
  const refresh=document.createElement('button');refresh.className='cfm400-filter-refresh';refresh.type='button';refresh.textContent='↻';refresh.title='Recheck verified Cloud Pending Orders';refresh.setAttribute('aria-label','Refresh verified Pending Orders');filter.appendChild(refresh);
  details=document.createElement('details');details.className='cfm400-native';details.innerHTML='<summary>⋯ Original Work Order Details / SRL / SOP / Work Done</summary>';
  board.after(details);details.appendChild(original);
