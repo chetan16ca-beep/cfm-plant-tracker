@@ -277,6 +277,7 @@ function mountStockRegister(view,before=null){
   let rows=data[key];
   if(key==='live'){
    rows=rows.filter(r=>(!party.value||party.value===r.party)&&(!code.value||code.value===r.code)&&(!type.value||(type.value==='running'?r.used>0:type.value==='low'?r.balance>=5&&r.balance<=10:r.used===0)));
+   get('[data-stock-subtotal]').hidden=!(party.value||code.value||type.value);
    get('[data-stock-subtotal]').textContent='Filtered balance: '+stockFmt.format(rows.reduce((a,r)=>a+r.balance,0))+' running m · '+rows.length+' rolls';
   }
   panel.querySelector('[data-stock-rows]').innerHTML=rows.map(r=>'<div class="cfmStockRow"><div><b>'+esc(r.serial)+'</b><small>'+esc([r.party,r.code,r.width?r.width+'″':'',r.quality].filter(Boolean).join(' · '))+'</small></div><div>'+(key==='live'?'<b>'+stockFmt.format(r.balance)+' m</b><small>'+(r.estimated?'Estimated':'Measured')+'</small>':esc(r.reason))+'</div></div>').join('')||'<p>No matching rolls.</p>';
@@ -327,6 +328,7 @@ function mountStockRegister(view,before=null){
  refresh();
 }
 const stockRegisterCss=`
+#view-store #storeWorkbookKpis>.kpi:first-child .num{display:none!important}
 .cfmStockRegister{margin:12px 0;padding:12px;border:1px solid #cad8e6;border-radius:12px;background:#fff;color:#152e48}
 .cfmStockTotal{padding:13px;border-radius:10px;background:#f0f6fc;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:7px 15px}
 .cfmStockTotal h3{margin:2px 0;font-size:17px}.cfmStockTotal small,.cfmStockTotal span,.cfmStockNote{font-size:12px;color:#445c74}
