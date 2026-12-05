@@ -2,6 +2,15 @@
 'use strict';
 const S=x=>String(x??'').trim(), norm=x=>S(x).toUpperCase();
 const esc=x=>S(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const rateAliases=Object.freeze({
+ 'EFPPL-333-AS-PR':'EFPPL-333-PRAS',
+ 'EFPPL-8036-PL':'EFPPL-8036-P'
+});
+const knownRateCodes=new Set('8036-P 8036-AS 333-UNPRP 333-PRP 333-UNPRAS 333-PRAS 222-P 222-AS 9024-P 9024-AS 770-P 770-SINGLEWYRE 770-PBT MONO-P MONO-AS 929-P 929-AS 938-P 938-AS'.split(' ').map(x=>'EFPPL-'+x));
+function clothRateLabelCode(row){
+ const saved=norm(row?.clothRateCode), code=norm(row?.efpplCode);
+ return (knownRateCodes.has(saved)?saved:'')||rateAliases[code]||(knownRateCodes.has(code)?code:'');
+}
 function labelHtml(row, demo=false){
  const text=(x,unit='')=>S(x)?esc(x)+unit:'—';
  const logo=window.CFM_EAGLE_BRAND?.logoSvg?.(34,28,'#111')||'';
@@ -9,7 +18,7 @@ function labelHtml(row, demo=false){
  const detail=(key,value)=>'<div><small>'+key+'</small><b>'+value+'</b></div>';
  return '<article class="srlLabel"><div class="srlLabelBrand">'+logo+'<div><strong>EAGLE FILTRATION</strong><span>PRODUCT PVT. LTD. · SINCE 1992</span></div><em>'+(demo?'SAMPLE · NOT FOR USE':'MATERIAL / ROLL')+'</em></div>'+
  '<div class="srlLabelSerial"><small>SRL NO.</small><strong>'+esc(row.srlNo)+'</strong></div>'+
- '<div class="srlLabelMain">'+detail('CLOTH / QUALITY',text(row.quality||row.description))+detail('EFPPL CODE',text(row.efpplCode))+detail('WIDTH',text(row.width,'″'))+detail('OPENING MTR',text(row.openingMtr,' MTR'))+'</div>'+
+ '<div class="srlLabelMain">'+detail('CLOTH / QUALITY',text(row.quality||row.description))+detail('STORE CLOTH CODE',text(row.efpplCode))+detail('WIDTH',text(row.width,'″'))+detail('OPENING MTR',text(row.openingMtr,' MTR'))+(clothRateLabelCode(row)?detail('CLOTH RATE MASTER CODE',text(clothRateLabelCode(row))):'')+'</div>'+
  '<div class="srlLabelRefs">'+detail('ROLL NO.',text(row.rollNo))+detail('BILL NO.',text(row.billNo))+detail('SUPPLIER',text(row.supplier))+detail('ENTRY DATE',text(date))+'</div></article>';
 }
 const labelCss=`
