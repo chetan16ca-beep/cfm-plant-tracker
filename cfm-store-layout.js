@@ -11,6 +11,14 @@ function clothRateLabelCode(row){
  const saved=norm(row?.clothRateCode), code=norm(row?.efpplCode);
  return (knownRateCodes.has(saved)?saved:'')||rateAliases[code]||(knownRateCodes.has(code)?code:'');
 }
+function shortSupplierLabel(row){
+ const explicit=norm(row?.supplierLabelShort);
+ if(/^[A-Z0-9]{1,5}$/.test(explicit))return explicit;
+ const words=(norm(row?.supplier||row?.vendor||row?.party).match(/[A-Z0-9]+/g)||[]).filter(x=>!['PVT','PRIVATE','LTD','LIMITED','LLP','LLC','CO','COMPANY','AND','THE'].includes(x));
+ if(!words.length)return '';
+ if(words[0]==='DFR')return 'DFR';
+ return words.length===1?words[0].slice(0,3):words.slice(0,4).map(x=>x[0]).join('');
+}
 function labelHtml(row, demo=false){
  const text=(x,unit='')=>S(x)?esc(x)+unit:'—';
  const logo=window.CFM_EAGLE_BRAND?.logoSvg?.(34,28,'#111')||'';
@@ -22,7 +30,7 @@ function labelHtml(row, demo=false){
  return '<article class="srlLabel"><div class="srlLabelBrand">'+logo+'<div><strong>EAGLE FILTRATION</strong><span>PRODUCT PVT. LTD. · SINCE 1992</span></div><em>'+esc(marked)+'</em></div>'+
  '<div class="srlLabelSerial"><small>SRL NO.</small><strong>'+esc(row.srlNo)+'</strong></div>'+
  '<div class="srlLabelMain">'+detail('CLOTH / QUALITY',text(row.quality||row.description))+detail('STORE CLOTH CODE',text(row.efpplCode))+detail('WIDTH',text(row.width,'″'))+detail('OPENING MTR',text(row.openingMtr,' MTR'))+(clothRateLabelCode(row)?detail('CLOTH RATE MASTER CODE',text(clothRateLabelCode(row))):'')+'</div>'+
- '<div class="srlLabelRefs">'+detail('ROLL NO.',text(row.rollNo))+references+detail('VENDOR / PARTY',text(row.supplier||row.vendor||row.party))+detail('ENTRY DATE',text(date))+'</div></article>';
+ '<div class="srlLabelRefs">'+detail('ROLL NO.',text(row.rollNo))+references+detail('SUPPLIER (SHORT)',text(shortSupplierLabel(row)))+detail('ENTRY DATE',text(date))+'</div></article>';
 }
 const labelCss=`
 .srlLabel,.srlLabel *{box-sizing:border-box}
