@@ -235,3 +235,9 @@ body.cfm-coal-standalone th{background:var(--dc-steel);color:var(--dc-ink)}
   background:var(--dc-blue);border-color:var(--dc-blue);color:#fff;
  }
 }
+
+/* Dashboard has the approved Eagle label logo in its title. Hide only the duplicate masthead artwork here. */
+html body:has(#view-dashboard.active) header.topbar .brand .logo,
+html body:has(#view-dashboard.active) header.topbar .brand img{
+ display:none!important;
+}
