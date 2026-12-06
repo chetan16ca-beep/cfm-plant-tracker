@@ -77,6 +77,17 @@ function orderDetails(r){
  return '<br><small>PO: '+E(r.poNo||'Not recorded')+(code?' · Code: '+E(code):'')+'</small>'+
   (specs?'<br><span class="sdProduct">'+E(specs)+'</span>':'')+(dates?'<br><small>'+E(dates)+'</small>':'');
 }
+function pendingRows(view){
+ return view.filter(x=>x.balance>0&&(x.status==='Partial'||x.status==='Not sent')).map(x=>{
+  const cut=Q(x.r.cutQty);
+  return {r:x.r,order:x.order,sent:x.sent,balance:x.balance,cut:cut!==null&&cut<=x.order?cut:null};
+ });
+}
+function drawPending(){
+ const rows=pendingRows(view), unknown=view.filter(x=>x.status==='Not recorded').length, review=view.filter(x=>x.status==='Review').length;
+ $('sdPendingSummary').textContent=rows.length+' WO · '+rows.reduce((sum,x)=>sum+x.balance,0)+' pcs confirmed pending. '+(unknown||review?unknown+' not verified, '+review+' in review (see old dispatch sheet).':'');
+ $('sdPendingRows').innerHTML=rows.map(x=>'<tr><td><b>'+E(x.r.workNo)+'</b><br>'+E(x.r.party)+orderDetails(x.r)+'</td><td>'+E(x.order)+'</td><td>'+E(x.cut??'—')+'</td><td>'+E(x.sent)+'</td><td><b>'+E(x.balance)+'</b></td></tr>').join('')||'<tr><td colspan="5">No confirmed pending dispatch.</td></tr>';
+}
 function draw(){
  if(!current)return;
  const q=K($('sdSearch').value),filter=$('sdFilter').value, matches=x=>!q||K([x.r.workNo,x.r.party,x.r.poNo,x.r.description,x.r.description2,x.r.eagleCode,x.r.efpplCode,x.r.itemCode].join(' ')).includes(q);
@@ -118,8 +129,8 @@ async function refresh(){
   current=s;plans=Array.isArray(d)?d:null;
   view=s.payload.pending.filter(r=>r?.workNo&&!r.archived&&!['ARCHIVED','CANCELLED','CANCELED'].includes(K(r.status))).map(r=>posted(r,s.payload,plans));
   view.sort((a,b)=>a.status==='Review'&&b.status!=='Review'?-1:b.status==='Review'&&a.status!=='Review'?1:T(a.r.workNo).localeCompare(T(b.r.workNo),undefined,{numeric:true}));
-  draw();if(T($('sdFind').value))panelTrail();note.textContent='Live ERP v'+s.version+(plans?'':' · Daily plan comparison unavailable. Actual records only.');
- }catch(e){note.textContent='Could not verify live records: '+e.message}
+  drawPending();draw();if(T($('sdFind').value))panelTrail();note.textContent='Live ERP v'+s.version+(plans?'':' · Daily plan comparison unavailable. Actual records only.');
+ }catch(e){note.textContent='Could not verify live records: '+e.message;if(current)$('sdPendingSummary').textContent+=' Showing previously loaded data.'}
  finally{busy=false}
 }
 function mount(){
@@ -128,6 +139,7 @@ function mount(){
  const host=front||$('view-dashboard');if(!host)return;
  const node=document.createElement('section');node.id='sdPanel';node.innerHTML='<style>#sdPanel{margin:9px 0;padding:12px;background:#fff;color:#17374d;border:1px solid #becdd9;border-radius:12px}#sdPanel .sdbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:6px 0}#sdPanel :is(input,select,button,textarea){font:inherit;border:1px solid #9cb4c7;border-radius:6px;padding:7px;max-width:100%;background:white;color:#17374d}#sdPanel button{cursor:pointer}#sdPanel table{width:100%;min-width:510px;border-collapse:collapse}#sdPanel td,#sdPanel th{text-align:left;padding:6px;border-bottom:1px solid #ddd;vertical-align:top}#sdPanel td input[type=number]{width:6em}#sdRows td:first-child{min-width:215px;overflow-wrap:anywhere}#sdRows .sdProduct{font-size:12px}#sdPanel .sdscroll{overflow:auto;max-height:48vh}#sdPanel details{margin:7px 0}#sdPanel textarea{width:100%;min-height:90px}</style>'+
  '<div class="sdbar"><b>Work Order to Dispatch</b><button type="button" id="sdRefresh">Refresh Live</button><button type="button" id="sdActual">New Actual Dispatch</button><button type="button" id="sdOld">Save Verified Old Dispatch</button></div><small id="sdStatus">Loading…</small><p id="sdStats"></p>'+
+ '<details open><summary><b>Dispatch Pending · Confirmed Only</b></summary><p id="sdPendingSummary">Loading confirmed balances…</p><div class="sdscroll"><table><thead><tr><th>WO / Order Details</th><th>Order Qty</th><th>Cut Done</th><th>Actually Sent</th><th>To Dispatch</th></tr></thead><tbody id="sdPendingRows"></tbody></table></div><small>Cut Done is the saved WO cutting quantity, not pieces ready to ship. — means unknown or needs checking.</small></details>'+ 
  '<details open><summary><b>WO Flow · Created to Actual Dispatch</b></summary><div class="sdbar"><label for="sdFind">Work Order</label><input id="sdFind" placeholder="e.g. 707"><button type="button" id="sdShow">Show WO Flow</button></div><div id="sdTrail"></div></details>'+
  '<details><summary><b>Temporary Old Dispatch Sheet · Fill &amp; Copy</b></summary><div class="sdbar"><input id="sdSearch" placeholder="Search WO / party / PO" aria-label="Search worksheet"><select id="sdFilter" aria-label="Worksheet status"><option value="open">All not confirmed full</option><option value="review">Review only</option><option value="all">All work orders</option><option value="Partial">Partial</option></select><button type="button" id="sdCopy">Copy Filled Rows</button></div>'+
  '<p id="sdSummary"></p><div class="sdscroll"><table><thead><tr><th>WO / Order Details</th><th>Actually sent (total)</th><th>Status / Pending</th><th>Challan / Notes</th></tr></thead><tbody id="sdRows"></tbody></table></div><p id="sdReceipt" role="status"></p><textarea id="sdCopyText" hidden aria-label="Copy filled worksheet"></textarea></details>';
@@ -140,7 +152,7 @@ function mount(){
  $('sdOld').onclick=()=>{const b=$('mdOpen');if(b)b.click();else $('sdStatus').textContent='Open OLD DISPATCH UPDATE · Partial / Full from the dashboard.';};
  void refresh();setInterval(()=>{if(!document.hidden&&node.offsetParent!==null&&!node.contains(document.activeElement))void refresh()},90000);
 }
-root.CFM_DISPATCH_FLOW={posted,trail};
+root.CFM_DISPATCH_FLOW={posted,trail,pendingRows};
 if(typeof document!=='undefined'){
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount);else mount();
  let ticks=0;const id=setInterval(()=>{mount();if($('cfmFinalFront')?.contains($('sdPanel'))||++ticks>60)clearInterval(id)},500);
