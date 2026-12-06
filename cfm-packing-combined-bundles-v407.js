@@ -140,12 +140,12 @@ function verifySavedBundles(record){
  // dispatch Qty automatically, which would mislabel physical packages.
  return{count,quantities:Array(count).fill(null),verified:false};
 }
-function eagle(){
+function eagle(forSlip=false){
  const b=window.CFM_EAGLE_BRAND;
  const bird=b?.logoSvg?.(72,55,'#111')||'<b>EAGLE</b>';
  const word=b?.wordmarkPath?'<svg viewBox="0 0 465 80" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMinYMid meet" aria-label="EAGLE" role="img"><path fill="#111" fill-rule="evenodd" d="'+b.wordmarkPath+'"/></svg>':'<strong>EAGLE</strong>';
  return '<div class="cfm407-brand"><div class="cfm407-bird">'+bird+'</div><div class="cfm407-words">'+word+
- '<span>FILTRATION PRODUCT PVT. LTD.</span></div></div>';
+ '<span>FILTRATION PRODUCT PVT. LTD.'+(forSlip?' &nbsp;|&nbsp; SINCE '+esc(b?.since||'1992'):'')+'</span></div></div>';
 }
 function packingPrintDate(value){
  const raw=String(value??'').trim();
@@ -301,7 +301,7 @@ function slip(p,attachment=null,bundleIndex=null){
  const shipping=populated.length?'<div class="cfm441-shipping">'+populated.map(([k,l])=>ref(l,meta[k])).join('')+'</div>':'';
  const bundleRef=isBundle?(p.draft?'DRAFT':show(p.slip))+'/B'+String(bundleIndex+1).padStart(2,'0'):'';
  return '<section class="cfm407-slip" aria-label="Packing Slip">'+
- '<div class="cfm407-slip-head">'+eagle()+'<div class="cfm407-slip-name"><b>PACKING SLIP</b><small class="cfm407-doc-state">'+
+ '<div class="cfm407-slip-head">'+eagle(true)+'<div class="cfm407-slip-name"><b>PACKING SLIP</b><small class="cfm407-doc-state">'+
  (p.draft?'DRAFT — NOT DISPATCHED':legacy?'LEGACY / UNVERIFIED':'CONFIRMED DISPATCH')+'</small></div></div>'+
  '<h3 class="cfm407-section">01 &nbsp; SHIPMENT DETAILS</h3>'+
  '<div class="cfm407-refs">'+ref('SLIP NO.',p.slip)+ref('DATE',p.date)+ref('WORK ORDER NO.',p.manualNoWO?'NOT ISSUED':multi?'Multiple ('+p.items.length+')':p.wo)+ref('CUSTOMER PO NO.',multi?'See PO column':p.po)+'</div>'+
@@ -363,6 +363,7 @@ function documentHtml(record,work,photos,attachment=null){
  '.cfm407-brand{display:flex;gap:1.4mm;align-items:center;min-width:0}',
  '.cfm407-bird{width:16mm;flex:none}.cfm407-bird svg{display:block;width:100%;height:13mm}',
  '.cfm407-words{display:block;min-width:0}.cfm407-words svg{display:block;width:37mm;height:7mm}.cfm407-words>span{display:block;font:800 8pt Arial;white-space:nowrap}',
+ '.cfm407-slip-head .cfm407-bird{width:17mm}.cfm407-slip-head .cfm407-bird svg{height:14mm}.cfm407-slip-head .cfm407-words>span{font-size:7.5pt}',
  '.cfm407-slip-head{display:flex;align-items:center;justify-content:space-between;gap:2mm;border-bottom:2px solid #111;padding:1.4mm 0}',
  '.cfm407-slip-name{text-align:right}.cfm407-slip-name b{font:bold 15pt Arial;letter-spacing:.2px}.cfm407-slip-name small{display:block;font:bold 7pt Arial}',
  '.cfm407-refs{display:grid;grid-template-columns:1.05fr .8fr 1fr 1fr;border:1px solid #111;border-right:none}',
