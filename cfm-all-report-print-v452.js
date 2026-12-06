@@ -47,15 +47,15 @@ function mountApprovedPrintChooser(){
  const button=(action,label,note)=>{const b=document.createElement('button');b.type='button';b.dataset.approvedPrint=action;b.textContent=label;const detail=document.createElement('small');detail.textContent=note;b.append(detail);return b};
  const prod=sections[0].querySelector('.cfmPrintGrid'),packing=sections[1].querySelector('.cfmPrintGrid');
  if(!prod||!packing)return false;
- prod.append(button('pending','Party-wise Pending Cutting','All parties · A4 cutting balance'),button('batch','Saved Batch Report','Review a saved report, then print A4'));
- packing.append(button('packing-label','Packing Label · 4 × 4','Select WO / slip to preview the label'),button('srl','Store SRL Labels','Choose serials · 6 labels per A4'));
+ prod.append(button('pending','Party-wise Pending Cutting','All parties · A4 cutting balance'));
+ packing.append(button('packing-label','Packing Label · 4 × 4','Select WO / slip to preview the label'),button('srl','Store SRL Labels','Choose serials · 6 labels per A4'),button('saved-packing','Saved Packing Slip History','Find a saved slip and reprint the current format'));
  const support=document.createElement('section');support.innerHTML='<h3>Registers &amp; SOPs</h3><div class="cfmPrintGrid"></div>';
  const reports=packing.querySelector('[data-print-action="reports"]');
  if(reports){reports.removeAttribute('data-print-action');reports.dataset.approvedPrint='current-registers';reports.innerHTML='Daily &amp; Cutting Registers<small>Recorded entries · select date range</small>';support.querySelector('.cfmPrintGrid').append(reports);}
  support.querySelector('.cfmPrintGrid').append(button('cleaning','Daily Cleaning SOP','Open the existing cleaning checklist prints'));
  main.insertBefore(support,status);
  const legacy=document.createElement('details');legacy.className='cfmPrintOld';legacy.innerHTML='<summary>Old Prints</summary><p>Previous print layouts and historical reprints. Review-only reports are not production proof.</p><div class="cfmPrintGrid"></div>';
- legacy.querySelector('.cfmPrintGrid').append(button('old-screen','Original Print Screen','All previous print shortcuts and formats'),button('old-registers','Reconstructed Reports','Daily Person / Batch · review only'),button('old-packing','Old Packing Slip Reprints','Local saved slips · reprint without dispatching'));
+ legacy.querySelector('.cfmPrintGrid').append(button('old-screen','Original Print Screen','All previous print shortcuts and formats'),button('old-registers','Reconstructed Reports','Daily Person / Batch · review only'),button('batch','Saved Batch Review','Historical batch lookup · choose WO before printing'),button('old-packing','Old Packing Slip Reprints','Local saved slips · reprint without dispatching'));
  main.insertBefore(legacy,status);
  dialog.addEventListener('close',()=>{legacy.open=false});
  const get=selector=>{const el=document.querySelector(selector);if(!el)throw Error('Print tool is still loading. Try again.');return el};
@@ -89,7 +89,13 @@ function mountApprovedPrintChooser(){
     if(typeof window.cfmOpenCleaningSopToday!=='function')throw Error('Cleaning SOPs are still loading. Try again.');
     closeAnd(()=>window.cfmOpenCleaningSopToday());return;
    }
-   const dest=action==='old-packing'?'#cfm402OldHistoryButton':action==='batch'?'#cfmBatchSavedPrint306':'';
+   if(action==='batch'){
+    let outer;
+    try{outer=window.parent.document.getElementById('cfmResultOpen')}catch(_){}
+    if(!outer)throw Error('Saved Batch Review is still loading. Try again.');
+    closeAnd(()=>outer.click());return;
+   }
+   const dest=action==='old-packing'?'#cfm402OldHistoryButton':action==='saved-packing'?'#cfm418DashboardOpen':'';
    if(dest){const target=get(dest);closeAnd(()=>target.click());}
   }catch(err){status.textContent=err.message;}
  });
