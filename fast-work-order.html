@@ -162,12 +162,13 @@ function rowHtml(i){
  '<label>Cloth *<input data-cloth required placeholder="333 AS / 9024"></label>'+
  '<label>Width (inch) *<input data-width required type="number" min="1" step="any" placeholder="50"></label>'+
  '<label>Order Qty *<input data-qty required type="number" min="1" step="1" placeholder="2"></label>'+
- '<label class="full eagle-lookup">Eagle Item Code · Auto Measurements (company-wise search)'+
- '<input type="search" data-eagle-search placeholder="Search Eagle Code / Company / Product" autocomplete="off">'+
+ '<div class="full eagle-lookup">Eagle Item Code · Auto Measurements'+
+ '<label>Company (A–Z)<select data-eagle-party aria-label="Filter Eagle Codes by Company (A–Z)"><option value="">All companies / Current party first</option></select></label>'+
+ '<input type="search" data-eagle-search placeholder="Search Eagle Code / Company / Product" aria-label="Search Eagle Code, company or product" autocomplete="off">'+
  '<select data-eagle-select aria-label="Select Eagle Code from Measurement Master"><option value="">▼ Choose Eagle Code</option></select>'+ 
  '<button class="eagle-show-all" data-eagle-all type="button">Show all Eagle Codes</button>'+
  '<input data-eagle placeholder="Selected Eagle Code (EFP-P…); manual entry also allowed" autocomplete="off">'+
- '<div class="eagle-hint" data-eagle-count>Measurement Master loading…</div></label>'+
+ '<div class="eagle-hint" data-eagle-count>Measurement Master loading…</div></div>'+
  '<div class="full" data-target-host></div><div class="full"><label class="check"><input type="checkbox" data-master-approve> Approve these sizes for future exact matches (all required parts checked)</label><label>Approved drawing or measurement reference<input data-master-ref maxlength="120" autocomplete="off" placeholder="Required only if approving these sizes"></label></div><div class="measure-preview" data-measurement data-status="REQUIRED" role="status"><b>Auto Measurements · Selected Eagle Item Code</b>Select an Eagle Code above. Verified size appears here.</div>'+
  '<label>Buyer PO Item Code<input data-buyer placeholder="Optional"></label>'+
  '<label>Item Delivery Date<input data-item-delivery type="date"></label>'+
@@ -232,6 +233,18 @@ function updateMeasurement(row){
  target?.applyEagle(row.querySelector('[data-target-host]'),probe,choice);
  return m;
 }
+function populateEagleCompanies(row){
+ const select=row.querySelector('[data-eagle-party]');if(!select)return;
+ const all=eagleMaster(),names=new Map();
+ for(const x of all){const label=String(x.party||'').trim();if(label&&!names.has(norm(label)))names.set(norm(label),label);}
+ select.replaceChildren(new Option('All companies / Current party first',''));
+ const groups=new Map();
+ for(const label of [...names.values()].sort((a,b)=>a.localeCompare(b,'en',{sensitivity:'base',numeric:true}))){
+  const key=norm(label),letter=/^[A-Z]/.test(key)?key[0]:'#';
+  if(!groups.has(letter)){const group=document.createElement('optgroup');group.label=letter;groups.set(letter,group);select.append(group);}
+  groups.get(letter).append(new Option(label,key));
+ }
+}
 function populateEagleCodes(row){
  const select=row.querySelector('[data-eagle-select]'),search=row.querySelector('[data-eagle-search]'),counter=row.querySelector('[data-eagle-count]');
  if(!select)return;
@@ -244,12 +257,14 @@ function populateEagleCodes(row){
   const name=norm(x.party+' '+x.product);
   return name.includes(partyKey)||(partyKey==='REGAL'&&name.includes('REGL'));
  }):[];
- const matching=query?all.filter(x=>norm(x.code+' '+x.product+' '+x.party).includes(query)):
-  (!showAll&&partyCodes.length?partyCodes:all);
+ const selectedParty=row.querySelector('[data-eagle-party]')?.value||'';
+ const companyRows=selectedParty?all.filter(x=>norm(x.party)===selectedParty):all;
+ const matching=query?companyRows.filter(x=>norm(x.code+' '+x.product+' '+x.party).includes(query)):
+  (selectedParty?companyRows:(!showAll&&partyCodes.length?partyCodes:all));
  const limit=showAll?all.length:EAGLE_LIMIT;
  let show=matching.slice(0,limit);
  const original=all.find(x=>norm(x.code)===current);
- if(original&&!show.some(x=>norm(x.code)===current))show=[original,...show.slice(0,Math.max(0,limit-1))];
+ if(original&&!selectedParty&&!show.some(x=>norm(x.code)===current))show=[original,...show.slice(0,Math.max(0,limit-1))];
  select.replaceChildren(new Option('▼ Choose Eagle Code',''));
  for(const x of show){
   const title=x.code+' · '+(x.product||'Product not specified').slice(0,47)+
@@ -258,11 +273,12 @@ function populateEagleCodes(row){
   const opt=new Option(title,x.code);if(norm(x.code)===current)opt.selected=true;select.append(opt);
  }
  const expand=row.querySelector('[data-eagle-all]');
- if(expand){expand.textContent=showAll?'↩ Show company codes first':'Show all '+all.length+' Eagle Codes';expand.disabled=!all.length}
+ if(expand){expand.textContent=showAll?(selectedParty?'Show first '+EAGLE_LIMIT+' company codes':'↩ Show company codes first'):(selectedParty?'Show all '+companyRows.length+' company codes':'Show all '+all.length+' Eagle Codes');expand.disabled=!companyRows.length;}
  counter.textContent=all.length?
-  all.length+' Eagle Codes in Master · '+matching.length+' matching · '+show.length+' displayed'+
-  (!query&&partyCodes.length&&!showAll?' · '+party+' codes first':'')+
-  (matching.length>show.length?' · search or Show all':'')+' · '+eagleVersion():
+  (matching.length?matching.length+' matching · '+show.length+' displayed':'No matching Eagle Codes. Check company and product; never use another company’s code for auto sizes.')+
+  (selectedParty?' · '+(row.querySelector('[data-eagle-party]')?.selectedOptions[0]?.textContent||selectedParty):(!query&&partyCodes.length&&!showAll?' · '+party+' codes first':''))+
+  (matching.length>show.length?' · search or Show all':'')+
+  (original&&selectedParty&&norm(original.party)!==selectedParty?' · Existing code '+original.code+' kept; verify before saving.':'')+' · '+eagleVersion():
   'Measurement Master not loaded. Refresh Fast Work Order.';
  updateMeasurement(row);
 }
@@ -271,6 +287,8 @@ function wireEagle(row){
  row.dataset.eagleBound='1';
  const search=row.querySelector('[data-eagle-search]'),select=row.querySelector('[data-eagle-select]'),code=row.querySelector('[data-eagle]');
  if(!search||!select||!code)return;
+ populateEagleCompanies(row);
+ row.querySelector('[data-eagle-party]')?.addEventListener('change',()=>{row.dataset.eagleAll='0';populateEagleCodes(row);});
  row.querySelector('[data-eagle-all]')?.addEventListener('click',()=>{
   row.dataset.eagleAll=row.dataset.eagleAll==='1'?'0':'1';populateEagleCodes(row);
  });
