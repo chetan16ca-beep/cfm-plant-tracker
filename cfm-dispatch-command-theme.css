@@ -241,3 +241,14 @@ html body:has(#view-dashboard.active) header.topbar .brand .logo,
 html body:has(#view-dashboard.active) header.topbar .brand img{
  display:none!important;
 }
+
+/* Original, full-color Eagle mark: give it a clear focal point on the Dashboard. */
+#cfmFinalFront .cfmHomeTitle #cfmDashboardEagleLogo{
+ box-sizing:border-box;width:clamp(210px,25vw,270px);padding:6px 10px;
+ background:#fff;border:1px solid #c8dbd2;border-radius:9px;
+ box-shadow:0 2px 5px rgba(22,71,55,.09);
+}
+#cfmFinalFront .cfmHomeTitle #cfmDashboardEagleLogo svg{width:100%;height:auto}
+@media(max-width:550px){
+ #cfmFinalFront .cfmHomeTitle #cfmDashboardEagleLogo{width:210px;padding:5px 8px}
+}
