@@ -363,10 +363,12 @@ async function loadReference(){
  $('reload').disabled=true;
  updateStatus('cloudStatus','Checking current Cloud Work Orders…');
  try{
-  const data=await rpc('cfm_fast_po_reference',{p_cloth:'',p_width:null});
+  // Start the authoritative reference first, then overlap the independent read-only history lookup.
+  const cloudReference=rpc('cfm_fast_po_reference',{p_cloth:'',p_width:null});
+  void loadRepeatSizes();
+  const data=await cloudReference;
   if(!data?.ok)throw Error('Cloud status unavailable');
   reference=data;
-  void loadRepeatSizes();
   $('parties').replaceChildren();
   for(const party of data.parties||[]){const opt=document.createElement('option');opt.value=party;$('parties').append(opt)}
   renumber();
