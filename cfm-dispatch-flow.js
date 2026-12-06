@@ -1,0 +1,140 @@
+/* CFM dispatch reconciliation worksheet and read-only WO trail. */
+(function(root){
+'use strict';
+const A=x=>Array.isArray(x)?x:[], T=x=>String(x??'').trim(), K=x=>T(x).toUpperCase();
+const E=x=>T(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const Q=x=>/^\d+$/.test(T(x))&&Number.isSafeInteger(Number(x))?Number(x):null;
+const W=x=>K(x).replace(/^CFM[ /-]*(?=\d)/,'').replace(/^0+(?=\d+$)/,'');
+const day=x=>T(x).match(/^\d{4}-\d{2}-\d{2}/)?.[0]||'';
+const stage=x=>({GUN:'GUN FINISH','GUN / FINISHING':'GUN FINISH','GUN FINISHING':'GUN FINISH','THREAD CUT':'THREAD CUTTING'})[K(x)]||K(x);
+const isFullStep=x=>!T(x.subDepartment||x.subStage||x.subProcess)||stage(x.process)==='STITCHING'&&['complete cf bag - one stitching person','complete stitching (full pieces)'].includes(T(x.subDepartment||x.subStage||x.subProcess).replace(/[\u2010-\u2015]/g,'-').toLowerCase());
+const verifiedSlip=s=>!!s&&!['TRUE','1'].includes(K(s.draft))&&['MANUAL CONFIRMED SHIPMENT','MANUAL CONFIRMED COMBINED SHIPMENT'].includes(K(s.source));
+const items=s=>A(s.items).length?s.items:[{workNo:s.workNo,qty:s.thisDispatched,manualPreviousBaseline:s.manualPreviousBaseline}];
+const dateRange=dates=>{const d=[...new Set(dates.map(day).filter(Boolean))].sort();return d.length>1?d[0]+' to '+d[d.length-1]:d[0]||'—'};
+const posted=(r,p,plans)=>{
+ const number=W(r.workNo),order=Q(r.orderQty);
+ const slips=A(p.packingSlips).filter(verifiedSlip).filter(s=>items(s).some(i=>W(i.workNo)===number));
+ const history=A(r.manualDispatchHistory),manual=history.at(-1),ledger=root.CFM_BILL_DISPATCH_LEDGER;
+ const checks=[];let d=null,sent=null;
+ const planRows=A(plans).filter(x=>stage(x.department)==='DELIVERY').flatMap(x=>A(x.plan).filter(v=>W(v[0])===number));
+ const planDone=planRows.reduce((n,v)=>n+(Q(v[5])??0),0);
+ const savedMarker=['DISPATCHED','DELIVERED','CLOSED'].includes(K(r.status))||!!r.dispatchDoneAt;
+ if(order===null)checks.push('Order quantity not verified');
+ if(A(p.pending).filter(x=>W(x.workNo)===number).length!==1)checks.push('Duplicate Work Order identity');
+ if(ledger&&order!==null)try{
+   // The ledger joins canonical ERP references, never label drafts or Delivery Plan.
+   d=ledger.summarize(r,slips);
+   sent=d.confirmedDispatchQty;
+ }catch(e){checks.push(String(e.message||e))}
+ else if(!ledger)checks.push('Actual dispatch record unavailable');
+ if(sent!==null&&savedMarker&&!(sent===order&&(slips.length||manual)))checks.push('Closed status without matching actual shipment');
+ if(sent!==null&&sent===0&&!manual&&!savedMarker&&(r.dispatchDate||Number(r.dispatchQty)>0||!['','FALSE','0','NO'].includes(K(r.deliveredMaterial))))checks.push('Older dispatch needs proof');
+ if(sent!==null&&planDone>sent)checks.push('Delivery Plan '+planDone+' exceeds actual record '+sent);
+ const evidence=!!manual||slips.length>0;
+ const status=checks.length?'Review':!evidence?'Not recorded':sent===order?'Full':sent>0?'Partial':'Not sent';
+ const balance=checks.length||!evidence||sent===null||order===null?null:order-sent;
+ return {r,order,slips,manual,sent,status,balance,checks,planDone};
+};
+let current=null,plans=null,view=[],draft=new Map(), busy=false;
+const $=id=>document.getElementById(id);
+function loadDraft(){try{const o=JSON.parse(localStorage.getItem('cfmDispatchWorksheetDraft1')||'[]');if(Array.isArray(o))draft=new Map(o)}catch(_){}}
+function remember(){try{localStorage.setItem('cfmDispatchWorksheetDraft1',JSON.stringify([...draft]));}catch(_){}}
+const draftKey=x=>JSON.stringify([x.r.workNo,x.order,x.r.party,x.r.poNo,x.r.description]);
+const planStageRows=(wo,s)=>A(plans).filter(x=>stage(x.department)===s).flatMap(d=>A(d.plan).filter(x=>W(x[0])===wo&&Q(x[5])!==null).map(x=>({d:d.plan_date,q:Q(x[5])})));
+function trail(x,p){
+ const n=W(x.r.workNo),r=x.r;
+ const people=A(p.departmentWork).filter(y=>W(y.workNo)===n&&!y.reconstructed&&!y.isHelper&&!y.cfmBatchEntryId);
+ const rows=[['WO created',day(r.orderDate)||day(r.createdAt)||'—','Order Qty '+(x.order??'—')+(r.poNo?' · PO '+r.poNo:'')]];
+ for(const [s,label] of [['CUTTING','Cutting'],['STITCHING','Stitching'],['THREAD CUTTING','Thread Cutting'],['GUN FINISH','Gun Finish'],['PACKING','Packing']]){
+   const pr=planStageRows(n,s), work=people.filter(y=>stage(y.process)===s), whole=work.filter(isFullStep), known=whole.map(y=>Q(y.doneQty)).filter(v=>v!==null), notes=[];
+   if(s==='CUTTING'&&Q(r.cutQty)>0)notes.push('WO Cutting Done '+Q(r.cutQty));
+   if(pr.length)notes.push('Plan Done '+pr.reduce((t,z)=>t+z.q,0));
+   if(known.length)notes.push('Person Work '+known.reduce((t,q)=>t+q,0)+(known.length<whole.length?' (some qty missing)':''));
+   if(work.length>whole.length)notes.push((work.length-whole.length)+' sub-stage record(s), not counted as finished');
+   rows.push([label,dateRange(pr.map(z=>z.d).concat(work.map(y=>y.date))),notes.join(' · ')||'Not recorded']);
+ }
+ rows.push(['Label','—','Label completion not verified here']);
+ const doc=x.slips.map(s=>s.slipNo).filter(Boolean);
+ const qtyInfo=x.status==='Review'?'Review: '+x.checks.join('; '):x.sent!==null&&x.status!=='Not recorded'?'Actual Sent '+x.sent+' · Balance '+x.balance:'Actual dispatch not recorded';
+ rows.push(['Actual Dispatch',dateRange(x.slips.map(s=>s.dispatchMeta?.dispatchDate||s.createdAt).concat(x.manual?.dispatchDate||x.manual?.recordedAt||'')),qtyInfo+(doc.length?' · Slip '+doc.join(', '):'')]);
+ return rows;
+}
+function panelTrail(){
+ const n=W($('sdFind').value),out=$('sdTrail');
+ if(!current){out.textContent='Load live records first.';return}
+ if(!n){out.textContent='Search by WO number and tap Show WO Flow.';return}
+ const x=view.find(x=>W(x.r.workNo)===n);
+ if(!x){out.textContent='Work Order not found in tracked orders.';return}
+ out.innerHTML='<p><b>'+E(x.r.workNo)+' · '+E(x.r.party)+'</b><br>'+E(x.r.description)+'</p>'+
+ '<div class="sdscroll"><table><thead><tr><th>Stage</th><th>Record date(s)</th><th>Saved work / status</th></tr></thead><tbody>'+
+ trail(x,current.payload).map(r=>'<tr>'+r.map(v=>'<td>'+E(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'+
+ '<small>Plan and Person Work totals are shown separately; they are not added together. A dispatch date is the saved date or the record date if the actual date is missing.</small>';
+}
+function draw(){
+ if(!current)return;
+ const q=K($('sdSearch').value),filter=$('sdFilter').value, matches=x=>!q||K([x.r.workNo,x.r.party,x.r.poNo,x.r.description].join(' ')).includes(q);
+ const list=view.filter(x=>matches(x)&&(filter==='all'||filter==='review'&&x.status==='Review'||filter==='open'&&x.status!=='Full'||x.status===filter));
+ $('sdStats').textContent=['Full','Partial','Not recorded','Not sent','Review'].map(k=>k+' '+view.filter(x=>x.status===k).length).join(' · ');
+ $('sdSummary').textContent=list.length+' work orders · Draft entries stay on this device until copied. Blank = not checked; type 0 only if nothing actually went.';
+ $('sdRows').innerHTML=list.map(x=>{
+   const i=view.indexOf(x),d=draft.get(draftKey(x))||{},q=Q(d.qty),b=q===null||x.order===null||q>x.order?'—':q===x.order?'Full · 0 pending':q===0?'Not sent · '+x.order+' pending':'Partial · '+(x.order-q)+' pending';
+   return '<tr data-ix="'+i+'"><td><b>'+E(x.r.workNo)+'</b> · Order '+E(x.order??'—')+'<br>'+E(x.r.party)+'<br><small>'+E(x.status)+(x.sent!==null&&x.status!=='Not recorded'?' · ERP sent '+E(x.sent):'')+(x.checks.length?' · '+E(x.checks.join('; ')):'')+'</small></td>'+
+   '<td><input inputmode="numeric" type="number" min="0" step="1" max="'+E(x.order??'')+'" value="'+E(d.qty||'')+'" data-key="qty" aria-label="Actually sent '+E(x.r.workNo)+'"></td>'+
+   '<td data-result>'+E(b)+'</td><td><input type="text" maxlength="120" value="'+E(d.ref||'')+'" data-key="ref" aria-label="Reference '+E(x.r.workNo)+'" placeholder="Challan / notes"></td></tr>';
+ }).join('')||'<tr><td colspan="4">No work orders match.</td></tr>';
+}
+function edit(e){
+ const inp=e.target,tr=inp.closest('tr[data-ix]'),x=tr&&view[Number(tr.dataset.ix)],key=inp.dataset.key;
+ if(!x||!['qty','ref'].includes(key))return;
+ const k=draftKey(x),d=draft.get(k)||{};d[key]=inp.value;draft.set(k,d);remember();
+ const q=Q(d.qty),bad=T(d.qty)&&(q===null||x.order===null||q>x.order);
+ tr.querySelector('[data-result]').textContent=bad?'Check quantity':q===null?'—':q===x.order?'Full · 0 pending':(q===0?'Not sent':'Partial')+' · '+(x.order-q)+' pending';
+}
+async function copy(){
+ const bad=[],lines=[];const validKeys=new Set();
+ for(const x of view){const key=draftKey(x);validKeys.add(key);const d=draft.get(key);if(!d||!T(d.qty))continue;const q=Q(d.qty);
+  if(q===null||x.order===null||q>x.order){bad.push(x.r.workNo);continue;}
+  lines.push([x.r.workNo,x.order,q,q===x.order?'Full':q===0?'Not sent':'Partial',x.order-q,T(d.ref).replace(/[\t\r\n]+/g,' ')].join('\t'));
+ }
+ let changed=0;for(const [key,d] of draft){if(T(d.qty)&&!validKeys.has(key))changed++}
+ if(bad.length||changed){$('sdReceipt').textContent='Review drafts before copying. '+(bad.length?'Invalid: '+bad.join(', ')+'. ':'')+(changed?changed+' WO draft(s) no longer match the saved order details.':'');return;}
+ if(!lines.length){$('sdReceipt').textContent='Fill at least one confirmed quantity first.';return;}
+ const text='Old Dispatch Reconciliation (cumulative actual)\nWO\tOrder Qty\tActually Sent\tStatus\tPending Qty\tChallan / Notes\n'+lines.join('\n');
+ try{await navigator.clipboard.writeText(text);$('sdReceipt').textContent=lines.length+' draft rows copied. No ERP production records were changed.'}
+ catch(_){$('sdCopyText').hidden=false;$('sdCopyText').value=text;$('sdCopyText').select();$('sdReceipt').textContent='Select and copy this draft. No ERP records were changed.'}
+}
+async function refresh(){
+ if(busy)return;busy=true; const note=$('sdStatus');note.textContent='Reading live ERP…';
+ try{
+  const planReq=fetch(CLOUD_URL+'/rest/v1/cfm_department_daily_plans?select=plan_date,department,plan',{headers:cloudHeaders(),cache:'no-store'}).then(r=>r.ok?r.json():null).catch(()=>null);
+  const [s,d]=await Promise.all([cloudFetch(),planReq]);if(!Array.isArray(s?.payload?.pending))throw Error('WO records unavailable');
+  current=s;plans=Array.isArray(d)?d:null;
+  view=s.payload.pending.filter(r=>r?.workNo&&!r.archived&&!['ARCHIVED','CANCELLED','CANCELED'].includes(K(r.status))).map(r=>posted(r,s.payload,plans));
+  view.sort((a,b)=>a.status==='Review'&&b.status!=='Review'?-1:b.status==='Review'&&a.status!=='Review'?1:T(a.r.workNo).localeCompare(T(b.r.workNo),undefined,{numeric:true}));
+  draw();if(T($('sdFind').value))panelTrail();note.textContent='Live ERP v'+s.version+(plans?'':' · Daily plan comparison unavailable. Actual records only.');
+ }catch(e){note.textContent='Could not verify live records: '+e.message}
+ finally{busy=false}
+}
+function mount(){
+ if($('sdPanel'))return;
+ const host=$('view-dashboard');if(!host)return;
+ const node=document.createElement('section');node.id='sdPanel';node.innerHTML='<style>#sdPanel{margin:9px 0;padding:12px;background:#fff;color:#17374d;border:1px solid #becdd9;border-radius:12px}#sdPanel .sdbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:6px 0}#sdPanel :is(input,select,button,textarea){font:inherit;border:1px solid #9cb4c7;border-radius:6px;padding:7px;max-width:100%;background:white;color:#17374d}#sdPanel button{cursor:pointer}#sdPanel table{width:100%;min-width:510px;border-collapse:collapse}#sdPanel td,#sdPanel th{text-align:left;padding:6px;border-bottom:1px solid #ddd;vertical-align:top}#sdPanel td input[type=number]{width:6em}#sdPanel .sdscroll{overflow:auto;max-height:48vh}#sdPanel details{margin:7px 0}#sdPanel textarea{width:100%;min-height:90px}</style>'+
+ '<div class="sdbar"><b>Work Order to Dispatch</b><button type="button" id="sdRefresh">Refresh Live</button><button type="button" id="sdActual">New Actual Dispatch</button><button type="button" id="sdOld">Save Verified Old Dispatch</button></div><small id="sdStatus">Loading…</small><p id="sdStats"></p>'+
+ '<details open><summary><b>WO Flow · Created to Actual Dispatch</b></summary><div class="sdbar"><label for="sdFind">Work Order</label><input id="sdFind" placeholder="e.g. 707"><button type="button" id="sdShow">Show WO Flow</button></div><div id="sdTrail"></div></details>'+
+ '<details><summary><b>Temporary Old Dispatch Sheet · Fill &amp; Copy</b></summary><div class="sdbar"><input id="sdSearch" placeholder="Search WO / party / PO" aria-label="Search worksheet"><select id="sdFilter" aria-label="Worksheet status"><option value="open">All not confirmed full</option><option value="review">Review only</option><option value="all">All work orders</option><option value="Partial">Partial</option></select><button type="button" id="sdCopy">Copy Filled Rows</button></div>'+
+ '<p id="sdSummary"></p><div class="sdscroll"><table><thead><tr><th>WO / Order Qty</th><th>Actually sent (total)</th><th>Status / Pending</th><th>Challan / Notes</th></tr></thead><tbody id="sdRows"></tbody></table></div><p id="sdReceipt" role="status"></p><textarea id="sdCopyText" hidden aria-label="Copy filled worksheet"></textarea></details>';
+ host.prepend(node);loadDraft();
+ $('sdRows').addEventListener('input',edit);$('sdRefresh').onclick=refresh;
+ $('sdSearch').oninput=draw;$('sdFilter').onchange=draw;
+ $('sdCopy').onclick=copy;$('sdShow').onclick=panelTrail;
+ $('sdFind').addEventListener('keydown',e=>{if(e.key==='Enter')panelTrail()});
+ $('sdActual').onclick=()=>{const b=$('packSlipOpen');if(b)b.click();else $('sdStatus').textContent='Open Packing Slip · Dispatch Balance from the dashboard.';};
+ $('sdOld').onclick=()=>{const b=$('mdOpen');if(b)b.click();else $('sdStatus').textContent='Open OLD DISPATCH UPDATE · Partial / Full from the dashboard.';};
+ void refresh();setInterval(()=>{if(!document.hidden&&node.offsetParent!==null)void refresh()},90000);
+}
+root.CFM_DISPATCH_FLOW={posted,trail};
+if(typeof document!=='undefined'){
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount);else mount();
+ let ticks=0;const id=setInterval(()=>{mount();if($('sdPanel')||++ticks>60)clearInterval(id)},500);
+}
+})(typeof window==='undefined'?globalThis:window);
