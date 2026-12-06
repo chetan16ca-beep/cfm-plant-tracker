@@ -69,3 +69,20 @@
 }
 @media(prefers-reduced-motion:reduce){#cfmFactoryMotion *,#cfmFactoryMotion *::before{animation:none!important;transition:none!important}}
 @media print{#cfmFactoryMotion{display:none!important}}
+
+/* Original illustrative factory scenes. No change to saved quantities or stage events. */
+#cfmFactoryMotion :is(.fm-cut,.fm-stitch,.fm-pack) .fm-machine::before{
+ content:'';position:absolute;inset:0;z-index:1;pointer-events:none;
+ background-image:url('./cfm-factory-scenes-v1.webp');
+ background-size:300% auto;background-repeat:no-repeat;
+ background-position:var(--fm-photo-x) 50%;
+ filter:saturate(.85) brightness(.84);
+ transition:transform .85s ease,filter .3s ease;
+}
+#cfmFactoryMotion .fm-bay.fm-cut{--fm-photo-x:0%}
+#cfmFactoryMotion .fm-bay.fm-stitch{--fm-photo-x:50%}
+#cfmFactoryMotion .fm-bay.fm-pack{--fm-photo-x:100%}
+#cfmFactoryMotion .fm-working .fm-machine::before{transform:scale(1.08);filter:saturate(.95) brightness(1.02)}
+#cfmFactoryMotion .fm-saved .fm-machine::before{filter:saturate(.95) brightness(1.02)}
+#cfmFactoryMotion .fm-header h3::after{content:'VISUAL DEMO';display:inline-block;margin-inline-start:.7em;vertical-align:middle;font:750 9px/1.2 system-ui;letter-spacing:.08em;color:#b5d9de}
+@media(prefers-reduced-motion:reduce){#cfmFactoryMotion .fm-machine::before{transform:none!important;transition:none!important}}
