@@ -48,9 +48,25 @@ function ensurePersonMatchLink(report=$('cfmPersonDashboard')){
  const title=report.querySelector('h2,h3,h4');
  if(title)title.after(link);else report.prepend(link);
 }
+function mountEagleBrand(el){
+ const target=el.querySelector('.cfmHomeTitle .cfmCommandBrand')||el.querySelector('.cfmHomeTitle');
+ const brand=window.CFM_EAGLE_BRAND;
+ if(!target||target.querySelector('#cfmDashboardEagleLogo')||!brand?.logoBluePath||!brand?.logoGreenPath||!brand?.wordmarkPath)return;
+ const logo=document.createElement('span');
+ logo.id='cfmDashboardEagleLogo';
+ logo.style.cssText='display:inline-flex;align-items:center;flex:0 0 auto;max-width:100%;line-height:0';
+ logo.innerHTML='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 630 187" width="132" height="39" role="img" aria-label="Eagle Filtration Product Pvt. Ltd. — Since 1992" focusable="false" style="display:block;max-width:100%;height:auto">'+
+ '<path d="'+brand.logoBluePath+'" fill="#1f4c97" fill-rule="evenodd"/>'+
+ '<path d="'+brand.logoGreenPath+'" fill="#2caa52" fill-rule="evenodd"/>'+
+ '<path d="'+brand.wordmarkPath+'" transform="translate(222 26) scale(.85)" fill="#ee2737" fill-rule="evenodd"/>'+
+ '<text x="223" y="121" fill="#1b9850" font-family="Arial,sans-serif" font-weight="700" font-size="19">FILTRATION PRODUCT PVT. LTD.</text>'+
+ '<text x="223" y="153" fill="#1f4c97" font-family="Arial,sans-serif" font-weight="700" font-size="20">SINCE 1992</text></svg>';
+ target.prepend(logo);
+}
 function mount(el){
  if(root)return;
  root=el;
+ mountEagleBrand(el);
  const nav=root.querySelector('.cfmHomeTabs');
  const quick=root.querySelector('.cfmQuickTools');
  if(quick)quick.dataset.cfmPane='tools';
