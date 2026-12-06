@@ -249,6 +249,8 @@ function populateEagleCodes(row){
  const select=row.querySelector('[data-eagle-select]'),search=row.querySelector('[data-eagle-search]'),counter=row.querySelector('[data-eagle-count]');
  if(!select)return;
  const all=eagleMaster(),query=norm(search?.value||''),current=norm(row.querySelector('[data-eagle]')?.value||'');
+ const companyPicker=row.querySelector('[data-eagle-party]');
+ if(all.length&&companyPicker&&companyPicker.options.length===1)populateEagleCompanies(row);
  const showAll=row.dataset.eagleAll==='1',party=norm($('party')?.value||'');
  // Historical Eagle codes are party-specific. Put selected customer's codes first,
  // including documented REGAL/REGL and REGAL U-2 naming variants, without changing any code.
@@ -287,7 +289,6 @@ function wireEagle(row){
  row.dataset.eagleBound='1';
  const search=row.querySelector('[data-eagle-search]'),select=row.querySelector('[data-eagle-select]'),code=row.querySelector('[data-eagle]');
  if(!search||!select||!code)return;
- populateEagleCompanies(row);
  row.querySelector('[data-eagle-party]')?.addEventListener('change',()=>{row.dataset.eagleAll='0';populateEagleCodes(row);});
  row.querySelector('[data-eagle-all]')?.addEventListener('click',()=>{
   row.dataset.eagleAll=row.dataset.eagleAll==='1'?'0':'1';populateEagleCodes(row);
