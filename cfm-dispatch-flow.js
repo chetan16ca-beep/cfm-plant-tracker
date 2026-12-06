@@ -70,15 +70,22 @@ function panelTrail(){
  trail(x,current.payload).map(r=>'<tr>'+r.map(v=>'<td>'+E(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'+
  '<small>Plan and Person Work totals are shown separately; they are not added together. A dispatch date is the saved date or the record date if the actual date is missing.</small>';
 }
+function orderDetails(r){
+ const specs=[T(r.description),T(r.description2)].filter(Boolean).join(' · ');
+ const code=T(r.efpplCode||r.eagleCode||r.itemCode);
+ const dates=[day(r.orderDate)?'Order '+day(r.orderDate):'',day(r.deliveryDate)?'Due '+day(r.deliveryDate):''].filter(Boolean).join(' · ');
+ return '<br><small>PO: '+E(r.poNo||'Not recorded')+(code?' · Code: '+E(code):'')+'</small>'+
+  (specs?'<br><span class="sdProduct">'+E(specs)+'</span>':'')+(dates?'<br><small>'+E(dates)+'</small>':'');
+}
 function draw(){
  if(!current)return;
- const q=K($('sdSearch').value),filter=$('sdFilter').value, matches=x=>!q||K([x.r.workNo,x.r.party,x.r.poNo,x.r.description].join(' ')).includes(q);
+ const q=K($('sdSearch').value),filter=$('sdFilter').value, matches=x=>!q||K([x.r.workNo,x.r.party,x.r.poNo,x.r.description,x.r.description2,x.r.eagleCode,x.r.efpplCode,x.r.itemCode].join(' ')).includes(q);
  const list=view.filter(x=>matches(x)&&(filter==='all'||filter==='review'&&x.status==='Review'||filter==='open'&&x.status!=='Full'||x.status===filter));
  $('sdStats').textContent=['Full','Partial','Not recorded','Not sent','Review'].map(k=>k+' '+view.filter(x=>x.status===k).length).join(' · ');
  $('sdSummary').textContent=list.length+' work orders · Draft entries stay on this device until copied. Blank = not checked; type 0 only if nothing actually went.';
  $('sdRows').innerHTML=list.map(x=>{
    const i=view.indexOf(x),d=draft.get(draftKey(x))||{},q=Q(d.qty),b=q===null||x.order===null||q>x.order?'—':q===x.order?'Full · 0 pending':q===0?'Not sent · '+x.order+' pending':'Partial · '+(x.order-q)+' pending';
-   return '<tr data-ix="'+i+'"><td><b>'+E(x.r.workNo)+'</b> · Order '+E(x.order??'—')+'<br>'+E(x.r.party)+'<br><small>'+E(x.status)+(x.sent!==null&&x.status!=='Not recorded'?' · ERP sent '+E(x.sent):'')+(x.checks.length?' · '+E(x.checks.join('; ')):'')+'</small></td>'+
+   return '<tr data-ix="'+i+'"><td><b>'+E(x.r.workNo)+'</b> · Order '+E(x.order??'—')+'<br>'+E(x.r.party)+orderDetails(x.r)+'<br><small>'+E(x.status)+(x.sent!==null&&x.status!=='Not recorded'?' · ERP sent '+E(x.sent):'')+(x.checks.length?' · '+E(x.checks.join('; ')):'')+'</small></td>'+
    '<td><input inputmode="numeric" type="number" min="0" step="1" max="'+E(x.order??'')+'" value="'+E(d.qty||'')+'" data-key="qty" aria-label="Actually sent '+E(x.r.workNo)+'"></td>'+
    '<td data-result>'+E(b)+'</td><td><input type="text" maxlength="120" value="'+E(d.ref||'')+'" data-key="ref" aria-label="Reference '+E(x.r.workNo)+'" placeholder="Challan / notes"></td></tr>';
  }).join('')||'<tr><td colspan="4">No work orders match.</td></tr>';
@@ -94,12 +101,12 @@ async function copy(){
  const bad=[],lines=[];const validKeys=new Set();
  for(const x of view){const key=draftKey(x);validKeys.add(key);const d=draft.get(key);if(!d||!T(d.qty))continue;const q=Q(d.qty);
   if(q===null||x.order===null||q>x.order){bad.push(x.r.workNo);continue;}
-  lines.push([x.r.workNo,x.order,q,q===x.order?'Full':q===0?'Not sent':'Partial',x.order-q,T(d.ref).replace(/[\t\r\n]+/g,' ')].join('\t'));
+  lines.push([x.r.workNo,T(x.r.party),T(x.r.poNo),T(x.r.description),T(x.r.efpplCode||x.r.eagleCode||x.r.itemCode),x.order,q,q===x.order?'Full':q===0?'Not sent':'Partial',x.order-q,T(d.ref)].map(v=>String(v).replace(/[\t\r\n]+/g,' ')).join('\t'));
  }
  let changed=0;for(const [key,d] of draft){if(T(d.qty)&&!validKeys.has(key))changed++}
  if(bad.length||changed){$('sdReceipt').textContent='Review drafts before copying. '+(bad.length?'Invalid: '+bad.join(', ')+'. ':'')+(changed?changed+' WO draft(s) no longer match the saved order details.':'');return;}
  if(!lines.length){$('sdReceipt').textContent='Fill at least one confirmed quantity first.';return;}
- const text='Old Dispatch Reconciliation (cumulative actual)\nWO\tOrder Qty\tActually Sent\tStatus\tPending Qty\tChallan / Notes\n'+lines.join('\n');
+ const text='Old Dispatch Reconciliation (cumulative actual)\nWO\tParty\tPO\tProduct\tCode\tOrder Qty\tActually Sent\tStatus\tPending Qty\tChallan / Notes\n'+lines.join('\n');
  try{await navigator.clipboard.writeText(text);$('sdReceipt').textContent=lines.length+' draft rows copied. No ERP production records were changed.'}
  catch(_){$('sdCopyText').hidden=false;$('sdCopyText').value=text;$('sdCopyText').select();$('sdReceipt').textContent='Select and copy this draft. No ERP records were changed.'}
 }
@@ -119,11 +126,11 @@ function mount(){
  const front=$('cfmFinalFront'),slot=front?.querySelector('#cfmFrontShortcuts'),existing=$('sdPanel');
  if(existing){if(front&&existing.parentElement!==front){if(slot)slot.after(existing);else front.prepend(existing);}return;}
  const host=front||$('view-dashboard');if(!host)return;
- const node=document.createElement('section');node.id='sdPanel';node.innerHTML='<style>#sdPanel{margin:9px 0;padding:12px;background:#fff;color:#17374d;border:1px solid #becdd9;border-radius:12px}#sdPanel .sdbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:6px 0}#sdPanel :is(input,select,button,textarea){font:inherit;border:1px solid #9cb4c7;border-radius:6px;padding:7px;max-width:100%;background:white;color:#17374d}#sdPanel button{cursor:pointer}#sdPanel table{width:100%;min-width:510px;border-collapse:collapse}#sdPanel td,#sdPanel th{text-align:left;padding:6px;border-bottom:1px solid #ddd;vertical-align:top}#sdPanel td input[type=number]{width:6em}#sdPanel .sdscroll{overflow:auto;max-height:48vh}#sdPanel details{margin:7px 0}#sdPanel textarea{width:100%;min-height:90px}</style>'+
+ const node=document.createElement('section');node.id='sdPanel';node.innerHTML='<style>#sdPanel{margin:9px 0;padding:12px;background:#fff;color:#17374d;border:1px solid #becdd9;border-radius:12px}#sdPanel .sdbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:6px 0}#sdPanel :is(input,select,button,textarea){font:inherit;border:1px solid #9cb4c7;border-radius:6px;padding:7px;max-width:100%;background:white;color:#17374d}#sdPanel button{cursor:pointer}#sdPanel table{width:100%;min-width:510px;border-collapse:collapse}#sdPanel td,#sdPanel th{text-align:left;padding:6px;border-bottom:1px solid #ddd;vertical-align:top}#sdPanel td input[type=number]{width:6em}#sdRows td:first-child{min-width:215px;overflow-wrap:anywhere}#sdRows .sdProduct{font-size:12px}#sdPanel .sdscroll{overflow:auto;max-height:48vh}#sdPanel details{margin:7px 0}#sdPanel textarea{width:100%;min-height:90px}</style>'+
  '<div class="sdbar"><b>Work Order to Dispatch</b><button type="button" id="sdRefresh">Refresh Live</button><button type="button" id="sdActual">New Actual Dispatch</button><button type="button" id="sdOld">Save Verified Old Dispatch</button></div><small id="sdStatus">Loading…</small><p id="sdStats"></p>'+
  '<details open><summary><b>WO Flow · Created to Actual Dispatch</b></summary><div class="sdbar"><label for="sdFind">Work Order</label><input id="sdFind" placeholder="e.g. 707"><button type="button" id="sdShow">Show WO Flow</button></div><div id="sdTrail"></div></details>'+
  '<details><summary><b>Temporary Old Dispatch Sheet · Fill &amp; Copy</b></summary><div class="sdbar"><input id="sdSearch" placeholder="Search WO / party / PO" aria-label="Search worksheet"><select id="sdFilter" aria-label="Worksheet status"><option value="open">All not confirmed full</option><option value="review">Review only</option><option value="all">All work orders</option><option value="Partial">Partial</option></select><button type="button" id="sdCopy">Copy Filled Rows</button></div>'+
- '<p id="sdSummary"></p><div class="sdscroll"><table><thead><tr><th>WO / Order Qty</th><th>Actually sent (total)</th><th>Status / Pending</th><th>Challan / Notes</th></tr></thead><tbody id="sdRows"></tbody></table></div><p id="sdReceipt" role="status"></p><textarea id="sdCopyText" hidden aria-label="Copy filled worksheet"></textarea></details>';
+ '<p id="sdSummary"></p><div class="sdscroll"><table><thead><tr><th>WO / Order Details</th><th>Actually sent (total)</th><th>Status / Pending</th><th>Challan / Notes</th></tr></thead><tbody id="sdRows"></tbody></table></div><p id="sdReceipt" role="status"></p><textarea id="sdCopyText" hidden aria-label="Copy filled worksheet"></textarea></details>';
  if(slot)slot.after(node);else host.prepend(node);loadDraft();
  $('sdRows').addEventListener('input',edit);$('sdRefresh').onclick=refresh;
  $('sdSearch').oninput=draw;$('sdFilter').onchange=draw;
