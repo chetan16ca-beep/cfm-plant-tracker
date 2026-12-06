@@ -53,10 +53,10 @@ function mount(el){
  strip.append(card);if(stock)strip.append(stock);nav.before(strip);
  const shortcuts=document.createElement('nav');shortcuts.id='cfmFrontShortcuts';shortcuts.setAttribute('aria-label','Dashboard shortcuts');
  const daily=[
-  ['bill','Bill Request'],['challan','Challan'],['cut','Cutting Entry'],['packing','Packing Slip'],['label','Eagle Label'],['print','Print'],['work','Daily Person Work'],['po','PO / Work Order'],['orderControl','Order Control'],['manualWO','Manual Work Order']
+  ['bill','Bill Request'],['challan','Challan'],['cut','Cutting Entry'],['packing','Packing Slip'],['label','Eagle Label'],['print','Print'],['work','Daily Person Work'],['po','PO / Work Order'],['manualWO','Manual Work Order'],['pending','Pending Orders'],['store','Stock'],['srltracker','Serial / SRL']
  ];
  const more=[
-  ['dashboard','Dashboard'],['pending','Pending Orders'],['store','Store / SRL'],['cut','Cutting Entry'],['search','Search'],['excel','Excel'],['docs','Documents'],['print','Print'],['backup','Backup'],['settings','Settings'],['alertHistory','Alerts'],['departments','All Departments'],['orderControl','Order Control Center'],['qtyCheck','Qty Check'],['srlLabel','SRL Label'],['active','Active SRL'],['cleaning','Cleaning SOPs']
+  ['dashboard','Dashboard'],['search','Search'],['excel','Excel'],['docs','Documents'],['print','Print'],['backup','Backup'],['settings','Settings'],['alertHistory','Alerts'],['departments','All Departments'],['orderControl','Order Control Center'],['qtyCheck','Qty Check'],['srlLabel','SRL Label'],['active','Active SRL'],['cleaning','Cleaning SOPs']
  ];
  const buttons=list=>list.map(([key,label])=>'<button type="button" data-front-shortcut="'+key+'">'+label+'</button>').join('');
  const menu=(name)=>'<details class="cfmCompactMore"><summary>'+name+'</summary><div class="cfmCompactMoreList">'+buttons(more)+'</div></details>';
@@ -78,7 +78,7 @@ function mount(el){
   const rootOnly=['departments','home','work','srlLabel','active'].includes(action);
   if(rootOnly&&!resumeDashboard()){alert.textContent='Dashboard is loading. Try again shortly.';return;}
   if(action==='dashboard'){go('dashboard');pane('home');return;}
-  if(['pending','search','excel','docs','backup','settings'].includes(action)){go(action);return;}
+  if(['pending','srltracker','search','excel','docs','backup','settings'].includes(action)){go(action);return;}
   if(action==='departments'||action==='home'){pane(action);return;}
   if(action==='work'){
    const tab=root.querySelector('[data-cfm-open="work"]'),report=$('cfmPersonDashboard');
