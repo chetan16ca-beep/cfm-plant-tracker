@@ -63,11 +63,11 @@ async function load(){try{const r=await fetch(URL,{headers:{apikey:KEY,Authoriza
 <button type="button" data-flow-dept="Packing"><small>03</small><b>Packing</b><span data-flow-count="Packing">Loading…</span></button>
 <button type="button" data-flow-dept="Delivery"><small>04</small><b>Delivery Plan</b><span data-flow-count="Delivery">Loading…</span></button></div>
 <p class="flow-note">Flow: PO / Work Order → Cutting → Stitching → Thread Cutting &amp; Gun Finishing → Packing → Label → Actual Dispatch. Thread Cutting and Gun Finishing are still checked in the existing production record. Delivery Plan is not actual dispatch.</p>
-<div class="flow-toolbar"><label>Department <select id="pdept"><option>Cutting</option><option>Stitching</option><option>Packing</option><option>Delivery</option></select></label><label>Find WO <input id="flowSearch" type="search" placeholder="WO, company or product"></label><button type="button" id="pload">Refresh</button><button type="button" id="pcombined">All Departments · A4</button><a href="#pPersonDetails" id="pPersonJump">Daily Person Work</a><a href="#cfmShiftReview">5 PM Review</a></div>
+<div class="flow-toolbar"><label>Department <select id="pdept"><option>Cutting</option><option>Stitching</option><option>Packing</option><option>Delivery</option></select></label><label>Find WO <input id="flowSearch" type="search" placeholder="WO, company or product"></label><button type="button" id="pload">Refresh</button><button type="button" id="pcombined">All Departments · A4</button><button type="button" id="padd">+ Manual Entry</button><a href="#pPersonDetails" id="pPersonJump">Daily Person Work</a><a href="#cfmShiftReview">5 PM Review</a></div>
 <div id="pstatus" role="status" aria-live="polite"></div><p id="pStageReview" class="warn" hidden></p>
 <details id="pPersonDetails"><summary>Daily Person Work · linked to the Work Plan</summary><p id="pPersonNote" role="status">Loading saved person work…</p><div id="pPersonRows"></div></details><div id="ptasks"></div><p id="flowEmpty" class="flow-note" hidden>No matching work orders.</p>
 <details id="pSavedDetails"><summary id="pSavedTitle">Saved entries</summary><div id="pSavedRows" style="max-height:240px;overflow:auto"></div></details>
-<details id="flowTools"><summary>Other Tools</summary><div class="flow-tools-row"><label>Pending Work Order <select id="pwo"><option value="">Select WO…</option></select></label><button type="button" id="paddwo">Add Selected WO</button><button type="button" id="padd">Manual Entry</button><button type="button" id="psave">Save Full Plan</button><button type="button" id="pprint">Department A4</button></div><small>Use full plan only for manual planning adjustments. Daily Done saves one work order at a time.</small></details>
+<details id="flowTools"><summary>Other Tools</summary><div class="flow-tools-row"><label>Pending Work Order <select id="pwo"><option value="">Select WO…</option></select></label><button type="button" id="paddwo">Add Selected WO</button><button type="button" id="psave">Save Full Plan</button><button type="button" id="pprint">Department A4</button></div><small>Use full plan only for manual planning adjustments. Daily Done saves one work order at a time.</small></details>
 </section><section id="cfmNextDayPlan"></section><script defer src="./cfm-next-day-plan.js?v=3"></script><details id="cfmAlertHistory" style="scroll-margin-top:16px;background:#fff;border:1px solid #cbdce3;border-radius:14px">
 <summary style="cursor:pointer;font-weight:800;color:#173f59">🔔 Notification History</summary>
 <p>Recent ERP alerts stay here after you open or clear them on the phone. History shows what ERP sent, not whether Android displayed it.</p>
@@ -166,7 +166,7 @@ function filterFlowRows(){
  const q=$('flowSearch').value.trim().toLowerCase();let visible=0;
  for(const row of plan.querySelectorAll('.task')){
   const values=['wo','party','product'].map(k=>row.querySelector('[data-key="'+k+'"]')?.value||'').join(' ').toLowerCase();
-  row.hidden=!!q&&!values.includes(q);if(!row.hidden)visible++;
+  row.hidden=row.dataset.manual!=='1'&&!!q&&!values.includes(q);if(!row.hidden)visible++;
  }
  $('flowEmpty').hidden=!q||visible>0;
 }
@@ -230,7 +230,7 @@ function updateStageReview(){
  const out=$('pStageReview');out.textContent=notes.join(' ');out.hidden=!notes.length;
 }
 function refreshOrders(){const sel=$('pwo'),old=sel.value;sel.replaceChildren(new Option('Select WO…',''));(Array.isArray(state.pending)?state.pending:[]).filter(x=>!['DISPATCHED','CLOSED','CANCELLED','DELIVERED'].includes(String(x.status||'').toUpperCase())).forEach(x=>sel.append(new Option((x.workNo||'')+' • '+(x.party||'')+' • '+(x.description||'').slice(0,40),x.workNo)));sel.value=old}
-$('padd').onclick=()=>task();$('paddwo').onclick=()=>{const wo=$('pwo').value,x=(state.pending||[]).find(x=>x.workNo===wo);if(!x)return status('Select a Work Order');const qty=autoReady(x,$('pdept').value);if(rows().some(r=>String(r[0])===String(wo)))return status('This Work Order is already in today’s plan');task([x.workNo,x.party,x.description,qty,'',0,qty]);status('Added '+wo+' — edit any field before saving')};
+$('padd').onclick=()=>{if(quickBusy||loadedPlanKey!==$('pdate').value+'|'+$('pdept').value)return status('Wait until the selected work plan has loaded.');const existing=Array.from(plan.querySelectorAll('.task')).find(r=>r.dataset.manual==='1'&&!r.querySelector('[data-key="wo"]').value.trim());const row=existing||task();row.dataset.manual='1';plan.prepend(row);filterFlowRows();row.querySelector('[data-key="wo"]').focus();status('Manual row ready. Enter the Work Order and Done Qty, then tap Save Done.');};$('paddwo').onclick=()=>{const wo=$('pwo').value,x=(state.pending||[]).find(x=>x.workNo===wo);if(!x)return status('Select a Work Order');const qty=autoReady(x,$('pdept').value);if(rows().some(r=>String(r[0])===String(wo)))return status('This Work Order is already in today’s plan');task([x.workNo,x.party,x.description,qty,'',0,qty]);status('Added '+wo+' — edit any field before saving')};
 const filter=()=>'?plan_date=eq.'+encodeURIComponent($('pdate').value)+'&department=eq.'+encodeURIComponent($('pdept').value);
 function showSavedEntries(saved,dept,date){
  const fmt=v=>v==null||String(v).trim()===''?'—':esc(v);
@@ -853,6 +853,7 @@ body{background:#f0f5f7;color:#183043}
 #planner{border-color:#cddde4;box-shadow:0 5px 18px #132c3d14}
 #planner .flow-intro h3,#planner summary{color:#183d4d}
 .flow-eyebrow{color:#0b6874}
+#planner .task[hidden]{display:none!important}
 #pPersonDetails{padding:8px 10px;background:#f2f8fb;margin:8px 0;scroll-margin-top:12px}
 #pPersonDetails summary{cursor:pointer;font-weight:700}
 #pPersonRows{overflow:auto;max-height:315px}
