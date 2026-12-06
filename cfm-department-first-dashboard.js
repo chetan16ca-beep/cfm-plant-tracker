@@ -53,10 +53,10 @@ function mount(el){
  strip.append(card);if(stock)strip.append(stock);nav.before(strip);
  const shortcuts=document.createElement('nav');shortcuts.id='cfmFrontShortcuts';shortcuts.setAttribute('aria-label','Dashboard shortcuts');
  const daily=[
-  ['bill','Bill Request'],['challan','Challan'],['cut','Cutting Entry'],['packing','Packing Slip'],['label','Eagle Label'],['print','Print'],['work','Daily Person Work'],['po','PO / Work Order'],['manualWO','Manual Work Order'],['pending','Pending Orders'],['store','Stock'],['srltracker','Serial / SRL']
+  ['search','Search'],['refresh','Refresh'],['bill','Bill Request'],['challan','Challan'],['cut','Cutting Entry'],['packing','Packing Slip'],['label','Eagle Label'],['print','Print'],['work','Daily Person Work'],['po','PO / Work Order'],['manualWO','Manual Work Order'],['pending','Pending Orders'],['store','Stock'],['srltracker','Serial / SRL']
  ];
  const more=[
-  ['dashboard','Dashboard'],['search','Search'],['excel','Excel'],['docs','Documents'],['print','Print'],['backup','Backup'],['settings','Settings'],['alertHistory','Alerts'],['departments','All Departments'],['orderControl','Order Control Center'],['qtyCheck','Qty Check'],['srlLabel','SRL Label'],['active','Active SRL'],['cleaning','Cleaning SOPs']
+  ['dashboard','Dashboard'],['excel','Excel'],['docs','Documents'],['print','Print'],['backup','Backup'],['settings','Settings'],['alertHistory','Alerts'],['departments','All Departments'],['orderControl','Order Control Center'],['qtyCheck','Qty Check'],['srlLabel','SRL Label'],['active','Active SRL'],['cleaning','Cleaning SOPs']
  ];
  const buttons=list=>list.map(([key,label])=>'<button type="button" data-front-shortcut="'+key+'">'+label+'</button>').join('');
  const menu=(name)=>'<details class="cfmCompactMore"><summary>'+name+'</summary><div class="cfmCompactMoreList">'+buttons(more)+'</div></details>';
@@ -91,6 +91,12 @@ function mount(el){
   if(action==='alertHistory'||action==='qtyCheck'){
    const page=action==='alertHistory'?'./department-dashboard.html?rev=alert-history#cfmAlertHistory':'./department-dashboard.html?rev=qty-check#cfmNextDayPlan';
    window.top.location.assign(new URL(page,document.baseURI).href);return;
+  }
+  if(action==='refresh'){
+   if(!window.confirm('Refresh ERP? Unsaved entries may be lost.'))return;
+   let button;try{button=window.parent.document.querySelector('#cfmWorkNav [data-frame-refresh]');}catch(_){}
+   if(button)button.click();else alert.textContent='Refresh is unavailable. Save your work before reloading the ERP.';
+   return;
   }
   if(action==='po'){parentLaunch('cfmPOOpen');return;}
   if(action==='manualWO'){
