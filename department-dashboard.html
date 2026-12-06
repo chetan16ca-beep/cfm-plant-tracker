@@ -71,9 +71,9 @@ async function load(){try{const r=await fetch(URL,{headers:{apikey:KEY,Authoriza
  <form id="pMatchForm" class="flow-toolbar">
   <label>Work Order <input id="pMatchWO" list="pMatchOrders" placeholder="e.g. 709 or CFM-709" autocomplete="off"></label>
   <datalist id="pMatchOrders"></datalist><label>Work Date <input type="date" id="pMatchDate"></label>
-  <button type="submit">Show Work Order Record</button><button type="button" id="pMatchAll">All Dates</button>
+  <button type="submit">Show Work Order Record</button><button type="button" id="pMatchDateOnly">Show Date Only</button><button type="button" id="pMatchAll">All Dates</button>
  </form>
- <p id="pMatchNote" role="status">Choose a work order and date, or leave date blank for all dates.</p><div id="pMatchResult"></div>
+ <p id="pMatchNote" role="status">Choose a date, a Work Order, or both.</p><div id="pMatchResult"></div>
 </details><details id="flowTools"><summary>Other Tools</summary><div class="flow-tools-row"><label>Pending Work Order <select id="pwo"><option value="">Select WO…</option></select></label><button type="button" id="paddwo">Add Selected WO</button><button type="button" id="psave">Save Full Plan</button><button type="button" id="pprint">Department A4</button></div><small>Use full plan only for manual planning adjustments. Daily Done saves one work order at a time.</small></details>
 </section><section id="cfmNextDayPlan"></section><script defer src="./cfm-next-day-plan.js?v=3"></script><details id="cfmAlertHistory" style="scroll-margin-top:16px;background:#fff;border:1px solid #cbdce3;border-radius:14px">
 <summary style="cursor:pointer;font-weight:800;color:#173f59">🔔 Notification History</summary>
@@ -175,11 +175,41 @@ function setPersonHistory(payload){
  for(const [key,rows] of history)if(!options.has(key))options.set(key,[rows[0].wo,'Person Work history']);
  $('pMatchOrders').replaceChildren(...[...options.values()].map(([wo,label])=>new Option(label,wo)));
 }
+function renderPersonDate(date,note,result){
+ const matches=[];
+ for(const [key,history] of personHistory){
+  const rows=history.filter(r=>r.date===date);
+  if(!rows.length)continue;
+  const masters=personMasters.get(key)||[],orderRow=masters.length===1?masters[0]:null;
+  matches.push({rows,history,orderRow,wo:orderRow?.workNo||rows[0].wo});
+ }
+ matches.sort((a,b)=>String(a.wo).localeCompare(String(b.wo),'en',{numeric:true}));
+ const n=matches.reduce((sum,r)=>sum+r.rows.length,0);
+ note.textContent=date+' · '+matches.length+' matching Work '+(matches.length===1?'Order':'Orders')+' · '+n+' saved person '+(n===1?'entry':'entries')+'.';
+ if(!matches.length){result.innerHTML='<p>No saved Daily Person Work entries on this date.</p>';return;}
+ const td=v=>'<td>'+esc(v)+'</td>';
+ const summary=matches.map(({rows,history,orderRow,wo})=>{
+  const ordered=personQty(orderRow?.orderQty),review=new Set();
+  if(ordered===null)review.add('Order Qty unavailable');
+  const stages=workSummaryStages.map(stage=>{
+   const entries=rows.filter(r=>r.stage===stage),whole=entries.filter(countsAsPersonDone);
+   if(!whole.length)return entries.length?'Sub-stage only':'—';
+   if(whole.some(r=>r.done===null)){review.add('Done Qty missing');return 'Review';}
+   const past=history.filter(r=>r.stage===stage&&countsAsPersonDone(r)&&/^\d{4}-\d{2}-\d{2}$/.test(r.date)&&r.date<=date);
+   if(ordered!==null&&past.reduce((sum,r)=>sum+(r.done??0),0)>ordered)review.add('Recorded qty exceeds order');
+   return personStageSummary(whole,null).done;
+  });
+  return '<tr><td><button type="button" data-p-match-wo="'+esc(wo)+'">'+esc(wo)+'</button></td>'+[orderRow?.party||'—',...stages,rows.length,review.size?'Review: '+[...review].join('; '):'Saved entries found'].map(td).join('')+'</tr>';
+ }).join('');
+ result.innerHTML='<div class="person-match-scroll"><table><thead><tr><th>Work Order</th><th>Company</th><th>Cutting</th><th>Stitching</th><th>Thread Cutting</th><th>Gun Finish</th><th>Packing</th><th>Saved Entries</th><th>Status</th></tr></thead><tbody>'+summary+'</tbody></table></div>'+
+  '<p class="flow-note">Quantities are for the selected date only. Click a Work Order for employee entries and the balance through this date. A dash means no confirmed person entry for that stage.</p>';
+}
 function renderMatchedPerson(){
  const key=personMatchKey($('pMatchWO').value),date=$('pMatchDate').value,note=$('pMatchNote'),result=$('pMatchResult');
  result.replaceChildren();
- if(!key){note.textContent='Choose a work order and date, or leave date blank for all dates.';return;}
+ if(!key&&!date){note.textContent='Choose a date, a Work Order, or both.';return;}
  if(!personHistory){note.textContent='Person Work could not load. Try Show Work Order Record again.';return;}
+ if(!key){renderPersonDate(date,note,result);return;}
  const candidates=personMasters.get(key)||[], orderRow=candidates.length===1?candidates[0]:null, order=personQty(orderRow?.orderQty);
  const history=(personHistory.get(key)||[]).slice().sort((a,b)=>(b.date||'').localeCompare(a.date||'')||a.stage.localeCompare(b.stage)||String(a.name).localeCompare(String(b.name)));
  if(!candidates.length&&!history.length){note.textContent='Work Order not found. Check the number.';return;}
@@ -215,9 +245,20 @@ async function refreshPersonMatch(){
   setPersonHistory(data[0]?.payload);renderMatchedPerson();
  }catch(_){if(ticket===personMatchRead)note.textContent='Cannot verify Person Work from Cloud. Try again.';}
 }
-$('pMatchForm').addEventListener('submit',e=>{e.preventDefault();if(!$('pMatchWO').value.trim()){renderMatchedPerson();return;}void refreshPersonMatch();});
+$('pMatchForm').addEventListener('submit',e=>{e.preventDefault();if(!$('pMatchWO').value.trim()&&!$('pMatchDate').value){renderMatchedPerson();return;}void refreshPersonMatch();});
 $('pMatchWO').addEventListener('change',()=>{if(personHistory)renderMatchedPerson();else if($('pMatchWO').value.trim())void refreshPersonMatch();});
-$('pMatchDate').addEventListener('change',()=>{if(personHistory)renderMatchedPerson();});
+$('pMatchDate').addEventListener('change',()=>{
+ if(!$('pMatchWO').value.trim()&&$('pMatchDate').value){void refreshPersonMatch();return;}
+ if(personHistory)renderMatchedPerson();else if($('pMatchWO').value.trim())void refreshPersonMatch();
+});
+$('pMatchDateOnly').addEventListener('click',()=>{
+ if(!$('pMatchDate').value){$('pMatchNote').textContent='Choose a Work Date first.';$('pMatchDate').focus();return;}
+ $('pMatchWO').value='';void refreshPersonMatch();
+});
+$('pMatchResult').addEventListener('click',e=>{
+ const button=e.target.closest('[data-p-match-wo]');if(!button)return;
+ $('pMatchWO').value=button.dataset.pMatchWo;renderMatchedPerson();
+});
 $('pMatchAll').addEventListener('click',()=>{$('pMatchDate').value='';if(personHistory)renderMatchedPerson();});
 $('pPersonMatch').addEventListener('toggle',()=>{if($('pPersonMatch').open&&!$('pMatchWO').value.trim()&&$('flowSearch').value.trim()&&/^\d+$/.test(personMatchKey($('flowSearch').value))){$('pMatchWO').value=$('flowSearch').value.trim();if(personHistory)renderMatchedPerson();else void refreshPersonMatch();}});
 
