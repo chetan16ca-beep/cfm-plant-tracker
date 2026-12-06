@@ -67,12 +67,13 @@ async function load(){try{const r=await fetch(URL,{headers:{apikey:KEY,Authoriza
 <div id="pstatus" role="status" aria-live="polite"></div><p id="pStageReview" class="warn" hidden></p>
 <details id="pPersonDetails"><summary>Daily Person Work · linked to the Work Plan</summary><p id="pPersonNote" role="status">Loading saved person work…</p><div id="pPersonRows"></div></details><div id="ptasks"></div><p id="flowEmpty" class="flow-note" hidden>No matching work orders.</p>
 <details id="pSavedDetails"><summary id="pSavedTitle">Saved entries</summary><div id="pSavedRows" style="max-height:240px;overflow:auto"></div></details>
-<details id="pPersonMatch"><summary>Person Entry Match by Work Order · All dates</summary>
+<details id="pPersonMatch"><summary>Person Entry Match by Work Order and Date</summary>
  <form id="pMatchForm" class="flow-toolbar">
   <label>Work Order <input id="pMatchWO" list="pMatchOrders" placeholder="e.g. 709 or CFM-709" autocomplete="off"></label>
-  <datalist id="pMatchOrders"></datalist><button type="submit">Show Work Order Record</button>
+  <datalist id="pMatchOrders"></datalist><label>Work Date <input type="date" id="pMatchDate"></label>
+  <button type="submit">Show Work Order Record</button><button type="button" id="pMatchAll">All Dates</button>
  </form>
- <p id="pMatchNote" role="status">Choose a work order. No date or department filter.</p><div id="pMatchResult"></div>
+ <p id="pMatchNote" role="status">Choose a work order and date, or leave date blank for all dates.</p><div id="pMatchResult"></div>
 </details><details id="flowTools"><summary>Other Tools</summary><div class="flow-tools-row"><label>Pending Work Order <select id="pwo"><option value="">Select WO…</option></select></label><button type="button" id="paddwo">Add Selected WO</button><button type="button" id="psave">Save Full Plan</button><button type="button" id="pprint">Department A4</button></div><small>Use full plan only for manual planning adjustments. Daily Done saves one work order at a time.</small></details>
 </section><section id="cfmNextDayPlan"></section><script defer src="./cfm-next-day-plan.js?v=3"></script><details id="cfmAlertHistory" style="scroll-margin-top:16px;background:#fff;border:1px solid #cbdce3;border-radius:14px">
 <summary style="cursor:pointer;font-weight:800;color:#173f59">🔔 Notification History</summary>
@@ -175,25 +176,33 @@ function setPersonHistory(payload){
  $('pMatchOrders').replaceChildren(...[...options.values()].map(([wo,label])=>new Option(label,wo)));
 }
 function renderMatchedPerson(){
- const key=personMatchKey($('pMatchWO').value),note=$('pMatchNote'),result=$('pMatchResult');
+ const key=personMatchKey($('pMatchWO').value),date=$('pMatchDate').value,note=$('pMatchNote'),result=$('pMatchResult');
  result.replaceChildren();
- if(!key){note.textContent='Choose a work order. No date or department filter.';return;}
+ if(!key){note.textContent='Choose a work order and date, or leave date blank for all dates.';return;}
  if(!personHistory){note.textContent='Person Work could not load. Try Show Work Order Record again.';return;}
  const candidates=personMasters.get(key)||[], orderRow=candidates.length===1?candidates[0]:null, order=personQty(orderRow?.orderQty);
  const history=(personHistory.get(key)||[]).slice().sort((a,b)=>(b.date||'').localeCompare(a.date||'')||a.stage.localeCompare(b.stage)||String(a.name).localeCompare(String(b.name)));
  if(!candidates.length&&!history.length){note.textContent='Work Order not found. Check the number.';return;}
- note.textContent=(orderRow?.workNo||history[0]?.wo||$('pMatchWO').value)+' · Order Qty: '+(order??'—')+' · '+history.length+' saved person '+(history.length===1?'entry':'entries')+' (all dates).';
+ const shown=date?history.filter(r=>r.date===date):history;
+ const dated=r=>/^\d{4}-\d{2}-\d{2}$/.test(r.date);
+ const through=date?history.filter(r=>dated(r)&&r.date<=date):history;
+ const scope=date?'on '+date:'across all dates';
+ note.textContent=(orderRow?.workNo||history[0]?.wo||$('pMatchWO').value)+' · Order Qty: '+(order??'—')+' · '+shown.length+' saved person '+(shown.length===1?'entry':'entries')+' '+scope+'.';
  const td=v=>'<td>'+esc(v)+'</td>';
  const summaries=workSummaryStages.map(stage=>{
-   const details=history.filter(x=>x.stage===stage), whole=details.filter(countsAsPersonDone);
+   const details=through.filter(x=>x.stage===stage),whole=details.filter(countsAsPersonDone);
    const summary=details.length&&!whole.length?{done:'—',left:'—',note:'Sub-stage records only'}:personStageSummary(whole,order);
-   return '<tr>'+[stage,summary.done,summary.left,summary.note].map(td).join('')+'</tr>';
+   if(date&&history.some(r=>r.stage===stage&&countsAsPersonDone(r)&&!dated(r))){summary.left='—';summary.note='Review: undated entries excluded';}
+   const day=shown.filter(x=>x.stage===stage&&countsAsPersonDone(x));
+   const daily=personStageSummary(day,null);
+   const dayDone=day.some(x=>x.done===null)?'Review: Done missing':daily.done;
+   return '<tr>'+[stage,...(date?[dayDone]:[]),summary.done,summary.left,summary.note].map(td).join('')+'</tr>';
  }).join('');
- const logs=history.map(r=>'<tr>'+[r.date||'Date not recorded',r.stage+(r.sub?' / '+r.sub:''),r.name,r.given??'—',r.done??'—'].map(td).join('')+'</tr>').join('');
+ const logs=shown.map(r=>'<tr>'+[r.date||'Date not recorded',r.stage+(r.sub?' / '+r.sub:''),r.name,r.given??'—',r.done??'—'].map(td).join('')+'</tr>').join('');
  result.innerHTML=(orderRow?'<p><strong>'+esc(orderRow.party||'')+'</strong> '+esc(orderRow.description||'')+'</p>':'')+
-  '<div class="person-match-scroll"><table><thead><tr><th>Stage</th><th>Recorded Done</th><th>Balance vs Order</th><th>Check</th></tr></thead><tbody>'+summaries+'</tbody></table></div>'+
-  '<p class="flow-note">Balance = Order Qty minus recorded person Done for that stage. A dash means not confirmed. Do not add different stages or count sub-stages as completed units. Work Plan, stock and dispatch are not changed.</p>'+
-  (logs?'<h4>Saved employee entries</h4><div class="person-match-scroll"><table><thead><tr><th>Date</th><th>Stage</th><th>Employee</th><th>Given</th><th>Done</th></tr></thead><tbody>'+logs+'</tbody></table></div>':'<p>No Daily Person Work entries for this WO on any date.</p>');
+  '<div class="person-match-scroll"><table><thead><tr><th>Stage</th>'+(date?'<th>Done on Date</th><th>Done through Date</th>':'<th>Recorded Done</th>')+'<th>Balance vs Order</th><th>Check</th></tr></thead><tbody>'+summaries+'</tbody></table></div>'+
+  '<p class="flow-note">Balance = Order Qty minus '+(date?'recorded person Done through the selected date':'recorded person Done')+' for the same stage. A dash means not confirmed. Separate stages and sub-stages are not added together. Work Plan, stock and dispatch are not changed.</p>'+
+  (logs?'<h4>Saved employee entries</h4><div class="person-match-scroll"><table><thead><tr><th>Date</th><th>Stage</th><th>Employee</th><th>Given</th><th>Done</th></tr></thead><tbody>'+logs+'</tbody></table></div>':'<p>No Daily Person Work entries for this WO '+scope+'.</p>');
 }
 async function refreshPersonMatch(){
  const ticket=++personMatchRead;const note=$('pMatchNote');
@@ -207,6 +216,9 @@ async function refreshPersonMatch(){
  }catch(_){if(ticket===personMatchRead)note.textContent='Cannot verify Person Work from Cloud. Try again.';}
 }
 $('pMatchForm').addEventListener('submit',e=>{e.preventDefault();if(!$('pMatchWO').value.trim()){renderMatchedPerson();return;}void refreshPersonMatch();});
+$('pMatchWO').addEventListener('change',()=>{if(personHistory)renderMatchedPerson();else if($('pMatchWO').value.trim())void refreshPersonMatch();});
+$('pMatchDate').addEventListener('change',()=>{if(personHistory)renderMatchedPerson();});
+$('pMatchAll').addEventListener('click',()=>{$('pMatchDate').value='';if(personHistory)renderMatchedPerson();});
 $('pPersonMatch').addEventListener('toggle',()=>{if($('pPersonMatch').open&&!$('pMatchWO').value.trim()&&$('flowSearch').value.trim()&&/^\d+$/.test(personMatchKey($('flowSearch').value))){$('pMatchWO').value=$('flowSearch').value.trim();if(personHistory)renderMatchedPerson();else void refreshPersonMatch();}});
 
 function addPersonBadge(row,action){
@@ -226,6 +238,7 @@ function addPersonBadge(row,action){
  button.addEventListener('click',()=>{
   if(!wo())return;
   $('pMatchWO').value=wo();
+  $('pMatchDate').value=$('pdate').value;
   const details=$('pPersonMatch');details.open=true;details.scrollIntoView({block:'nearest'});
   void refreshPersonMatch();
  });
