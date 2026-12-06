@@ -116,25 +116,26 @@ async function refresh(){
  finally{busy=false}
 }
 function mount(){
- if($('sdPanel'))return;
- const host=$('view-dashboard');if(!host)return;
+ const front=$('cfmFinalFront'),slot=front?.querySelector('#cfmFrontShortcuts'),existing=$('sdPanel');
+ if(existing){if(front&&existing.parentElement!==front){if(slot)slot.after(existing);else front.prepend(existing);}return;}
+ const host=front||$('view-dashboard');if(!host)return;
  const node=document.createElement('section');node.id='sdPanel';node.innerHTML='<style>#sdPanel{margin:9px 0;padding:12px;background:#fff;color:#17374d;border:1px solid #becdd9;border-radius:12px}#sdPanel .sdbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:6px 0}#sdPanel :is(input,select,button,textarea){font:inherit;border:1px solid #9cb4c7;border-radius:6px;padding:7px;max-width:100%;background:white;color:#17374d}#sdPanel button{cursor:pointer}#sdPanel table{width:100%;min-width:510px;border-collapse:collapse}#sdPanel td,#sdPanel th{text-align:left;padding:6px;border-bottom:1px solid #ddd;vertical-align:top}#sdPanel td input[type=number]{width:6em}#sdPanel .sdscroll{overflow:auto;max-height:48vh}#sdPanel details{margin:7px 0}#sdPanel textarea{width:100%;min-height:90px}</style>'+
  '<div class="sdbar"><b>Work Order to Dispatch</b><button type="button" id="sdRefresh">Refresh Live</button><button type="button" id="sdActual">New Actual Dispatch</button><button type="button" id="sdOld">Save Verified Old Dispatch</button></div><small id="sdStatus">Loading…</small><p id="sdStats"></p>'+
  '<details open><summary><b>WO Flow · Created to Actual Dispatch</b></summary><div class="sdbar"><label for="sdFind">Work Order</label><input id="sdFind" placeholder="e.g. 707"><button type="button" id="sdShow">Show WO Flow</button></div><div id="sdTrail"></div></details>'+
  '<details><summary><b>Temporary Old Dispatch Sheet · Fill &amp; Copy</b></summary><div class="sdbar"><input id="sdSearch" placeholder="Search WO / party / PO" aria-label="Search worksheet"><select id="sdFilter" aria-label="Worksheet status"><option value="open">All not confirmed full</option><option value="review">Review only</option><option value="all">All work orders</option><option value="Partial">Partial</option></select><button type="button" id="sdCopy">Copy Filled Rows</button></div>'+
  '<p id="sdSummary"></p><div class="sdscroll"><table><thead><tr><th>WO / Order Qty</th><th>Actually sent (total)</th><th>Status / Pending</th><th>Challan / Notes</th></tr></thead><tbody id="sdRows"></tbody></table></div><p id="sdReceipt" role="status"></p><textarea id="sdCopyText" hidden aria-label="Copy filled worksheet"></textarea></details>';
- host.prepend(node);loadDraft();
+ if(slot)slot.after(node);else host.prepend(node);loadDraft();
  $('sdRows').addEventListener('input',edit);$('sdRefresh').onclick=refresh;
  $('sdSearch').oninput=draw;$('sdFilter').onchange=draw;
  $('sdCopy').onclick=copy;$('sdShow').onclick=panelTrail;
  $('sdFind').addEventListener('keydown',e=>{if(e.key==='Enter')panelTrail()});
  $('sdActual').onclick=()=>{const b=$('packSlipOpen');if(b)b.click();else $('sdStatus').textContent='Open Packing Slip · Dispatch Balance from the dashboard.';};
  $('sdOld').onclick=()=>{const b=$('mdOpen');if(b)b.click();else $('sdStatus').textContent='Open OLD DISPATCH UPDATE · Partial / Full from the dashboard.';};
- void refresh();setInterval(()=>{if(!document.hidden&&node.offsetParent!==null)void refresh()},90000);
+ void refresh();setInterval(()=>{if(!document.hidden&&node.offsetParent!==null&&!node.contains(document.activeElement))void refresh()},90000);
 }
 root.CFM_DISPATCH_FLOW={posted,trail};
 if(typeof document!=='undefined'){
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount);else mount();
- let ticks=0;const id=setInterval(()=>{mount();if($('sdPanel')||++ticks>60)clearInterval(id)},500);
+ let ticks=0;const id=setInterval(()=>{mount();if($('cfmFinalFront')?.contains($('sdPanel'))||++ticks>60)clearInterval(id)},500);
 }
 })(typeof window==='undefined'?globalThis:window);
