@@ -49,7 +49,7 @@ ok(sop.includes('r.reportOnly !== true'), 'SOP production handover excludes repo
 ok(worker.includes('x.reportOnly!==true'), 'Stage availability previews exclude unverified worker logs');
 ok(sop.includes('supervisor:supervisor.trim(),reportOnly:false'), 'Verified Batch stage entries remain handover eligible');
 has('index.html','cfm-plant-production-sop.js?v=438');
- has('index.html','cfm-sop-register.js?v=438');
+ ok(/src=["']\.\/cfm-sop-register\.js\?v=[\w.-]+["']/.test(index), 'Index loads a versioned SOP register script');
  ok(sop.includes("await directRecord('departmentWork',intended,'cfmBatchEntryId'"), 'Batch save uses direct verified append');
  ok(sop.includes('version=eq.'+"'"+"+base") || sop.includes("version=eq.'+base"), 'Direct save uses current-version CAS');
  ok(read('cfm-sop-register.js').includes("await window.CFM_DIRECT_RECORD_V438('sopRecords'"), 'SOP checklist uses direct verified append');

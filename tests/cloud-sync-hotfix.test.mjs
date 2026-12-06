@@ -19,10 +19,17 @@ test('Cloud write reconciles protected SRL and Work No before snapshot',()=>{
 test('Live shell and service worker use the same cache namespace',()=>{
   const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
   const sw=readFileSync(new URL('../sw.js',import.meta.url),'utf8');
-  const match=html.match(/const urls=groups\.flat\(\), ver='([^']+)'/);
-  assert.ok(match,'Shell declares a chunk-cache version');
-  assert.ok(sw.includes("const CACHE='cfm-plant-ui-"+match[1]+"-cached-chunks'"),'Service Worker cache version matches shell');
-  assert.match(html,/V431 LIVE/,'Shell identifies latest deployed release');
+  const match=html.match(/<meta\s+name="cfm-release"\s+content="(r\d+)">/i);
+  assert.ok(match,'Shell declares a chunk-cache release');
+  const [,version]=match;
+  assert.match(html,/const urls=groups\.flat\(\), ver=document\.querySelector\('meta\[name="cfm-release"\]'\)\?\.content\|\|'r\d+'/,'Chunk loader reads the release meta');
+  assert.ok(html.includes("?.content||'"+version+"'"),'Chunk loader fallback matches shell release');
+  assert.ok(html.includes("serviceWorker.register('./sw.js?v="+version+"'"),'Shell registers the corresponding service worker');
+  assert.ok(sw.includes("const RELEASE='"+version+"'"),'Service Worker release matches shell');
+  assert.ok(sw.includes("const CACHE='cfm-plant-ui-'+RELEASE"),'Worker namespaces its cache by release');
+  assert.match(sw,/const cacheKey=isPage\?new URL\(url\.pathname,BASE\)\.href:request/,'Chunk cache preserves the versioned request key');
+  assert.match(html,/fetch\('\.\/'\+u\+'\?v='\+/,'Chunk loader requests versioned files');
+  assert.ok(html.includes(version.toUpperCase()+' LIVE'),'Shell identifies the current release');
 });
 
 test('V421 manual recovery shows device Work Orders and safeguards Cloud sections',()=>{

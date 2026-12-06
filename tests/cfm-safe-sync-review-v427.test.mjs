@@ -19,7 +19,28 @@ test('Safe Sync script is loaded only in the original CFM ERP and parses',()=>{
  const a=api();assert.equal(typeof a.summary,'function');
 });
 test('Safe Sync review never runs a full-snapshot write or modifies local stock',()=>{
- assert.doesNotMatch(src,/cloudPush\s*\(|queueCloudPush\s*\(|setItem\s*\(|\.from\s*\(|method:\s*['"]PATCH|fetch\s*\(\s*CLOUD_URL/i);
+ const begin=src.indexOf('async function resumeFromCloud(){');
+ const end=src.indexOf('\nfunction build(){',begin);
+ assert.ok(begin>=0&&end>begin,'Explicit device-only recovery function exists');
+ const resume=src.slice(begin,end);
+ const allowed='safeStorage.setItem(STORAGE_KEY,nextRaw);';
+ assert.equal(src.split(allowed).length,2,'One explicit device-cache replacement is expected');
+ assert.match(resume,/safeStorage\.setItem\(STORAGE_KEY,nextRaw\);/);
+ assert.doesNotMatch(src.replace(allowed,''),/cloudPush\s*\(|queueCloudPush\s*\(|setItem\s*\(|\.from\s*\(|method:\s*['"](?:PATCH|POST|PUT|DELETE)|fetch\s*\(\s*CLOUD_URL/i);
+ const guardOrder=[
+   'if(!confirm(','const remote=await cloudFetch()','const raw=await archiveRecovery(record);',
+   'downloadRecovery(raw,id);','if(!confirm(','const fresh=await cloudFetchMeta();',
+   'Number(fresh?.version)!==Number(remote.version)','localMutationSeq!==mutation||JSON.stringify(state)!==before',
+   'const next=clone(remote.payload);',allowed,'safeStorage.getItem(STORAGE_KEY)!==nextRaw','state=next;switched=true;'
+ ];
+ let offset=-1;
+ for(const step of guardOrder){
+   const at=resume.indexOf(step,offset+1);
+   assert.ok(at>offset,'Archive, confirmation and recovery order preserved: '+step);
+   offset=at;
+ }
+ assert.match(src,/if\(stored\?\.raw!==raw\)throw Error\('Archive verification failed'\)/);
+ assert.match(src,/device:JSON\.parse\(before\),cloud:remote/);
  assert.match(src,/window\.cfmReviewUnsyncedWorkOrders/);
  assert.match(src,/window\.cfmRetryDailyPersonCloud425/);
  assert.match(src,/window\.parent\.cfmDownloadBackup/);
