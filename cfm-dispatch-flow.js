@@ -35,7 +35,7 @@ const posted=(r,p,plans)=>{
  const balance=checks.length||!evidence||sent===null||order===null?null:order-sent;
  return {r,order,slips,manual,sent,status,balance,checks,planDone};
 };
-let current=null,plans=null,view=[],draft=new Map(), busy=false;
+let current=null,plans=null,view=[],draft=new Map(), busy=false, expandedWO=null;
 const $=id=>document.getElementById(id);
 function loadDraft(){try{const o=JSON.parse(localStorage.getItem('cfmDispatchWorksheetDraft1')||'[]');if(Array.isArray(o))draft=new Map(o)}catch(_){}}
 function remember(){try{localStorage.setItem('cfmDispatchWorksheetDraft1',JSON.stringify([...draft]));}catch(_){}}
@@ -86,7 +86,11 @@ function pendingRows(view){
 function drawPending(){
  const rows=pendingRows(view), unknown=view.filter(x=>x.status==='Not recorded').length, review=view.filter(x=>x.status==='Review').length;
  $('sdPendingSummary').textContent=rows.length+' WO · '+rows.reduce((sum,x)=>sum+x.balance,0)+' pcs confirmed pending. '+(unknown||review?unknown+' not verified, '+review+' in review (see old dispatch sheet).':'');
- $('sdPendingRows').innerHTML=rows.map(x=>'<tr><td><b>'+E(x.r.workNo)+'</b><br>'+E(x.r.party)+orderDetails(x.r)+'</td><td>'+E(x.order)+'</td><td>'+E(x.cut??'—')+'</td><td>'+E(x.sent)+'</td><td><b>'+E(x.balance)+'</b></td></tr>').join('')||'<tr><td colspan="5">No confirmed pending dispatch.</td></tr>';
+ $('sdPendingRows').innerHTML=rows.map(x=>{
+  const id=W(x.r.workNo), open=expandedWO===id;
+  return '<tr class="sd-pending-row"><td><button type="button" class="sd-wo-toggle" data-wo="'+E(id)+'" aria-expanded="'+open+'" aria-controls="sd-pending-detail-'+E(id)+'" aria-label="Show '+E(x.r.workNo)+' details">'+E(x.r.workNo)+' <span aria-hidden="true">'+(open?'▾':'▸')+'</span></button><span class="sd-party" title="'+E(x.r.party)+'">'+E(x.r.party)+'</span></td><td>'+E(x.order)+'</td><td>'+E(x.cut??'—')+'</td><td>'+E(x.sent)+'</td><td><b class="sd-left">'+E(x.balance)+'</b></td></tr>'+
+   '<tr class="sd-pending-detail" id="sd-pending-detail-'+E(id)+'"'+(open?'':' hidden')+'><td colspan="5">'+(open?'<b>'+E(x.r.party)+'</b>'+orderDetails(x.r)+'<ul class="sd-steps">'+trail(view.find(y=>y.r===x.r),current.payload).map(([label,date,note])=>'<li><b>'+E(label)+'</b> <span>'+E(note)+(date!=='—'?' · '+E(date):'')+'</span></li>').join('')+'</ul>':'')+'</td></tr>';
+ }).join('')||'<tr><td colspan="5">No confirmed pending dispatch.</td></tr>';
 }
 function draw(){
  if(!current)return;
@@ -130,20 +134,26 @@ async function refresh(){
   view=s.payload.pending.filter(r=>r?.workNo&&!r.archived&&!['ARCHIVED','CANCELLED','CANCELED'].includes(K(r.status))).map(r=>posted(r,s.payload,plans));
   view.sort((a,b)=>a.status==='Review'&&b.status!=='Review'?-1:b.status==='Review'&&a.status!=='Review'?1:T(a.r.workNo).localeCompare(T(b.r.workNo),undefined,{numeric:true}));
   drawPending();draw();if(T($('sdFind').value))panelTrail();note.textContent='Live ERP v'+s.version+(plans?'':' · Daily plan comparison unavailable. Actual records only.');
- }catch(e){note.textContent='Could not verify live records: '+e.message;if(current)$('sdPendingSummary').textContent+=' Showing previously loaded data.'}
+ }catch(e){note.textContent='Could not verify live records: '+e.message;if(current&&!$('sdPendingSummary').textContent.includes('Showing previously loaded data.'))$('sdPendingSummary').textContent+=' Showing previously loaded data.'}
  finally{busy=false}
 }
 function mount(){
  const front=$('cfmFinalFront'),slot=front?.querySelector('#cfmFrontShortcuts'),existing=$('sdPanel');
  if(existing){if(front&&existing.parentElement!==front){if(slot)slot.after(existing);else front.prepend(existing);}return;}
  const host=front||$('view-dashboard');if(!host)return;
- const node=document.createElement('section');node.id='sdPanel';node.innerHTML='<style>#sdPanel{margin:9px 0;padding:12px;background:#fff;color:#17374d;border:1px solid #becdd9;border-radius:12px}#sdPanel .sdbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:6px 0}#sdPanel :is(input,select,button,textarea){font:inherit;border:1px solid #9cb4c7;border-radius:6px;padding:7px;max-width:100%;background:white;color:#17374d}#sdPanel button{cursor:pointer}#sdPanel table{width:100%;min-width:510px;border-collapse:collapse}#sdPanel td,#sdPanel th{text-align:left;padding:6px;border-bottom:1px solid #ddd;vertical-align:top}#sdPanel td input[type=number]{width:6em}#sdRows td:first-child{min-width:215px;overflow-wrap:anywhere}#sdRows .sdProduct{font-size:12px}#sdPanel .sdscroll{overflow:auto;max-height:48vh}#sdPanel details{margin:7px 0}#sdPanel textarea{width:100%;min-height:90px}</style>'+
+ const node=document.createElement('section');node.id='sdPanel';node.innerHTML='<style>#sdPanel{margin:9px 0;padding:12px;background:#fff;color:#17374d;border:1px solid #becdd9;border-radius:12px}#sdPanel .sdbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:6px 0}#sdPanel :is(input,select,button,textarea){font:inherit;border:1px solid #9cb4c7;border-radius:6px;padding:7px;max-width:100%;background:white;color:#17374d}#sdPanel button{cursor:pointer}#sdPanel table{width:100%;min-width:510px;border-collapse:collapse}#sdPanel td,#sdPanel th{text-align:left;padding:6px;border-bottom:1px solid #ddd;vertical-align:top}#sdPanel td input[type=number]{width:6em}#sdRows td:first-child{min-width:215px;overflow-wrap:anywhere}#sdRows .sdProduct{font-size:12px}#sdPanel .sdscroll{overflow:auto;max-height:48vh}#sdPanel details{margin:7px 0}#sdPanel textarea{width:100%;min-height:90px}#sdPanel .sd-pending table{min-width:0;table-layout:fixed;font-size:13px}#sdPanel .sd-pending :is(td,th){padding:4px 6px;text-align:right;vertical-align:middle}#sdPanel .sd-pending th:first-child{width:43%;text-align:left}#sdPanel .sd-pending td:first-child{text-align:left}#sdPanel .sd-pending th:last-child{width:20%}#sdPanel .sd-wo-toggle{padding:2px 4px;border:0;background:none;font-weight:700;white-space:nowrap}#sdPanel .sd-wo-toggle:focus-visible{outline:2px solid #136a72}#sdPanel .sd-party{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px}#sdPanel .sd-left{display:inline-block;padding:2px 7px;background:#e9f6f3;color:#0e544e;border-radius:6px}#sdPanel .sd-pending-detail td{background:#f3f7fa}#sdPanel .sd-steps{list-style:none;padding:0;margin:5px 0}#sdPanel .sd-steps li{padding:2px 0}#sdPanel .sd-pending p{margin:5px 0;font-size:12px}</style>'+
  '<div class="sdbar"><b>Work Order to Dispatch</b><button type="button" id="sdRefresh">Refresh Live</button><button type="button" id="sdActual">New Actual Dispatch</button><button type="button" id="sdOld">Save Verified Old Dispatch</button></div><small id="sdStatus">Loading…</small><p id="sdStats"></p>'+
- '<details open><summary><b>Dispatch Pending · Confirmed Only</b></summary><p id="sdPendingSummary">Loading confirmed balances…</p><div class="sdscroll"><table><thead><tr><th>WO / Order Details</th><th>Order Qty</th><th>Cut Done</th><th>Actually Sent</th><th>To Dispatch</th></tr></thead><tbody id="sdPendingRows"></tbody></table></div><small>Cut Done is the saved WO cutting quantity, not pieces ready to ship. — means unknown or needs checking.</small></details>'+ 
- '<details open><summary><b>WO Flow · Created to Actual Dispatch</b></summary><div class="sdbar"><label for="sdFind">Work Order</label><input id="sdFind" placeholder="e.g. 707"><button type="button" id="sdShow">Show WO Flow</button></div><div id="sdTrail"></div></details>'+
+ '<details class="sd-pending" open><summary><b>Dispatch Pending · Confirmed Only</b></summary><p id="sdPendingSummary">Loading confirmed balances…</p><div class="sdscroll"><table><thead><tr><th>WO / Party</th><th>Order</th><th>Cut</th><th>Sent</th><th>To Dispatch</th></tr></thead><tbody id="sdPendingRows"></tbody></table></div><small>Cut Done is the saved WO cutting quantity, not pieces ready to ship. — means unknown or needs checking.</small></details>'+ 
+ '<details><summary><b>WO Flow · Created to Actual Dispatch</b></summary><div class="sdbar"><label for="sdFind">Work Order</label><input id="sdFind" placeholder="e.g. 707"><button type="button" id="sdShow">Show WO Flow</button></div><div id="sdTrail"></div></details>'+
  '<details><summary><b>Temporary Old Dispatch Sheet · Fill &amp; Copy</b></summary><div class="sdbar"><input id="sdSearch" placeholder="Search WO / party / PO" aria-label="Search worksheet"><select id="sdFilter" aria-label="Worksheet status"><option value="open">All not confirmed full</option><option value="review">Review only</option><option value="all">All work orders</option><option value="Partial">Partial</option></select><button type="button" id="sdCopy">Copy Filled Rows</button></div>'+
  '<p id="sdSummary"></p><div class="sdscroll"><table><thead><tr><th>WO / Order Details</th><th>Actually sent (total)</th><th>Status / Pending</th><th>Challan / Notes</th></tr></thead><tbody id="sdRows"></tbody></table></div><p id="sdReceipt" role="status"></p><textarea id="sdCopyText" hidden aria-label="Copy filled worksheet"></textarea></details>';
  if(slot)slot.after(node);else host.prepend(node);loadDraft();
+ $('sdPendingRows').addEventListener('click',e=>{
+  const b=e.target.closest('.sd-wo-toggle');if(!b)return;
+  expandedWO=expandedWO===b.dataset.wo?null:b.dataset.wo;
+  const wo=b.dataset.wo;drawPending();
+  [...$('sdPendingRows').querySelectorAll('.sd-wo-toggle')].find(el=>el.dataset.wo===wo)?.focus({preventScroll:true});
+ });
  $('sdRows').addEventListener('input',edit);$('sdRefresh').onclick=refresh;
  $('sdSearch').oninput=draw;$('sdFilter').onchange=draw;
  $('sdCopy').onclick=copy;$('sdShow').onclick=panelTrail;
