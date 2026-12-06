@@ -49,7 +49,11 @@ function ensurePersonMatchLink(report=$('cfmPersonDashboard')){
  if(title)title.after(link);else report.prepend(link);
 }
 function mountEagleBrand(el){
- const target=el.querySelector('.cfmHomeTitle .cfmCommandBrand')||el.querySelector('.cfmHomeTitle');
+ const topbar=document.querySelector('header.topbar');
+ const sync=document.getElementById('cloudSyncBadge');
+ const statusGroup=sync?.parentElement;
+ const nextToSync=!!(topbar&&statusGroup?.parentElement===topbar);
+ const target=nextToSync?topbar:(el.querySelector('.cfmHomeTitle .cfmCommandBrand')||el.querySelector('.cfmHomeTitle'));
  const brand=window.CFM_EAGLE_BRAND;
  if(!target||target.querySelector('#cfmDashboardEagleLogo')||!brand?.logoBluePath||!brand?.logoGreenPath||!brand?.wordmarkPath)return;
  const logo=document.createElement('span');
@@ -61,7 +65,25 @@ function mountEagleBrand(el){
  '<path d="'+brand.wordmarkPath+'" transform="translate(222 26) scale(.85)" fill="#ee2737" fill-rule="evenodd"/>'+
  '<text x="223" y="121" fill="#1b9850" font-family="Arial,sans-serif" font-weight="700" font-size="19">FILTRATION PRODUCT PVT. LTD.</text>'+
  '<text x="223" y="153" fill="#1f4c97" font-family="Arial,sans-serif" font-weight="700" font-size="20">SINCE 1992</text></svg>';
- target.prepend(logo);
+ if(nextToSync){
+  const rules=document.createElement('style');
+  rules.textContent=`
+   header.topbar > #cfmDashboardEagleLogo{display:none!important}
+   body:has(#view-dashboard.active) header.topbar > #cfmDashboardEagleLogo{
+    display:inline-flex!important;box-sizing:border-box;flex:0 1 224px!important;min-width:0;
+    width:224px;padding:2px 6px;border:1px solid #c8dbd2;border-radius:7px;background:#fff;margin-right:8px;
+   }
+   header.topbar > #cfmDashboardEagleLogo svg{width:100%;max-height:54px;height:auto}
+   @media(max-width:760px){
+    body:has(#view-dashboard.active) header.topbar > #cfmDashboardEagleLogo{
+     width:min(44vw,178px);flex-basis:min(44vw,178px)!important;padding:2px 4px;margin-right:4px
+    }
+    header.topbar > #cfmDashboardEagleLogo svg{max-height:43px}
+   }
+  `;
+  document.head.append(rules);
+  statusGroup.before(logo);
+ }else target.prepend(logo);
 }
 function mount(el){
  if(root)return;
