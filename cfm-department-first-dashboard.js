@@ -53,7 +53,7 @@ function mount(el){
  strip.append(card);if(stock)strip.append(stock);nav.before(strip);
  const shortcuts=document.createElement('nav');shortcuts.id='cfmFrontShortcuts';shortcuts.setAttribute('aria-label','Dashboard shortcuts');
  const daily=[
-  ['bill','Bill Request'],['challan','Challan'],['cut','Cutting Entry'],['packing','Packing Slip'],['label','Eagle Label'],['print','Print'],['work','Daily Person Work'],['po','PO / Work Order']
+  ['bill','Bill Request'],['challan','Challan'],['cut','Cutting Entry'],['packing','Packing Slip'],['label','Eagle Label'],['print','Print'],['work','Daily Person Work'],['po','PO / Work Order'],['orderControl','Order Control'],['manualWO','Manual Work Order']
  ];
  const more=[
   ['dashboard','Dashboard'],['pending','Pending Orders'],['store','Store / SRL'],['cut','Cutting Entry'],['search','Search'],['excel','Excel'],['docs','Documents'],['print','Print'],['backup','Backup'],['settings','Settings'],['alertHistory','Alerts'],['departments','All Departments'],['orderControl','Order Control Center'],['qtyCheck','Qty Check'],['srlLabel','SRL Label'],['active','Active SRL'],['cleaning','Cleaning SOPs']
@@ -93,6 +93,9 @@ function mount(el){
    window.top.location.assign(new URL(page,document.baseURI).href);return;
   }
   if(action==='po'){parentLaunch('cfmPOOpen');return;}
+  if(action==='manualWO'){
+   window.top.location.assign(new URL('./fast-work-order.html?v=430',document.baseURI).href);return;
+  }
   if(action==='bill'||action==='challan'){
    go('docs');
    const type=$('billRequestType'),form=$('billRequestPreview')?.closest('.bill-request-panel');
