@@ -59,16 +59,67 @@ function trail(x,p){
  rows.push(['Actual Dispatch',dateRange(x.slips.map(s=>s.dispatchMeta?.dispatchDate||s.createdAt).concat(x.manual?.dispatchDate||x.manual?.recordedAt||'')),qtyInfo+(doc.length?' · Slip '+doc.join(', '):'')]);
  return rows;
 }
+
+const progressKeys=['Order','Cutting','Stitching','Thread Cut','Gun Finish','Packing','Labeling','Dispatch'];
+const progressStage=['','CUTTING','STITCHING','THREAD CUTTING','GUN FINISH','PACKING','LABELING',''];
+const stageIcon=['▤','✂','◉','✂','◇','▣','◇','▰'];
+const bagSvg='<svg aria-hidden="true" viewBox="0 0 24 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M7 6V4a5 5 0 0 1 10 0v2M6 6h12l2 12H4z"/><path d="M9 11h6"/></svg>';
+const truckSvg='<svg aria-hidden="true" viewBox="0 0 24 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 4h13v11H2V4zm13 5h4l3 3v3h-7"/><circle cx="6" cy="16" r="2" fill="white"/><circle cx="18" cy="16" r="2" fill="white"/></svg>';
+function savedStages(x,p,planData=plans){
+ const wo=W(x.r.workNo),n=x.order, field=Q(x.r.cutQty), eligible=A(p.departmentWork).filter(y=>W(y.workNo)===wo&&!y.reconstructed&&!y.isHelper&&!y.cfmBatchEntryId);
+ const pr=progressKeys.map((label,i)=>{
+  if(i===0)return {label,q:n,state:'created',note:'Saved Work Order'+(x.r.poNo?' · PO '+x.r.poNo:'')};
+  if(i===7){
+   if(x.status==='Review')return {label,q:null,state:'review',note:x.checks.join('; ')||'Actual dispatch needs review'};
+   if(x.status==='Not recorded'||x.sent===null||x.sent===undefined)return {label,q:null,state:'unknown',note:'No verified shipment on record. A packing slip draft or delivery plan is not dispatch.'};
+   return {label,q:x.sent,state:x.sent===n?'full':x.sent>0?'partial':'zero',note:'Actually sent '+x.sent+' · To Dispatch '+x.balance};
+  }
+  const operation=progressStage[i], matches=y=>stage(y.process)===operation||i===6&&['LABEL','LABELLING'].includes(stage(y.process));
+  const people=eligible.filter(matches), whole=people.filter(isFullStep);
+  const counts=whole.map(y=>Q(y.doneQty)), keys=whole.map(y=>T(y.cfmDailyEntryId||y.id));
+  const person=counts.length&&counts.every(q=>q!==null)?counts.reduce((a,b)=>a+b,0):null;
+  const days=A(planData).filter(z=>stage(z.department)===operation).flatMap(z=>A(z.plan).filter(r=>W(r[0])===wo&&Q(r[5])!==null).map(r=>Q(r[5])));
+  const plan=days.length?days.reduce((a,b)=>a+b,0):null;
+  const notes=[];
+  if(i===1&&field!==null)notes.push('WO Cutting Done '+field);
+  if(plan!==null)notes.push('Daily Work done '+plan);
+  if(person!==null)notes.push('Person Work done '+person);
+  if(people.length>whole.length)notes.push('Sub-stage entries kept separate');
+  const sources=[i===1?field:null,plan,person].filter(q=>q!==null), primary=i===1&&field!==null?field:plan;
+  const ambiguousPeople=whole.length>1&&(!keys.every(Boolean)||new Set(keys).size!==keys.length||new Set(whole.map(y=>day(y.date))).size<whole.length);
+  const conflicting=sources.some(q=>n===null||q>n)||primary!==null&&person!==null&&primary!==person||i===1&&field!==null&&plan!==null&&field!==plan;
+  if(conflicting)return {label,q:null,state:'review',note:notes.concat('Saved totals differ or exceed the order quantity').join(' · ')};
+  if(ambiguousPeople&&primary===null)return {label,q:null,state:'review',note:notes.concat('Multiple person entries may cover the same pieces').join(' · ')};
+  if(primary===null&&counts.some(q=>q===null))return {label,q:null,state:'review',note:notes.concat('Some saved quantities are missing').join(' · ')};
+  const q=primary??person;
+  return {label,q,state:q===null?'unknown':q===0?'zero':q===n?'full':'partial',note:notes.join(' · ')||'Not recorded'};
+ });
+ let pos=0;pr.forEach((s,i)=>{if(i>0&&(s.state==='full'||s.state==='partial')&&s.q>0)pos=i;});
+ return {stages:pr,pos};
+}
+const trackedSignature=new Map();
+const selectedStage=new Map();
+function tracker(x,p){
+ const {stages,pos}=savedStages(x,p), key=W(x.r.workNo), selected=selectedStage.get(key)??pos;
+ const signature=JSON.stringify([pos,stages[pos].q,stages[pos].state]);
+ const animate=trackedSignature.get(key)!==signature;
+ trackedSignature.set(key,signature);
+ const captions={created:'Created',full:'Done',partial:'Partial',zero:'0 done',unknown:'Not recorded',review:'Review'};
+ const detail=stages[selected];
+ return '<section class="sd-journey" aria-label="Saved Work Order stages" data-track-wo="'+E(key)+'"><div class="sd-journey-head"><b>Order to Dispatch</b><small>Furthest saved stage: '+E(progressKeys[pos])+'</small></div><ol class="sd-track">'+stages.map((s,i)=>{
+   const count=s.q!==null&&x.order!==null?(i===0?s.q+' ordered':s.q+' / '+x.order):captions[s.state];
+   return '<li><button type="button" class="sd-stage-button" data-stage-index="'+i+'" data-stage-note="'+E(s.label+' · '+s.note)+'" data-stage-state="'+E(s.state)+'" aria-pressed="'+(i===selected)+'">'+(i===pos?'<span class="sd-stage-marker'+(animate?' sd-stage-motion':'')+'" aria-hidden="true">'+(i===7?truckSvg:bagSvg)+'</span>':'<span class="sd-stage-still" aria-hidden="true">'+stageIcon[i]+'</span>')+'<strong>'+E(s.label)+'</strong><small>'+E(count)+'</small></button></li>';
+ }).join('')+'</ol><p class="sd-stage-note" role="status">'+E(detail.label+' · '+detail.note)+'</p></section>';
+}
+
 function panelTrail(){
  const n=W($('sdFind').value),out=$('sdTrail');
  if(!current){out.textContent='Load live records first.';return}
- if(!n){out.textContent='Search by WO number and tap Show WO Flow.';return}
- const x=view.find(x=>W(x.r.workNo)===n);
+ if(!n){out.textContent='Search by WO number and tap Show Tracker.';return}
+ const matches=view.filter(x=>W(x.r.workNo)===n), x=matches[0];
  if(!x){out.textContent='Work Order not found in tracked orders.';return}
- out.innerHTML='<p><b>'+E(x.r.workNo)+' · '+E(x.r.party)+'</b><br>'+E(x.r.description)+'</p>'+
- '<div class="sdscroll"><table><thead><tr><th>Stage</th><th>Record date(s)</th><th>Saved work / status</th></tr></thead><tbody>'+
- trail(x,current.payload).map(r=>'<tr>'+r.map(v=>'<td>'+E(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'+
- '<small>Plan and Person Work totals are shown separately; they are not added together. A dispatch date is the saved date or the record date if the actual date is missing.</small>';
+ if(matches.length!==1){out.textContent='Duplicate Work Order identity · Review before tracking.';return}
+ out.innerHTML='<p><b>'+E(x.r.workNo)+' · '+E(x.r.party)+'</b>'+orderDetails(x.r)+'</p>'+tracker(x,current.payload);
 }
 function orderDetails(r){
  const specs=[T(r.description),T(r.description2)].filter(Boolean).join(' · ');
@@ -89,7 +140,7 @@ function drawPending(){
  $('sdPendingRows').innerHTML=rows.map(x=>{
   const id=W(x.r.workNo), open=expandedWO===id;
   return '<tr class="sd-pending-row"><td><button type="button" class="sd-wo-toggle" data-wo="'+E(id)+'" aria-expanded="'+open+'" aria-controls="sd-pending-detail-'+E(id)+'" aria-label="Show '+E(x.r.workNo)+' details">'+E(x.r.workNo)+' <span aria-hidden="true">'+(open?'▾':'▸')+'</span></button><span class="sd-party" title="'+E(x.r.party)+'">'+E(x.r.party)+'</span></td><td>'+E(x.order)+'</td><td>'+E(x.cut??'—')+'</td><td>'+E(x.sent)+'</td><td><b class="sd-left">'+E(x.balance)+'</b></td></tr>'+
-   '<tr class="sd-pending-detail" id="sd-pending-detail-'+E(id)+'"'+(open?'':' hidden')+'><td colspan="5">'+(open?'<b>'+E(x.r.party)+'</b>'+orderDetails(x.r)+'<ul class="sd-steps">'+trail(view.find(y=>y.r===x.r),current.payload).map(([label,date,note])=>'<li><b>'+E(label)+'</b> <span>'+E(note)+(date!=='—'?' · '+E(date):'')+'</span></li>').join('')+'</ul>':'')+'</td></tr>';
+   '<tr class="sd-pending-detail" id="sd-pending-detail-'+E(id)+'"'+(open?'':' hidden')+'><td colspan="5">'+(open?'<b>'+E(x.r.party)+'</b>'+orderDetails(x.r)+tracker(view.find(y=>y.r===x.r),current.payload):'')+'</td></tr>';
  }).join('')||'<tr><td colspan="5">No confirmed pending dispatch.</td></tr>';
 }
 function draw(){
@@ -133,6 +184,7 @@ async function refresh(){
   current=s;plans=Array.isArray(d)?d:null;
   view=s.payload.pending.filter(r=>r?.workNo&&!r.archived&&!['ARCHIVED','CANCELLED','CANCELED'].includes(K(r.status))).map(r=>posted(r,s.payload,plans));
   view.sort((a,b)=>a.status==='Review'&&b.status!=='Review'?-1:b.status==='Review'&&a.status!=='Review'?1:T(a.r.workNo).localeCompare(T(b.r.workNo),undefined,{numeric:true}));
+  $('sdKnownWO').innerHTML=view.map(x=>'<option value="'+E(x.r.workNo)+'">'+E(x.r.party)+'</option>').join('');
   drawPending();draw();if(T($('sdFind').value))panelTrail();note.textContent='Live ERP v'+s.version+(plans?'':' · Daily plan comparison unavailable. Actual records only.');
  }catch(e){note.textContent='Could not verify live records: '+e.message;if(current&&!$('sdPendingSummary').textContent.includes('Showing previously loaded data.'))$('sdPendingSummary').textContent+=' Showing previously loaded data.'}
  finally{busy=false}
@@ -141,13 +193,20 @@ function mount(){
  const front=$('cfmFinalFront'),slot=front?.querySelector('#cfmFrontShortcuts'),existing=$('sdPanel');
  if(existing){if(front&&existing.parentElement!==front){if(slot)slot.after(existing);else front.prepend(existing);}return;}
  const host=front||$('view-dashboard');if(!host)return;
- const node=document.createElement('section');node.id='sdPanel';node.innerHTML='<style>#sdPanel{margin:9px 0;padding:12px;background:#fff;color:#17374d;border:1px solid #becdd9;border-radius:12px}#sdPanel .sdbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:6px 0}#sdPanel :is(input,select,button,textarea){font:inherit;border:1px solid #9cb4c7;border-radius:6px;padding:7px;max-width:100%;background:white;color:#17374d}#sdPanel button{cursor:pointer}#sdPanel table{width:100%;min-width:510px;border-collapse:collapse}#sdPanel td,#sdPanel th{text-align:left;padding:6px;border-bottom:1px solid #ddd;vertical-align:top}#sdPanel td input[type=number]{width:6em}#sdRows td:first-child{min-width:215px;overflow-wrap:anywhere}#sdRows .sdProduct{font-size:12px}#sdPanel .sdscroll{overflow:auto;max-height:48vh}#sdPanel details{margin:7px 0}#sdPanel textarea{width:100%;min-height:90px}#sdPanel .sd-pending table{min-width:0;table-layout:fixed;font-size:13px}#sdPanel .sd-pending :is(td,th){padding:4px 6px;text-align:right;vertical-align:middle}#sdPanel .sd-pending th:first-child{width:43%;text-align:left}#sdPanel .sd-pending td:first-child{text-align:left}#sdPanel .sd-pending th:last-child{width:20%}#sdPanel .sd-wo-toggle{padding:2px 4px;border:0;background:none;font-weight:700;white-space:nowrap}#sdPanel .sd-wo-toggle:focus-visible{outline:2px solid #136a72}#sdPanel .sd-party{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px}#sdPanel .sd-left{display:inline-block;padding:2px 7px;background:#e9f6f3;color:#0e544e;border-radius:6px}#sdPanel .sd-pending-detail td{background:#f3f7fa}#sdPanel .sd-steps{list-style:none;padding:0;margin:5px 0}#sdPanel .sd-steps li{padding:2px 0}#sdPanel .sd-pending p{margin:5px 0;font-size:12px}</style>'+
+ const node=document.createElement('section');node.id='sdPanel';node.innerHTML='<style>#sdPanel{margin:9px 0;padding:12px;background:#fff;color:#17374d;border:1px solid #becdd9;border-radius:12px}#sdPanel .sdbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:6px 0}#sdPanel :is(input,select,button,textarea){font:inherit;border:1px solid #9cb4c7;border-radius:6px;padding:7px;max-width:100%;background:white;color:#17374d}#sdPanel button{cursor:pointer}#sdPanel table{width:100%;min-width:510px;border-collapse:collapse}#sdPanel td,#sdPanel th{text-align:left;padding:6px;border-bottom:1px solid #ddd;vertical-align:top}#sdPanel td input[type=number]{width:6em}#sdRows td:first-child{min-width:215px;overflow-wrap:anywhere}#sdRows .sdProduct{font-size:12px}#sdPanel .sdscroll{overflow:auto;max-height:48vh}#sdPanel details{margin:7px 0}#sdPanel textarea{width:100%;min-height:90px}#sdPanel .sd-pending table{min-width:0;table-layout:fixed;font-size:13px}#sdPanel .sd-pending :is(td,th){padding:4px 6px;text-align:right;vertical-align:middle}#sdPanel .sd-pending th:first-child{width:43%;text-align:left}#sdPanel .sd-pending td:first-child{text-align:left}#sdPanel .sd-pending th:last-child{width:20%}#sdPanel .sd-wo-toggle{padding:2px 4px;border:0;background:none;font-weight:700;white-space:nowrap}#sdPanel .sd-wo-toggle:focus-visible{outline:2px solid #136a72}#sdPanel .sd-party{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px}#sdPanel .sd-left{display:inline-block;padding:2px 7px;background:#e9f6f3;color:#0e544e;border-radius:6px}#sdPanel .sd-pending-detail td{background:#f3f7fa}#sdPanel .sd-steps{list-style:none;padding:0;margin:5px 0}#sdPanel .sd-steps li{padding:2px 0}#sdPanel .sd-pending p{margin:5px 0;font-size:12px} #sdPanel .sd-journey{margin:6px 0;padding:7px;background:#f3f8fa;border:1px solid #b3ccd4;border-radius:9px;text-align:left}#sdPanel .sd-journey-head{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px;color:#214e5a}#sdPanel .sd-track{display:grid;grid-template-columns:repeat(8,minmax(70px,1fr));gap:4px;overflow-x:auto;list-style:none;padding:4px 1px;margin:3px 0}#sdPanel .sd-track li{min-width:0}#sdPanel .sd-stage-button{display:grid;justify-items:center;align-content:center;gap:2px;width:100%;min-height:61px;padding:3px 2px;border-color:#c8d8de;background:#fff;color:#365967;line-height:1.05}#sdPanel .sd-stage-button strong{font-size:11px;text-align:center}#sdPanel .sd-stage-button small{font-size:9px}#sdPanel .sd-stage-button[data-stage-state=full]{background:#e8f7ef;color:#175846}#sdPanel .sd-stage-button[data-stage-state=partial]{background:#eef5ff;color:#174872}#sdPanel .sd-stage-button[data-stage-state=review]{background:#fff3de;color:#71430e}#sdPanel .sd-stage-button[aria-pressed=true]{outline:2px solid #277773;outline-offset:-2px}#sdPanel .sd-stage-marker,#sdPanel .sd-stage-still{height:19px;display:grid;place-items:center}#sdPanel .sd-stage-marker{width:27px;border-radius:10px;background:#176d6b;color:#fff}#sdPanel .sd-stage-marker svg{width:17px;height:16px}#sdPanel .sd-stage-motion{animation:sd-saved-arrival .65s ease-out both}@keyframes sd-saved-arrival{from{transform:translateX(-9px);opacity:.35}to{transform:translateX(0);opacity:1}}@media(prefers-reduced-motion:reduce){#sdPanel .sd-stage-motion{animation:none}}@media(max-width:550px){#sdPanel .sd-track{grid-template-columns:repeat(4,minmax(0,1fr))}}#sdPanel .sd-stage-note{margin:3px 0 0;font-size:11px;color:#365967}</style>'+
  '<div class="sdbar"><b>Work Order to Dispatch</b><button type="button" id="sdRefresh">Refresh Live</button><button type="button" id="sdActual">New Actual Dispatch</button><button type="button" id="sdOld">Save Verified Old Dispatch</button></div><small id="sdStatus">Loading…</small><p id="sdStats"></p>'+
  '<details class="sd-pending" open><summary><b>Dispatch Pending · Confirmed Only</b></summary><p id="sdPendingSummary">Loading confirmed balances…</p><div class="sdscroll"><table><thead><tr><th>WO / Party</th><th>Order</th><th>Cut</th><th>Sent</th><th>To Dispatch</th></tr></thead><tbody id="sdPendingRows"></tbody></table></div><small>Cut Done is the saved WO cutting quantity, not pieces ready to ship. — means unknown or needs checking.</small></details>'+ 
- '<details><summary><b>WO Flow · Created to Actual Dispatch</b></summary><div class="sdbar"><label for="sdFind">Work Order</label><input id="sdFind" placeholder="e.g. 707"><button type="button" id="sdShow">Show WO Flow</button></div><div id="sdTrail"></div></details>'+
+ '<details><summary><b>WO Stage Tracker · Order to Dispatch</b></summary><div class="sdbar"><label for="sdFind">Work Order</label><input id="sdFind" list="sdKnownWO" autocomplete="off" placeholder="e.g. 707"><datalist id="sdKnownWO"></datalist><button type="button" id="sdShow">Show Tracker</button></div><div id="sdTrail"></div></details>'+
  '<details><summary><b>Temporary Old Dispatch Sheet · Fill &amp; Copy</b></summary><div class="sdbar"><input id="sdSearch" placeholder="Search WO / party / PO" aria-label="Search worksheet"><select id="sdFilter" aria-label="Worksheet status"><option value="open">All not confirmed full</option><option value="review">Review only</option><option value="all">All work orders</option><option value="Partial">Partial</option></select><button type="button" id="sdCopy">Copy Filled Rows</button></div>'+
  '<p id="sdSummary"></p><div class="sdscroll"><table><thead><tr><th>WO / Order Details</th><th>Actually sent (total)</th><th>Status / Pending</th><th>Challan / Notes</th></tr></thead><tbody id="sdRows"></tbody></table></div><p id="sdReceipt" role="status"></p><textarea id="sdCopyText" hidden aria-label="Copy filled worksheet"></textarea></details>';
  if(slot)slot.after(node);else host.prepend(node);loadDraft();
+ node.addEventListener('click',e=>{
+  const b=e.target.closest('[data-stage-index]');if(!b)return;
+  const wrap=b.closest('[data-track-wo]');if(!wrap)return;
+  selectedStage.set(wrap.dataset.trackWo,Number(b.dataset.stageIndex));
+  for(const el of wrap.querySelectorAll('[data-stage-index]'))el.setAttribute('aria-pressed',String(el===b));
+  wrap.querySelector('.sd-stage-note').textContent=b.dataset.stageNote;
+ });
  $('sdPendingRows').addEventListener('click',e=>{
   const b=e.target.closest('.sd-wo-toggle');if(!b)return;
   expandedWO=expandedWO===b.dataset.wo?null:b.dataset.wo;
@@ -162,7 +221,7 @@ function mount(){
  $('sdOld').onclick=()=>{const b=$('mdOpen');if(b)b.click();else $('sdStatus').textContent='Open OLD DISPATCH UPDATE · Partial / Full from the dashboard.';};
  void refresh();setInterval(()=>{if(!document.hidden&&node.offsetParent!==null&&!node.contains(document.activeElement))void refresh()},90000);
 }
-root.CFM_DISPATCH_FLOW={posted,trail,pendingRows};
+root.CFM_DISPATCH_FLOW={posted,trail,pendingRows,savedStages};
 if(typeof document!=='undefined'){
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount);else mount();
  let ticks=0;const id=setInterval(()=>{mount();if($('cfmFinalFront')?.contains($('sdPanel'))||++ticks>60)clearInterval(id)},500);
