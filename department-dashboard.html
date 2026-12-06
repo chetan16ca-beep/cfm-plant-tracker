@@ -63,9 +63,9 @@ async function load(){try{const r=await fetch(URL,{headers:{apikey:KEY,Authoriza
 <button type="button" data-flow-dept="Packing"><small>03</small><b>Packing</b><span data-flow-count="Packing">Loading…</span></button>
 <button type="button" data-flow-dept="Delivery"><small>04</small><b>Delivery Plan</b><span data-flow-count="Delivery">Loading…</span></button></div>
 <p class="flow-note">Flow: PO / Work Order → Cutting → Stitching → Thread Cutting &amp; Gun Finishing → Packing → Label → Actual Dispatch. Thread Cutting and Gun Finishing are still checked in the existing production record. Delivery Plan is not actual dispatch.</p>
-<div class="flow-toolbar"><label>Department <select id="pdept"><option>Cutting</option><option>Stitching</option><option>Packing</option><option>Delivery</option></select></label><label>Find WO <input id="flowSearch" type="search" placeholder="WO, company or product"></label><button type="button" id="pload">Refresh</button><button type="button" id="pcombined">All Departments · A4</button><a href="#cfmShiftReview">5 PM Review</a></div>
+<div class="flow-toolbar"><label>Department <select id="pdept"><option>Cutting</option><option>Stitching</option><option>Packing</option><option>Delivery</option></select></label><label>Find WO <input id="flowSearch" type="search" placeholder="WO, company or product"></label><button type="button" id="pload">Refresh</button><button type="button" id="pcombined">All Departments · A4</button><a href="#pPersonDetails" id="pPersonJump">Daily Person Work</a><a href="#cfmShiftReview">5 PM Review</a></div>
 <div id="pstatus" role="status" aria-live="polite"></div><p id="pStageReview" class="warn" hidden></p>
-<div id="ptasks"></div><p id="flowEmpty" class="flow-note" hidden>No matching work orders.</p>
+<details id="pPersonDetails"><summary>Daily Person Work · linked to the Work Plan</summary><p id="pPersonNote" role="status">Loading saved person work…</p><div id="pPersonRows"></div></details><div id="ptasks"></div><p id="flowEmpty" class="flow-note" hidden>No matching work orders.</p>
 <details id="pSavedDetails"><summary id="pSavedTitle">Saved entries</summary><div id="pSavedRows" style="max-height:240px;overflow:auto"></div></details>
 <details id="flowTools"><summary>Other Tools</summary><div class="flow-tools-row"><label>Pending Work Order <select id="pwo"><option value="">Select WO…</option></select></label><button type="button" id="paddwo">Add Selected WO</button><button type="button" id="padd">Manual Entry</button><button type="button" id="psave">Save Full Plan</button><button type="button" id="pprint">Department A4</button></div><small>Use full plan only for manual planning adjustments. Daily Done saves one work order at a time.</small></details>
 </section><section id="cfmNextDayPlan"></section><script defer src="./cfm-next-day-plan.js?v=3"></script><details id="cfmAlertHistory" style="scroll-margin-top:16px;background:#fff;border:1px solid #cbdce3;border-radius:14px">
@@ -88,6 +88,77 @@ $('pdate').value=plantDay();
 const initialDept=new URLSearchParams(location.search).get('dept');
 if(['Cutting','Stitching','Packing','Delivery'].includes(initialDept))$('pdept').value=initialDept;
 let activeDate=$('pdate').value,activeDept=$('pdept').value,quickBusy=false;
+
+const personStage=(value)=>{
+ const stage=String(value??'').trim().toUpperCase().replace(/\s+/g,' ');
+ return ({CUTTING:'Cutting',STITCHING:'Stitching',PACKING:'Packing','THREAD CUTTING':'Thread Cutting','THREAD CUT':'Thread Cutting',GUN:'Gun Finish','GUN FINISH':'Gun Finish','GUN FINISHING':'Gun Finish','GUN / FINISHING':'Gun Finish'})[stage]||'';
+};
+const personQty=value=>value==null||String(value).trim()===''||!Number.isSafeInteger(Number(value))||Number(value)<0?null:Number(value);
+function personIndex(payload,date){
+ if(!Array.isArray(payload?.departmentWork))return null;
+ const out=new Map(),seen=new Set();
+ for(const r of payload.departmentWork){
+  if(r?.cfmBatchEntryId || r?.reconstructed || r?.isHelper || String(r?.date||'')!==date || !r?.person || !r?.workNo)continue;
+  const stage=personStage(r.process),wo=deliveryHistoryKey(r.workNo);
+  if(!stage||!wo)continue;
+  const token=r.cfmDailyEntryId&&String(r.cfmDailyEntryId);
+  if(token&&seen.has(token))continue;
+  if(token)seen.add(token);
+  if(!out.has(wo))out.set(wo,[]);
+  out.get(wo).push({wo:r.workNo,stage,name:r.person,given:personQty(r.givenQty),done:personQty(r.doneQty)});
+ }
+ return out;
+}
+function planPersonComparison(saved,entries){
+ const q=personQty(saved),hasDone=entries.some(e=>e.done!==null);
+ const total=hasDone?entries.reduce((sum,e)=>sum+(e.done??0),0):null;
+ const partial=entries.some(e=>e.done===null);
+ return {total,review:q!==null&&total!==null&&!partial&&q!==total,partial};
+}
+let personLive=null,personSaved=new Map(),personScope='';
+const scopedStages=d=>d==='Packing'?['Thread Cutting','Gun Finish','Packing']:d==='Delivery'?[]:[d];
+function renderPersonLinks(){
+ const dept=$('pdept').value,date=$('pdate').value,q=$('flowSearch').value.trim().toLowerCase();
+ const panel=$('pPersonRows'),note=$('pPersonNote');
+ if(personScope!==date+'|'+dept||!personLive){panel.innerHTML='';note.textContent='Daily Person Work not loaded for this view. Use Refresh.';return;}
+ if(dept==='Delivery'){panel.innerHTML='';note.textContent='Delivery is tracked separately. Person entries do not count as dispatch.';return;}
+ const master=new Map((state.pending||[]).map(x=>[deliveryHistoryKey(x.workNo),x]));
+ const personRows=[...personLive].flatMap(([key,items])=>{
+  const w=master.get(key);
+  return items.filter(r=>scopedStages(dept).includes(r.stage)&&(!q||[r.wo,w?.party,w?.description].join(' ').toLowerCase().includes(q)));
+ });
+ note.textContent=date+' · '+dept+' · '+personRows.length+' saved person '+(personRows.length===1?'entry':'entries')+'. Done is compared only within the same stage; finishing is not packing.';
+ if(!personRows.length){panel.innerHTML='<p>No matching Daily Person Work entries.</p>';return;}
+ const groups=new Map();
+ for(const row of personRows){const k=deliveryHistoryKey(row.wo)+'|'+row.stage;if(!groups.has(k))groups.set(k,[]);groups.get(k).push(row);}
+ panel.innerHTML='<table><thead><tr><th>Work Order</th><th>Stage</th><th>Employee</th><th>Given</th><th>Done</th><th>Work Plan comparison</th></tr></thead><tbody>'+[...groups.values()].flatMap(group=>group.map((row,i)=>{
+  const prior=personSaved.get(deliveryHistoryKey(row.wo)), cmp=planPersonComparison(prior?.[5],group);
+  const label=row.stage!==dept?'Separate stage':!prior?'No saved plan':cmp.total===null||cmp.partial?'Person qty incomplete':cmp.review?'Review: Plan '+prior[5]+' / Person '+cmp.total:'Matched: '+cmp.total;
+  return '<tr><td>'+esc(row.wo)+'</td><td>'+esc(row.stage)+'</td><td>'+esc(row.name)+'</td><td>'+esc(row.given??'—')+'</td><td>'+esc(row.done??'—')+'</td><td'+(cmp.review&&row.stage===dept?' class="person-mismatch"':'')+'>'+esc(i===0?label:'')+'</td></tr>';
+ })).join('')+'</tbody></table>';
+}
+function addPersonBadge(row,action){
+ const button=document.createElement('button');button.type='button';button.className='flow-person-link';
+ const wo=()=>row.querySelector('[data-key="wo"]')?.value.trim()||'';
+ const render=()=>{
+  const dept=$('pdept').value;
+  const inScope=personScope===$('pdate').value+'|'+dept&&personLive;
+  const records=(inScope?personLive.get(deliveryHistoryKey(wo()))||[]:[]).filter(x=>x.stage===dept);
+  const saved=personSaved.get(deliveryHistoryKey(wo()));
+  const cmp=planPersonComparison(saved?.[5],records);
+  button.hidden=dept==='Delivery'||!wo();
+  button.textContent=!inScope?'Daily Person Work':!records.length?'Person Work · no entry':cmp.review?'Person Work · check '+cmp.total+' done':cmp.partial?'Person Work · qty incomplete':'Person Work · '+cmp.total+' done';
+  button.classList.toggle('person-mismatch',cmp.review);
+ };
+ button.addEventListener('click',()=>{
+  if(!wo())return;
+  $('flowSearch').value=wo();filterFlowRows();renderPersonLinks();
+  const details=$('pPersonDetails');details.open=true;details.scrollIntoView({block:'nearest'});
+ });
+ row.querySelector('[data-key="wo"]').addEventListener('input',render);
+ action.append(button);render();
+}
+
 const rowInputs=row=>Array.from(row.querySelectorAll('input')).filter(x=>x.dataset.key!=='pending');
 const markClean=row=>rowInputs(row).forEach(x=>x.defaultValue=x.value);
 const hasDraft=(except=null)=>Array.from(plan.querySelectorAll('.task')).some(row=>row!==except&&rowInputs(row).some(x=>x.value!==x.defaultValue));
@@ -113,7 +184,8 @@ function switchFlow(){
  activeDate=$('pdate').value;activeDept=$('pdept').value;void loadPlan();
 }
 $('flowStages').addEventListener('click',e=>{const b=e.target.closest('[data-flow-dept]');if(b&&b.dataset.flowDept!==$('pdept').value){$('pdept').value=b.dataset.flowDept;switchFlow();}});
-$('flowSearch').addEventListener('input',filterFlowRows);
+$('flowSearch').addEventListener('input',()=>{filterFlowRows();renderPersonLinks()});
+$('pPersonJump').onclick=()=>$('pPersonDetails').open=true;
 
 const api='https://soluxixriexliipfnznc.supabase.co/rest/v1/cfm_department_daily_plans',hdr=()=>({apikey:KEY,Authorization:'Bearer '+KEY,'x-cfm-key':'EAGLE-CFM-28','Content-Type':'application/json'});
 function task(values=[]){const row=document.createElement('div');row.className='task';fields.forEach(([key,title],i)=>{const label=document.createElement('label');label.textContent=key==='pending'?$('pdept').value+' Balance':title;const input=document.createElement('input');if(key==='worker'){input.placeholder='Employee name';input.maxLength=90;}input.dataset.key=key;input.value=values[i]??'';if(['qty','done','pending'].includes(key)){input.type='number';input.min='0'}label.append(input);if(key==='pending'){input.readOnly=true;input.title='Current department only: Ready Qty minus Done Qty. This is not total delivery remaining.';}row.append(label)});const original=document.createElement('label');original.className='cfm-original-order';original.textContent='Order Qty';const orderValue=document.createElement('strong');original.append(orderValue);const previous=document.createElement('small');previous.className='cfm-prev-delivery';previous.title='Delivery Plan Done before the selected date. This is not a dispatch slip or a confirmation of physical dispatch.';const woInput=row.querySelector('[data-key="wo"]');const remaining=document.createElement('small');remaining.className='cfm-prev-delivery';remaining.title='Order Qty minus Prev. Delivery before the selected date. Includes work still in production; not dispatch-ready quantity.';const setDelivery=()=>{const key=deliveryHistoryKey(woInput.value),master=key&&(state.pending||[]).find(x=>deliveryHistoryKey(x.workNo)===key),raw=master?.orderQty,order=raw==null||String(raw).trim()===''?NaN:Number(raw);const prev=previousDeliveryQty(deliveryHistory,woInput.value,$('pdate').value);orderValue.textContent=Number.isSafeInteger(order)&&order>=0?String(order):'—';previous.textContent='Prev. Delivery: '+prev;remaining.textContent='Delivery Left (start): '+openingDeliveryBalance(order,prev)};setDelivery();woInput.addEventListener('input',setDelivery);original.append(previous,remaining);row.insertBefore(original,row.querySelector('[data-key="qty"]').parentElement);const qtyInput=row.querySelector('[data-key="qty"]'),doneInput=row.querySelector('[data-key="done"]'),pendingInput=row.querySelector('[data-key="pending"]');const calc=()=>{const q=Math.max(0,Number(qtyInput.value)||0),done=Math.max(0,Number(doneInput.value)||0);pendingInput.value=String(Math.max(0,q-done));};qtyInput.addEventListener('input',calc);doneInput.addEventListener('input',calc);calc();const remove=document.createElement('button');remove.className='danger';remove.textContent='Remove Row';remove.onclick=()=>{row.remove();filterFlowRows()};const action=document.createElement('div');action.className='flow-row-action';
@@ -121,7 +193,7 @@ const quick=document.createElement('button');quick.type='button';quick.className
 const today=$('pdate').value===plantDay();
 if(!today){quick.disabled=true;quick.title='Use today’s date for Quick Save. Saved entries below show history.';}
 quick.addEventListener('click',()=>void saveFlowRow(row,quick));
-action.append(quick,remove);row.append(action);plan.append(row);markClean(row);filterFlowRows();return row}
+action.append(quick,remove);addPersonBadge(row,action);row.append(action);plan.append(row);markClean(row);filterFlowRows();return row}
 function rows(){return [...plan.querySelectorAll('.task')].map(r=>[...r.querySelectorAll('input')].map(i=>i.value))}
 function workProgress(x){
  const wo=deliveryHistoryKey(x.workNo),order=num(x.orderQty),cut=cutDone(x);
@@ -168,18 +240,24 @@ function showSavedEntries(saved,dept,date){
 let planLoadTicket=0,loadedPlanKey='';
 async function loadPlan(){
  const ticket=++planLoadTicket,chosenDate=$('pdate').value,chosenDept=$('pdept').value;
- loadedPlanKey='';plan.replaceChildren();$('flowEmpty').hidden=true;
+ loadedPlanKey='';plan.replaceChildren();$('flowEmpty').hidden=true;personLive=null;personSaved=new Map();personScope='';$('pPersonRows').innerHTML='';$('pPersonNote').textContent='Loading saved person work…';
  status('Loading '+$('pdept').value+' active work…');
  $('pSavedTitle').textContent='Loading saved entries…';$('pSavedRows').textContent='';
  try{
   await refreshCutPlans();
   if(ticket!==planLoadTicket)return;
-  const response=await fetch(api+filter(),{headers:hdr(),cache:'no-store'});
+  const personFetch=fetch(URL,{headers:hdr(),cache:'no-store'}).then(r=>{if(!r.ok)throw Error('Person Work read unavailable');return r.json()}).catch(()=>null);
+  const [response,people]=await Promise.all([fetch(api+filter(),{headers:hdr(),cache:'no-store'}),personFetch]);
   if(!response.ok)throw Error('HTTP '+response.status);
   const stored=await response.json();
   if(ticket!==planLoadTicket||chosenDate!==$('pdate').value||chosenDept!==$('pdept').value)return;
   const saved=Array.isArray(stored[0]?.plan)?stored[0].plan:[];
+  const fresh=people?.[0]?.payload;
+  if(Array.isArray(fresh?.pending))state=fresh;
   const dept=$('pdept').value, ready=autoRows(dept), old=new Map(saved.map(v=>[String(v[0]),v]));
+  personLive=personIndex(fresh,chosenDate);personScope=chosenDate+'|'+dept;
+  personSaved=new Map(saved.map(v=>[deliveryHistoryKey(v[0]),v]));
+  renderPersonLinks();
   showSavedEntries(saved,dept,$('pdate').value);
   plan.replaceChildren();
   ready.forEach(v=>{
@@ -197,7 +275,7 @@ async function loadPlan(){
   loadedPlanKey=chosenDate+'|'+chosenDept;
   updateStageReview();syncFlowCards();filterFlowRows();
   status('✓ '+dept+': '+plan.querySelectorAll('.task').length+' active WOs. Completed daily rows hidden; Cloud history unchanged.');
- }catch(e){if(ticket===planLoadTicket){$('pSavedTitle').textContent='Saved entries unavailable';status('Cloud load failed: '+e.message)}}
+ }catch(e){if(ticket===planLoadTicket){$('pSavedTitle').textContent='Saved entries unavailable';status('Cloud load failed: '+e.message);renderPersonLinks()}}
 }
 async function savePlan(){const data=rows();if(data.some(x=>num(x[5])>num(x[3])))return status('Done Qty cannot exceed Plan Qty');if(data.some(x=>!String(x[0]||'').trim()||!Number.isFinite(Number(x[3]))||Number(x[3])<0))return status('Check Work Order and target Qty');if(!data.some(x=>x.some(v=>String(v).trim())))return status('Add work before saving');status('Saving…');try{const r=await fetch(api+'?on_conflict=plan_date,department',{method:'POST',headers:{...hdr(),Prefer:'resolution=merge-duplicates,return=representation'},body:JSON.stringify({plan_date:$('pdate').value,department:$('pdept').value,plan:[...new Map([...(await (async()=>{const previous=await fetch(api+filter(),{headers:hdr(),cache:'no-store'});if(!previous.ok)throw Error('Cannot preserve Cloud history');return ((await previous.json())[0]?.plan||[]);})()).map(v=>[String(v[0]),v]),...data.map(v=>[String(v[0]),v])]).values()],updated_at:new Date().toISOString()})});if(!r.ok)throw Error('HTTP '+r.status+' '+(await r.text()).slice(0,100));await refreshCutPlans();status('✓ Cloud Plan saved. Other devices can Load Cloud Plan.');}catch(e){status('Cloud Save failed: '+e.message)}}
 $('pload').onclick=()=>{if(!quickBusy&&(!hasDraft()||window.confirm('Refresh and discard unsaved inputs?')))void loadPlan();};$('psave').onclick=()=>{if(!quickBusy)void savePlan()};$('pdate').onchange=switchFlow;$('pdept').onchange=switchFlow;
@@ -775,6 +853,12 @@ body{background:#f0f5f7;color:#183043}
 #planner{border-color:#cddde4;box-shadow:0 5px 18px #132c3d14}
 #planner .flow-intro h3,#planner summary{color:#183d4d}
 .flow-eyebrow{color:#0b6874}
+#pPersonDetails{padding:8px 10px;background:#f2f8fb;margin:8px 0;scroll-margin-top:12px}
+#pPersonDetails summary{cursor:pointer;font-weight:700}
+#pPersonRows{overflow:auto;max-height:315px}
+#pPersonRows table{min-width:520px}
+#planner .flow-person-link{background:#eaf4f6;color:#154d5a;border:1px solid #bcd9de}
+#planner .person-mismatch{background:#fff2cf;color:#6c4400;font-weight:700}
 #planner .flow-stages button{border-color:#cfdee4;color:#18384a;background:#edf6f7}
 #planner .flow-stages button[aria-pressed=true],#planner .flow-row-action .flow-row-save,#planner .flow-toolbar button,#planner .flow-tools-row button{background:#0c6471;border-color:#0c6471;color:#fff}
 #planner .task{border-color:#d5e2e8!important;background:#fbfdfe}
