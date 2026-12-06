@@ -62,7 +62,7 @@ ok(daily.includes("payload.departmentWork=original.map(copy).concat(copy(record)
 ok(daily.includes("for(const key of Object.keys(before.payload))"),'Other Cloud families preserved');
 ok(daily.includes("version=eq."),'Cloud compare-and-swap remains mandatory');
 ok(daily.includes('const verified=await cloudFetch()'),'Daily Work Cloud receipt is checked');
-has('index.html','cfm-daily-person-safe-cloud-v424.js?v=456');
+ok(/src=["']\.\/cfm-daily-person-safe-cloud-v424\.js\?v=[\w.-]+["']/.test(index),'Index loads the versioned targeted Daily Work guard');
 
 // V425 targeted Daily Work has an independent verified Cloud receipt and protected mobile recovery.
 ok(daily.includes("pending.set(entry.cfmDailyEntryId,copy(entry))"),'Every Daily Work save enters the targeted Cloud queue');
