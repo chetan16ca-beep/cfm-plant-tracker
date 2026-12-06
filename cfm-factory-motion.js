@@ -111,13 +111,38 @@ function unavailable(){
  baseline=null;ready=false;
  if(indicator){indicator.dataset.live='false';indicator.textContent='Saved data unavailable';}
 }
+
+const launchText={cut:'Cutting Entry',stitch:'Stitching Daily Work',thread:'Thread Cutting Person Work',finish:'Gun Finishing Person Work',pack:'Packing Daily Work',label:'Eagle Label',send:'Actual Dispatch'};
+function openStation(id,w=window,d=document){
+ const click=sel=>{const b=d.querySelector(sel);if(!b)return false;b.click();return true;};
+ if(id==='cut'){
+  try{if(w.parent!==w&&w.parent.CFM_ERP_NAV?.open('cutting'))return true;}catch(_){}
+  if(typeof w.showView==='function'&&d.getElementById('view-cutting')){w.showView('cutting');return true;}
+  return false;
+ }
+ if(id==='stitch'||id==='pack'){
+  const path='./department-dashboard.html?dept='+(id==='stitch'?'Stitching':'Packing');
+  try{w.top.location.assign(path);return true;}catch(_){return false;}
+ }
+ if(id==='thread'||id==='finish'){
+  const target=id==='thread'?'Thread Cutting':'Gun Finishing', select=d.getElementById('cfmPersonDashboardDept');
+  if(!select||![...select.options].some(option=>option.value===target))return false;
+  if(!click('[data-cfm-open="work"]')&&!click('[data-front-shortcut="work"]'))return false;
+  select.value=target;select.dispatchEvent(new w.Event('change',{bubbles:true}));
+  d.getElementById('cfmPersonDashboard')?.scrollIntoView({block:'start'});return true;
+ }
+ if(id==='label')return click('#woLabelLaunch');
+ if(id==='send')return click('#packSlipOpen');
+ return false;
+}
 function mount(el){
  if(host||!el)return;
  host=document.createElement('section');host.id='cfmFactoryMotion';host.setAttribute('aria-label','Live factory floor');
- host.innerHTML='<header class="fm-header"><div><span class="fm-eyebrow">EAGLE FILTRATION / CFM PLANT</span><h3>Factory Floor</h3></div><div class="fm-actions"><button type="button" class="fm-pause" aria-pressed="false">Pause</button><button type="button" class="fm-replay" aria-label="Replay bag journey">Replay</button></div></header><div class="fm-scene"><svg class="fm-rail" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path class="fm-rail-base"/><path class="fm-rail-accent"/></svg><div class="fm-stations">'+stages.map(([id,label,color],i)=>'<div class="fm-bay fm-'+id+'" style="--fm-accent:'+color+'"><span class="fm-step">0'+(i+1)+'</span><div class="fm-machine">'+art[id]+'</div><span class="fm-dock" aria-hidden="true"></span><strong>'+label+'</strong></div>').join('')+'</div><div class="fm-cargo" hidden aria-hidden="true">'+cargo+'</div></div><div class="fm-foot"><div class="fm-story"><span>DEMO JOURNEY</span><strong class="fm-caption">One bag, from cloth to dispatch</strong></div><div class="fm-save"><span class="fm-indicator" data-live="false">Checking saved work</span><span class="fm-saved-text" role="status">Saved quantities are shown separately.</span></div></div>';
+ host.innerHTML='<header class="fm-header"><div><span class="fm-eyebrow">EAGLE FILTRATION / CFM PLANT</span><h3>Factory Floor</h3><div class="fm-subtitle">Tap any station to open its work screen</div></div><div class="fm-actions"><button type="button" class="fm-pause" aria-pressed="false">Pause</button><button type="button" class="fm-replay" aria-label="Replay bag journey">Replay</button></div></header><div class="fm-scene"><svg class="fm-rail" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path class="fm-rail-base"/><path class="fm-rail-accent"/></svg><div class="fm-stations">'+stages.map(([id,label,color],i)=>'<div class="fm-bay fm-'+id+'" style="--fm-accent:'+color+'"><span class="fm-step">0'+(i+1)+'</span><button type="button" class="fm-machine fm-entry" data-fm-entry="'+id+'" aria-label="Open '+launchText[id]+'" title="Open '+launchText[id]+'">'+art[id]+'<span class="fm-open-arrow" aria-hidden="true">↗</span></button><span class="fm-dock" aria-hidden="true"></span><strong>'+label+'</strong></div>').join('')+'</div><div class="fm-cargo" hidden aria-hidden="true">'+cargo+'</div></div><div class="fm-nav-note" role="status"></div><div class="fm-foot"><div class="fm-story"><span>DEMO JOURNEY</span><strong class="fm-caption">One bag, from cloth to dispatch</strong></div><div class="fm-save"><span class="fm-indicator" data-live="false">Checking saved work</span><span class="fm-saved-text" role="status">Saved quantities are shown separately.</span></div></div>';
  el.after(host);
  scene=host.querySelector('.fm-scene');traveler=host.querySelector('.fm-cargo');track=host.querySelector('.fm-rail-base');
  indicator=host.querySelector('.fm-indicator');caption=host.querySelector('.fm-caption');savedLine=host.querySelector('.fm-saved-text');
+ host.querySelector('.fm-stations').addEventListener('click',e=>{const b=e.target.closest('[data-fm-entry]');if(!b)return;const id=b.dataset.fmEntry;const notice=host.querySelector('.fm-nav-note');notice.textContent='';if(!openStation(id))notice.textContent=launchText[id]+' is still loading. Please try again.';});
  tiles=[...host.querySelectorAll('.fm-bay')];pauseButton=host.querySelector('.fm-pause');
  pauseButton.addEventListener('click',()=>{
   manuallyPaused=!manuallyPaused;pauseButton.textContent=manuallyPaused?'Play':'Pause';pauseButton.setAttribute('aria-pressed',String(manuallyPaused));
@@ -139,5 +164,5 @@ function mount(el){
  if(ready){indicator.dataset.live='true';indicator.textContent='Watching saved work';}
  window.requestAnimationFrame(()=>{layTrack();idleSchedule(500);});
 }
-window.CFM_FACTORY_MOTION=Object.freeze({mount,update,unavailable,quantities,compare});
+window.CFM_FACTORY_MOTION=Object.freeze({mount,update,unavailable,quantities,compare,openStation});
 })();
