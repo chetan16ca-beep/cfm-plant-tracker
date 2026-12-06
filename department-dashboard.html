@@ -67,7 +67,13 @@ async function load(){try{const r=await fetch(URL,{headers:{apikey:KEY,Authoriza
 <div id="pstatus" role="status" aria-live="polite"></div><p id="pStageReview" class="warn" hidden></p>
 <details id="pPersonDetails"><summary>Daily Person Work · linked to the Work Plan</summary><p id="pPersonNote" role="status">Loading saved person work…</p><div id="pPersonRows"></div></details><div id="ptasks"></div><p id="flowEmpty" class="flow-note" hidden>No matching work orders.</p>
 <details id="pSavedDetails"><summary id="pSavedTitle">Saved entries</summary><div id="pSavedRows" style="max-height:240px;overflow:auto"></div></details>
-<details id="flowTools"><summary>Other Tools</summary><div class="flow-tools-row"><label>Pending Work Order <select id="pwo"><option value="">Select WO…</option></select></label><button type="button" id="paddwo">Add Selected WO</button><button type="button" id="psave">Save Full Plan</button><button type="button" id="pprint">Department A4</button></div><small>Use full plan only for manual planning adjustments. Daily Done saves one work order at a time.</small></details>
+<details id="pPersonMatch"><summary>Person Entry Match by Work Order · All dates</summary>
+ <form id="pMatchForm" class="flow-toolbar">
+  <label>Work Order <input id="pMatchWO" list="pMatchOrders" placeholder="e.g. 709 or CFM-709" autocomplete="off"></label>
+  <datalist id="pMatchOrders"></datalist><button type="submit">Show Work Order Record</button>
+ </form>
+ <p id="pMatchNote" role="status">Choose a work order. No date or department filter.</p><div id="pMatchResult"></div>
+</details><details id="flowTools"><summary>Other Tools</summary><div class="flow-tools-row"><label>Pending Work Order <select id="pwo"><option value="">Select WO…</option></select></label><button type="button" id="paddwo">Add Selected WO</button><button type="button" id="psave">Save Full Plan</button><button type="button" id="pprint">Department A4</button></div><small>Use full plan only for manual planning adjustments. Daily Done saves one work order at a time.</small></details>
 </section><section id="cfmNextDayPlan"></section><script defer src="./cfm-next-day-plan.js?v=3"></script><details id="cfmAlertHistory" style="scroll-margin-top:16px;background:#fff;border:1px solid #cbdce3;border-radius:14px">
 <summary style="cursor:pointer;font-weight:800;color:#173f59">🔔 Notification History</summary>
 <p>Recent ERP alerts stay here after you open or clear them on the phone. History shows what ERP sent, not whether Android displayed it.</p>
@@ -94,18 +100,18 @@ const personStage=(value)=>{
  return ({CUTTING:'Cutting',STITCHING:'Stitching',PACKING:'Packing','THREAD CUTTING':'Thread Cutting','THREAD CUT':'Thread Cutting',GUN:'Gun Finish','GUN FINISH':'Gun Finish','GUN FINISHING':'Gun Finish','GUN / FINISHING':'Gun Finish'})[stage]||'';
 };
 const personQty=value=>value==null||String(value).trim()===''||!Number.isSafeInteger(Number(value))||Number(value)<0?null:Number(value);
-function personIndex(payload,date){
+function personIndex(payload,date,allDates=false){
  if(!Array.isArray(payload?.departmentWork))return null;
  const out=new Map(),seen=new Set();
  for(const r of payload.departmentWork){
-  if(r?.cfmBatchEntryId || r?.reconstructed || r?.isHelper || String(r?.date||'')!==date || !r?.person || !r?.workNo)continue;
-  const stage=personStage(r.process),wo=deliveryHistoryKey(r.workNo);
+  if(r?.cfmBatchEntryId || r?.reconstructed || r?.isHelper || (!allDates&&String(r?.date||'')!==date) || !r?.person || !r?.workNo)continue;
+  const stage=personStage(r.process)||(allDates?(String(r.process||'').trim()||'Other work'):''),wo=allDates?personMatchKey(r.workNo):deliveryHistoryKey(r.workNo);
   if(!stage||!wo)continue;
   const token=r.cfmDailyEntryId&&String(r.cfmDailyEntryId);
   if(token&&seen.has(token))continue;
   if(token)seen.add(token);
   if(!out.has(wo))out.set(wo,[]);
-  out.get(wo).push({wo:r.workNo,stage,name:r.person,given:personQty(r.givenQty),done:personQty(r.doneQty)});
+  out.get(wo).push({wo:r.workNo,stage,date:String(r.date||''),name:r.person,sub:allDates?String(r.subDepartment||r.subStage||r.subProcess||'').trim():'',given:personQty(r.givenQty),done:personQty(r.doneQty)});
  }
  return out;
 }
@@ -137,6 +143,65 @@ function renderPersonLinks(){
   return '<tr><td>'+esc(row.wo)+'</td><td>'+esc(row.stage)+'</td><td>'+esc(row.name)+'</td><td>'+esc(row.given??'—')+'</td><td>'+esc(row.done??'—')+'</td><td'+(cmp.review&&row.stage===dept?' class="person-mismatch"':'')+'>'+esc(i===0?label:'')+'</td></tr>';
  })).join('')+'</tbody></table>';
 }
+
+const personMatchKey=wo=>String(wo??'').trim().toUpperCase().replace(/^CFM[ /-]*(?=\d)/,'').replace(/^0+(?=\d+$)/,'');
+const workSummaryStages=['Cutting','Stitching','Thread Cutting','Gun Finish','Packing'];
+let personHistory=null,personMasters=new Map(),personMatchRead=0;
+function personStageSummary(rows,order){
+ if(!rows.length)return {done:'—',left:'—',note:'No person entry'};
+ const actual=rows.filter(x=>x.done!==null), recorded=actual.reduce((total,x)=>total+x.done,0);
+ if(!actual.length)return {done:'—',left:'—',note:'Done Qty not entered'};
+ if(actual.length!==rows.length)return {done:recorded,left:'—',note:'Some Done Qty missing'};
+ if(order===null)return {done:recorded,left:'—',note:'Order Qty unavailable'};
+ if(recorded>order)return {done:recorded,left:'—',note:'Review: recorded qty exceeds order'};
+ return {done:recorded,left:order-recorded,note:'Based on person entries'};
+}
+function setPersonHistory(payload){
+ const history=personIndex(payload,'',true);
+ if(!history||!Array.isArray(payload?.pending))throw Error('Person Work unavailable');
+ personHistory=history;personMasters=new Map();const options=new Map();
+ for(const w of payload.pending){
+  const key=personMatchKey(w?.workNo);if(!key)continue;
+  if(!personMasters.has(key))personMasters.set(key,[]);
+  personMasters.get(key).push(w);options.set(key,[w.workNo,w.party||'']);
+ }
+ for(const [key,rows] of history)if(!options.has(key))options.set(key,[rows[0].wo,'Person Work history']);
+ $('pMatchOrders').replaceChildren(...[...options.values()].map(([wo,label])=>new Option(label,wo)));
+}
+function renderMatchedPerson(){
+ const key=personMatchKey($('pMatchWO').value),note=$('pMatchNote'),result=$('pMatchResult');
+ result.replaceChildren();
+ if(!key){note.textContent='Choose a work order. No date or department filter.';return;}
+ if(!personHistory){note.textContent='Person Work could not load. Try Show Work Order Record again.';return;}
+ const candidates=personMasters.get(key)||[], orderRow=candidates.length===1?candidates[0]:null, order=personQty(orderRow?.orderQty);
+ const history=(personHistory.get(key)||[]).slice().sort((a,b)=>(b.date||'').localeCompare(a.date||'')||a.stage.localeCompare(b.stage)||String(a.name).localeCompare(String(b.name)));
+ if(!candidates.length&&!history.length){note.textContent='Work Order not found. Check the number.';return;}
+ note.textContent=(orderRow?.workNo||history[0]?.wo||$('pMatchWO').value)+' · Order Qty: '+(order??'—')+' · '+history.length+' saved person '+(history.length===1?'entry':'entries')+' (all dates).';
+ const td=v=>'<td>'+esc(v)+'</td>';
+ const summaries=workSummaryStages.map(stage=>{
+   const summary=personStageSummary(history.filter(x=>x.stage===stage&&!x.sub),order);
+   return '<tr>'+[stage,summary.done,summary.left,summary.note].map(td).join('')+'</tr>';
+ }).join('');
+ const logs=history.map(r=>'<tr>'+[r.date||'Date not recorded',r.stage+(r.sub?' / '+r.sub:''),r.name,r.given??'—',r.done??'—'].map(td).join('')+'</tr>').join('');
+ result.innerHTML=(orderRow?'<p><strong>'+esc(orderRow.party||'')+'</strong> '+esc(orderRow.description||'')+'</p>':'')+
+  '<div class="person-match-scroll"><table><thead><tr><th>Stage</th><th>Recorded Done</th><th>Balance vs Order</th><th>Check</th></tr></thead><tbody>'+summaries+'</tbody></table></div>'+
+  '<p class="flow-note">Balance = Order Qty minus recorded person Done for that stage. A dash means not confirmed. Do not add different stages or count sub-stages as completed units. Work Plan, stock and dispatch are not changed.</p>'+
+  (logs?'<h4>Saved employee entries</h4><div class="person-match-scroll"><table><thead><tr><th>Date</th><th>Stage</th><th>Employee</th><th>Given</th><th>Done</th></tr></thead><tbody>'+logs+'</tbody></table></div>':'<p>No Daily Person Work entries for this WO on any date.</p>');
+}
+async function refreshPersonMatch(){
+ const ticket=++personMatchRead;const note=$('pMatchNote');
+ note.textContent='Reading saved Daily Person Work…';$('pMatchResult').replaceChildren();
+ try{
+  const response=await fetch(URL,{headers:hdr(),cache:'no-store'});
+  if(!response.ok)throw Error('Cloud read failed');
+  const data=await response.json();
+  if(ticket!==personMatchRead)return;
+  setPersonHistory(data[0]?.payload);renderMatchedPerson();
+ }catch(_){if(ticket===personMatchRead)note.textContent='Cannot verify Person Work from Cloud. Try again.';}
+}
+$('pMatchForm').addEventListener('submit',e=>{e.preventDefault();if(!$('pMatchWO').value.trim()){renderMatchedPerson();return;}void refreshPersonMatch();});
+$('pPersonMatch').addEventListener('toggle',()=>{if($('pPersonMatch').open&&!$('pMatchWO').value.trim()&&$('flowSearch').value.trim()&&/^\d+$/.test(personMatchKey($('flowSearch').value))){$('pMatchWO').value=$('flowSearch').value.trim();if(personHistory)renderMatchedPerson();else void refreshPersonMatch();}});
+
 function addPersonBadge(row,action){
  const button=document.createElement('button');button.type='button';button.className='flow-person-link';
  const wo=()=>row.querySelector('[data-key="wo"]')?.value.trim()||'';
@@ -145,15 +210,17 @@ function addPersonBadge(row,action){
   const inScope=personScope===$('pdate').value+'|'+dept&&personLive;
   const records=(inScope?personLive.get(deliveryHistoryKey(wo()))||[]:[]).filter(x=>x.stage===dept);
   const saved=personSaved.get(deliveryHistoryKey(wo()));
+  const historyCount=personHistory?.get(personMatchKey(wo()))?.length||0;
   const cmp=planPersonComparison(saved?.[5],records);
   button.hidden=dept==='Delivery'||!wo();
-  button.textContent=!inScope?'Daily Person Work':!records.length?'Person Work · no entry':cmp.review?'Person Work · check '+cmp.total+' done':cmp.partial?'Person Work · qty incomplete':'Person Work · '+cmp.total+' done';
+  button.textContent=!inScope?'Daily Person Work':!records.length?(historyCount?'Person Work · '+historyCount+' across dates':'Person Work · no entry'):cmp.review?'Person Work · check '+cmp.total+' done':cmp.partial?'Person Work · qty incomplete':'Person Work · '+cmp.total+' done';
   button.classList.toggle('person-mismatch',cmp.review);
  };
  button.addEventListener('click',()=>{
   if(!wo())return;
-  $('flowSearch').value=wo();filterFlowRows();renderPersonLinks();
-  const details=$('pPersonDetails');details.open=true;details.scrollIntoView({block:'nearest'});
+  $('pMatchWO').value=wo();
+  const details=$('pPersonMatch');details.open=true;details.scrollIntoView({block:'nearest'});
+  void refreshPersonMatch();
  });
  row.querySelector('[data-key="wo"]').addEventListener('input',render);
  action.append(button);render();
@@ -254,6 +321,7 @@ async function loadPlan(){
   const saved=Array.isArray(stored[0]?.plan)?stored[0].plan:[];
   const fresh=people?.[0]?.payload;
   if(Array.isArray(fresh?.pending))state=fresh;
+  if(Array.isArray(fresh?.departmentWork)&&Array.isArray(fresh?.pending)){setPersonHistory(fresh);if($('pPersonMatch').open)renderMatchedPerson();}
   const dept=$('pdept').value, ready=autoRows(dept), old=new Map(saved.map(v=>[String(v[0]),v]));
   personLive=personIndex(fresh,chosenDate);personScope=chosenDate+'|'+dept;
   personSaved=new Map(saved.map(v=>[deliveryHistoryKey(v[0]),v]));
@@ -858,6 +926,12 @@ body{background:#f0f5f7;color:#183043}
 #pPersonDetails summary{cursor:pointer;font-weight:700}
 #pPersonRows{overflow:auto;max-height:315px}
 #pPersonRows table{min-width:520px}
+#pPersonMatch{padding:10px;background:#f2f8fb;scroll-margin-top:12px}
+#pPersonMatch summary{cursor:pointer;font-weight:750}
+#pPersonMatch form{margin-top:9px}
+#pPersonMatch .person-match-scroll{overflow:auto}
+#pPersonMatch table{min-width:450px}
+#pPersonMatch h4{margin:12px 0 5px}
 #planner .flow-person-link{background:#eaf4f6;color:#154d5a;border:1px solid #bcd9de}
 #planner .person-mismatch{background:#fff2cf;color:#6c4400;font-weight:700}
 #planner .flow-stages button{border-color:#cfdee4;color:#18384a;background:#edf6f7}
