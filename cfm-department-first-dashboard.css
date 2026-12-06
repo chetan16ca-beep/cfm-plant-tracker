@@ -29,3 +29,27 @@
 
 #cfmFrontShortcuts a[data-front-shortcut=store]{display:flex;align-items:center;justify-content:center;min-height:40px;border:1px solid #cbded3;border-radius:7px;background:#fff;color:#214e3b;font:750 12px system-ui;text-decoration:none;touch-action:manipulation}
 #cfmFrontShortcuts a[data-front-shortcut=store]:hover{background:#e5f4eb;border-color:#87b49c;color:#154e34}
+
+/* Replace the desktop rail after its accessible compact replacements mount. */
+body.cfm-compact-nav-ready #nav.nav{display:none!important}
+@media(min-width:761px){
+ html body.cfm-compact-nav-ready.cfm-forge>main{margin-left:0!important;width:100%!important;max-width:none!important}
+ body.cfm-compact-nav-ready:has(#view-dashboard.active) #cfmCompactHeaderNav{display:none}
+}
+@media(max-width:760px){#cfmCompactHeaderNav{display:none}}
+#cfmCompactHeaderNav{margin-left:6px;flex:none;color:#214e3b}
+#cfmFrontShortcuts .cfmCompactMore{grid-column:1/-1}
+.cfmCompactMore{position:relative;min-width:0}
+.cfmCompactMore>summary{box-sizing:border-box;min-height:38px;display:grid;place-items:center;list-style:none;cursor:pointer;border:1px solid #acc7bb;border-radius:7px;background:#edf6f1;color:#214e3b;font:750 12px system-ui;padding:6px 10px;white-space:nowrap}
+.cfmCompactMore>summary::-webkit-details-marker{display:none}
+.cfmCompactMore>summary::after{content:'▾';margin-left:5px;display:inline}
+.cfmCompactMore>summary{display:flex;align-items:center;justify-content:center}
+.cfmCompactMore[open]>summary::after{content:'▴'}
+.cfmCompactMoreList{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;background:#fff;border:1px solid #c0d7ca;border-radius:8px;padding:7px;margin-top:4px}
+.cfmCompactMore:not([open])>.cfmCompactMoreList{display:none}
+#cfmCompactHeaderNav .cfmCompactMoreList{position:absolute;z-index:999;right:0;top:100%;width:min(440px,85vw);box-shadow:0 8px 22px #1d48314a}
+#cfmCompactHeaderNav .cfmCompactMoreList button{border:1px solid #cbded3;border-radius:6px;background:#fff;color:#214e3b;padding:6px;font:700 11px system-ui;cursor:pointer}
+#cfmFrontShortcuts button[data-front-shortcut=print]{background:#edf6f1;color:#164e36}
+@media(max-width:540px){.cfmCompactMoreList{grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+@media(min-width:850px){#cfmFrontShortcuts{grid-template-columns:repeat(5,minmax(0,1fr))}#cfmFrontShortcuts .cfmCompactMore{grid-column:auto}#cfmFrontShortcuts .cfmCompactMoreList{position:absolute;right:0;top:100%;z-index:40;width:min(480px,75vw);box-shadow:0 8px 22px #1d48314a}}

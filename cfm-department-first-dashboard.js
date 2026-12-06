@@ -52,20 +52,58 @@ function mount(el){
  card.addEventListener('click',()=>go('pending'));
  strip.append(card);if(stock)strip.append(stock);nav.before(strip);
  const shortcuts=document.createElement('nav');shortcuts.id='cfmFrontShortcuts';shortcuts.setAttribute('aria-label','Dashboard shortcuts');
- shortcuts.innerHTML='<button type="button" data-front-shortcut="work" aria-controls="cfmPersonDashboard">Daily Person Work</button><button type="button" data-front-shortcut="orderControl" aria-haspopup="dialog">Order Control Center</button><button type="button" data-front-shortcut="departments">All Departments</button><a target="_top" href="./department-dashboard.html?rev=alert-history#cfmAlertHistory" data-front-shortcut="alertHistory">🔔 Notification History</a><a target="_top" href="./department-dashboard.html?rev=qty-check#cfmNextDayPlan" data-front-shortcut="qtyCheck">Qty Check</a><button type="button" data-front-shortcut="print">Print</button><a target="_top" href="./index.html?view=store&amp;rev=store-direct2" data-front-shortcut="store">Store</a><button type="button" data-front-shortcut="packing">Packing Slip</button><button type="button" data-front-shortcut="label">Label</button><button type="button" data-front-shortcut="srlLabel">SRL Label</button><button type="button" data-front-shortcut="active">Active SRL</button><button type="button" data-front-shortcut="cleaning">Cleaning SOPs</button><button type="button" data-front-shortcut="tools">More Tools</button><button type="button" data-front-shortcut="home" id="cfmFrontClose" hidden>Close Details</button>';
+ const daily=[
+  ['bill','Bill Request'],['challan','Challan'],['cut','Cutting Entry'],['packing','Packing Slip'],['label','Eagle Label'],['print','Print'],['work','Daily Person Work'],['po','PO / Work Order']
+ ];
+ const more=[
+  ['dashboard','Dashboard'],['pending','Pending Orders'],['store','Store / SRL'],['cut','Cutting Entry'],['search','Search'],['excel','Excel'],['docs','Documents'],['print','Print'],['backup','Backup'],['settings','Settings'],['alertHistory','Alerts'],['departments','All Departments'],['orderControl','Order Control Center'],['qtyCheck','Qty Check'],['srlLabel','SRL Label'],['active','Active SRL'],['cleaning','Cleaning SOPs']
+ ];
+ const buttons=list=>list.map(([key,label])=>'<button type="button" data-front-shortcut="'+key+'">'+label+'</button>').join('');
+ const menu=(name)=>'<details class="cfmCompactMore"><summary>'+name+'</summary><div class="cfmCompactMoreList">'+buttons(more)+'</div></details>';
+ shortcuts.innerHTML=buttons(daily)+menu('More Tools')+'<button type="button" data-front-shortcut="home" id="cfmFrontClose" hidden>Close Details</button>';
  strip.after(shortcuts);
- shortcuts.addEventListener('click',e=>{
-  const action=e.target.closest('[data-front-shortcut]')?.dataset.frontShortcut;if(!action)return;
+ const resumeDashboard=action=>{
+  if($('view-dashboard')?.classList.contains('active'))return true;
+  go('dashboard');
+  if($('view-dashboard')?.classList.contains('active'))return true;
+  return false;
+ };
+ const runShortcut=e=>{
+  const control=e.target.closest('[data-front-shortcut]'),action=control?.dataset.frontShortcut;if(!action)return;
+  const details=control.closest('details');if(details)details.open=false;
   const alert=$('cfmDeptFrontAlert');alert.textContent='';
   const pane=name=>root.querySelector('[data-cfm-open="'+name+'"]')?.click();
-  const launch=id=>{const control=$(id);if(control)control.click();else alert.textContent='This option is loading. Try again shortly.'};
-  if(action==='departments'||action==='tools'||action==='home'){pane(action);return;}
+  const launch=id=>{const target=$(id);if(target)target.click();else alert.textContent='This option is loading. Try again shortly.';};
+  const parentLaunch=id=>{let b;try{b=window.parent.document.getElementById(id);}catch(_){}if(b)b.click();else alert.textContent='This option is loading. Try again shortly.';};
+  const rootOnly=['departments','home','work','srlLabel','active'].includes(action);
+  if(rootOnly&&!resumeDashboard()){alert.textContent='Dashboard is loading. Try again shortly.';return;}
+  if(action==='dashboard'){go('dashboard');pane('home');return;}
+  if(['pending','search','excel','docs','backup','settings'].includes(action)){go(action);return;}
+  if(action==='departments'||action==='home'){pane(action);return;}
   if(action==='work'){
    const tab=root.querySelector('[data-cfm-open="work"]'),report=$('cfmPersonDashboard');
    if(!tab||!report){alert.textContent='Daily Person Work is loading. Try again shortly.';return;}
    tab.click();
    const entry=$('cfmEmpEntry');if(entry)entry.open=true;
    report.scrollIntoView({block:'start'});
+   return;
+  }
+  if(action==='alertHistory'||action==='qtyCheck'){
+   const page=action==='alertHistory'?'./department-dashboard.html?rev=alert-history#cfmAlertHistory':'./department-dashboard.html?rev=qty-check#cfmNextDayPlan';
+   window.top.location.assign(new URL(page,document.baseURI).href);return;
+  }
+  if(action==='po'){parentLaunch('cfmPOOpen');return;}
+  if(action==='bill'||action==='challan'){
+   go('docs');
+   const type=$('billRequestType'),form=$('billRequestPreview')?.closest('.bill-request-panel');
+   if(!type||!form){alert.textContent='Bill / Challan form is loading. Try again shortly.';return;}
+   type.value=action==='challan'?'CHALLAN':'BILL';type.dispatchEvent(new Event('change',{bubbles:true}));
+   requestAnimationFrame(()=>form.scrollIntoView({block:'start'}));return;
+  }
+  if(action==='cut'){
+   go('cutting');
+   const entry=$('view-cutting')?.querySelector('[onclick="openCuttingForm()"]');
+   if(entry)entry.click();else if(typeof window.openCuttingForm==='function')window.openCuttingForm();
    return;
   }
   if(action==='orderControl'){launch('ocOpen');return;}
@@ -77,9 +115,8 @@ function mount(el){
   if(action==='packing'){launch('packSlipOpen');return;}
   if(action==='label'){launch('woLabelLaunch');return;}
   if(action==='store'){
-   if(e.defaultPrevented||e.button>0||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;
-   try{if(window.parent.CFM_ERP_NAV?.openStoreNow())e.preventDefault();}catch(_){}
-   return;
+   try{if(window.parent.CFM_ERP_NAV?.openStoreNow())return;}catch(_){}
+   go('store');return;
   }
   if(action==='srlLabel'){
    go('store');
@@ -90,7 +127,16 @@ function mount(el){
    const sel=$('cfmStockDashFilter'),q=$('cfmStockDashQuery');if(sel){sel.value='open';sel.dispatchEvent(new Event('change',{bubbles:true}));}if(q){q.value='';q.dispatchEvent(new Event('input',{bubbles:true}));}
    pane('stock');
   }
- });
+ };
+ shortcuts.addEventListener('click',runShortcut);
+ const header=document.querySelector('header.topbar');
+ if(header){
+  const headerMenu=document.createElement('div');headerMenu.id='cfmCompactHeaderNav';headerMenu.innerHTML=menu('More Tools');
+  headerMenu.addEventListener('click',runShortcut);header.append(headerMenu);
+  document.body.classList.add('cfm-compact-nav-ready');
+ }
+ document.addEventListener('click',e=>{for(const el of document.querySelectorAll('.cfmCompactMore[open]'))if(!el.contains(e.target))el.open=false;});
+ document.addEventListener('keydown',e=>{if(e.key==='Escape')for(const el of document.querySelectorAll('.cfmCompactMore[open]')){el.open=false;el.querySelector('summary')?.focus();}});
  const jump=document.createElement('button');jump.type='button';jump.dataset.cfmOpen='departments';jump.textContent='Departments';nav.append(jump);
  const home=document.createElement('button');home.type='button';home.dataset.cfmOpen='home';home.textContent='Overview';nav.append(home);
  const feedback=document.createElement('p');feedback.id='cfmDeptFrontAlert';feedback.setAttribute('role','status');shortcuts.after(feedback);
