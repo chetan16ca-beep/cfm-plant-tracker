@@ -38,6 +38,16 @@ function paint(){
 }
 function onSnapshot(payload){lastPending=orderSummary(payload);cloudFailed=!lastPending;paint();}
 function fail(){cloudFailed=true;paint();}
+function ensurePersonMatchLink(report=$('cfmPersonDashboard')){
+ if(!report||report.querySelector('#cfmPersonMatchShortcut'))return;
+ const link=document.createElement('a');link.id='cfmPersonMatchShortcut';
+ link.href='./department-dashboard.html?rev=7797693#pMatchWO';
+ link.target='_blank';link.rel='noopener';
+ link.textContent='Person Entry Match · WO & Date';
+ link.style.cssText='display:inline-block;margin:6px 0 10px;padding:8px 12px;border-radius:7px;border:1px solid #b8d4c8;background:#eff8f3;color:#15513d;font-weight:750;text-decoration:none';
+ const title=report.querySelector('h2,h3,h4');
+ if(title)title.after(link);else report.prepend(link);
+}
 function mount(el){
  if(root)return;
  root=el;
@@ -85,7 +95,7 @@ function mount(el){
    if(!tab||!report){alert.textContent='Daily Person Work is loading. Try again shortly.';return;}
    tab.click();
    const entry=$('cfmEmpEntry');if(entry)entry.open=true;
-   report.scrollIntoView({block:'start'});
+   ensurePersonMatchLink(report);report.scrollIntoView({block:'start'});
    return;
   }
   if(action==='alertHistory'||action==='qtyCheck'){
@@ -190,6 +200,7 @@ function mount(el){
  paint();
 }
 function showPane(mode){
+ if(mode==='work')ensurePersonMatchLink();
  const b=$('cfmFrontClose');if(b)b.hidden=mode==='home';
  for(const el of root?.querySelectorAll('[data-front-shortcut],[data-cfm-jump]')||[])el.setAttribute('aria-pressed',String((el.dataset.frontShortcut||el.dataset.cfmJump)===(mode==='stock'?'active':mode)));
 }
