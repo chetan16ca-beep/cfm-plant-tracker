@@ -111,11 +111,17 @@ function personIndex(payload,date,allDates=false){
   if(token&&seen.has(token))continue;
   if(token)seen.add(token);
   if(!out.has(wo))out.set(wo,[]);
-  out.get(wo).push({wo:r.workNo,stage,date:String(r.date||''),name:r.person,sub:allDates?String(r.subDepartment||r.subStage||r.subProcess||'').trim():'',given:personQty(r.givenQty),done:personQty(r.doneQty)});
+  out.get(wo).push({wo:r.workNo,stage,date:String(r.date||''),name:r.person,sub:String(r.subDepartment||r.subStage||r.subProcess||'').trim(),given:personQty(r.givenQty),done:personQty(r.doneQty)});
  }
  return out;
 }
+function countsAsPersonDone(row){
+ if(!row.sub)return true;
+ const task=String(row.sub).trim().toLowerCase().replace(/[\u2010-\u2015]/g,'-').replace(/\s+/g,' ');
+ return row.stage==='Stitching'&&['complete cf bag - one stitching person','complete stitching (full pieces)'].includes(task);
+}
 function planPersonComparison(saved,entries){
+ entries=entries.filter(countsAsPersonDone);
  const q=personQty(saved),hasDone=entries.some(e=>e.done!==null);
  const total=hasDone?entries.reduce((sum,e)=>sum+(e.done??0),0):null;
  const partial=entries.some(e=>e.done===null);
@@ -139,8 +145,8 @@ function renderPersonLinks(){
  for(const row of personRows){const k=deliveryHistoryKey(row.wo)+'|'+row.stage;if(!groups.has(k))groups.set(k,[]);groups.get(k).push(row);}
  panel.innerHTML='<table><thead><tr><th>Work Order</th><th>Stage</th><th>Employee</th><th>Given</th><th>Done</th><th>Work Plan comparison</th></tr></thead><tbody>'+[...groups.values()].flatMap(group=>group.map((row,i)=>{
   const prior=personSaved.get(deliveryHistoryKey(row.wo)), cmp=planPersonComparison(prior?.[5],group);
-  const label=row.stage!==dept?'Separate stage':!prior?'No saved plan':cmp.total===null||cmp.partial?'Person qty incomplete':cmp.review?'Review: Plan '+prior[5]+' / Person '+cmp.total:'Matched: '+cmp.total;
-  return '<tr><td>'+esc(row.wo)+'</td><td>'+esc(row.stage)+'</td><td>'+esc(row.name)+'</td><td>'+esc(row.given??'—')+'</td><td>'+esc(row.done??'—')+'</td><td'+(cmp.review&&row.stage===dept?' class="person-mismatch"':'')+'>'+esc(i===0?label:'')+'</td></tr>';
+  const label=row.stage!==dept?'Separate stage':!group.some(countsAsPersonDone)?'Sub-stage record only':!prior?'No saved plan':cmp.total===null||cmp.partial?'Person qty incomplete':cmp.review?'Review: Plan '+prior[5]+' / Person '+cmp.total:'Matched: '+cmp.total;
+  return '<tr><td>'+esc(row.wo)+'</td><td>'+esc(row.stage+(row.sub?' / '+row.sub:''))+'</td><td>'+esc(row.name)+'</td><td>'+esc(row.given??'—')+'</td><td>'+esc(row.done??'—')+'</td><td'+(cmp.review&&row.stage===dept?' class="person-mismatch"':'')+'>'+esc(i===0?label:'')+'</td></tr>';
  })).join('')+'</tbody></table>';
 }
 
@@ -179,7 +185,8 @@ function renderMatchedPerson(){
  note.textContent=(orderRow?.workNo||history[0]?.wo||$('pMatchWO').value)+' · Order Qty: '+(order??'—')+' · '+history.length+' saved person '+(history.length===1?'entry':'entries')+' (all dates).';
  const td=v=>'<td>'+esc(v)+'</td>';
  const summaries=workSummaryStages.map(stage=>{
-   const summary=personStageSummary(history.filter(x=>x.stage===stage&&!x.sub),order);
+   const details=history.filter(x=>x.stage===stage), whole=details.filter(countsAsPersonDone);
+   const summary=details.length&&!whole.length?{done:'—',left:'—',note:'Sub-stage records only'}:personStageSummary(whole,order);
    return '<tr>'+[stage,summary.done,summary.left,summary.note].map(td).join('')+'</tr>';
  }).join('');
  const logs=history.map(r=>'<tr>'+[r.date||'Date not recorded',r.stage+(r.sub?' / '+r.sub:''),r.name,r.given??'—',r.done??'—'].map(td).join('')+'</tr>').join('');
@@ -213,7 +220,7 @@ function addPersonBadge(row,action){
   const historyCount=personHistory?.get(personMatchKey(wo()))?.length||0;
   const cmp=planPersonComparison(saved?.[5],records);
   button.hidden=dept==='Delivery'||!wo();
-  button.textContent=!inScope?'Daily Person Work':!records.length?(historyCount?'Person Work · '+historyCount+' across dates':'Person Work · no entry'):cmp.review?'Person Work · check '+cmp.total+' done':cmp.partial?'Person Work · qty incomplete':'Person Work · '+cmp.total+' done';
+  button.textContent=!inScope?'Daily Person Work':!records.length?(historyCount?'Person Work · '+historyCount+' across dates':'Person Work · no entry'):cmp.review?'Person Work · check '+cmp.total+' done':cmp.total===null&&!records.some(countsAsPersonDone)?'Person Work · sub-stage only':cmp.partial?'Person Work · qty incomplete':'Person Work · '+cmp.total+' done';
   button.classList.toggle('person-mismatch',cmp.review);
  };
  button.addEventListener('click',()=>{
