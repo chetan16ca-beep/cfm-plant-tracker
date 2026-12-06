@@ -33,6 +33,70 @@ function mount(){
  $('rpAll').onclick=()=>{$('rpFrom').value='';$('rpTo').value='';counts()};for(const id of ['rpFrom','rpTo','rpUnknown',...specs.map(s=>'rp-'+s.id)])$(id).onchange=counts;
  $('rpPrint').onclick=()=>{const f=filters(),ids=selected();if(!snap||!ids.length){$('rpStatus').textContent='Select at least one report';return}if(f.from&&f.to&&f.from>f.to){$('rpStatus').textContent='From date must be before To date';return}const w=window.open('','_blank');if(!w){$('rpStatus').textContent='Allow pop-ups to open print preview.';return}try{w.document.open();w.document.write(render(snap,ids,f.from,f.to,f.unknown));w.document.close();$('rpStatus').textContent='Print preview opened · use Print / Save PDF'}catch(e){w.close();$('rpStatus').textContent=e.message}};
 }
-window.CFM_REPORT_PRINT_V452={specs,selectRows,render};
-if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount);else mount();let n=0;const timer=setInterval(()=>{mount();if($('rpOpen')||++n>120)clearInterval(timer)},500);
+
+/* Approved print chooser: keep original handlers and archived print destinations. */
+function mountApprovedPrintChooser(){
+ const dialog=$('cfmUnifiedPrintCenter'),main=dialog?.querySelector('main');
+ if(!main||dialog.dataset.approvedChooser==='1')return !!main;
+ const sections=main.querySelectorAll(':scope > section'),status=$('cfmPrintMenuStatus');
+ if(sections.length<2||!status)return false;
+ const approved=document.createElement('div');approved.className='cfmPrintApprovedCaption';
+ approved.innerHTML='<b>New / Current Prints</b><p>Choose a format to open its preview or print screen.</p>';
+ const styles=document.createElement('style');styles.textContent='#cfmUnifiedPrintCenter .cfmPrintApprovedCaption{padding:8px 10px;background:#eef6f2;border:1px solid #c9ded5;border-radius:8px;margin:0 0 12px;color:#154b39}#cfmUnifiedPrintCenter .cfmPrintOld{margin-top:13px;border:1px solid #cbdad3;border-radius:8px;padding:8px 10px}#cfmUnifiedPrintCenter .cfmPrintOld summary{cursor:pointer;font-weight:750}#cfmUnifiedPrintCenter .cfmPrintOld .cfmPrintGrid{margin-top:8px}#cfmUnifiedPrintCenter .cfmPrintOld p{margin:6px 0}';
+ dialog.prepend(styles);main.prepend(approved);
+ const button=(action,label,note)=>{const b=document.createElement('button');b.type='button';b.dataset.approvedPrint=action;b.textContent=label;const detail=document.createElement('small');detail.textContent=note;b.append(detail);return b};
+ const prod=sections[0].querySelector('.cfmPrintGrid'),packing=sections[1].querySelector('.cfmPrintGrid');
+ if(!prod||!packing)return false;
+ prod.append(button('pending','Party-wise Pending Cutting','All parties · A4 cutting balance'),button('batch','Saved Batch Report','Review a saved report, then print A4'));
+ packing.append(button('packing-label','Packing Label · 4 × 4','Select WO / slip to preview the label'),button('srl','Store SRL Labels','Choose serials · 6 labels per A4'));
+ const support=document.createElement('section');support.innerHTML='<h3>Registers &amp; SOPs</h3><div class="cfmPrintGrid"></div>';
+ const reports=packing.querySelector('[data-print-action="reports"]');
+ if(reports){reports.removeAttribute('data-print-action');reports.dataset.approvedPrint='current-registers';reports.innerHTML='Daily &amp; Cutting Registers<small>Recorded entries · select date range</small>';support.querySelector('.cfmPrintGrid').append(reports);}
+ support.querySelector('.cfmPrintGrid').append(button('cleaning','Daily Cleaning SOP','Open the existing cleaning checklist prints'));
+ main.insertBefore(support,status);
+ const legacy=document.createElement('details');legacy.className='cfmPrintOld';legacy.innerHTML='<summary>Old Prints</summary><p>Previous print layouts and historical reprints. Review-only reports are not production proof.</p><div class="cfmPrintGrid"></div>';
+ legacy.querySelector('.cfmPrintGrid').append(button('old-screen','Original Print Screen','All previous print shortcuts and formats'),button('old-registers','Reconstructed Reports','Daily Person / Batch · review only'),button('old-packing','Old Packing Slip Reprints','Local saved slips · reprint without dispatching'));
+ main.insertBefore(legacy,status);
+ dialog.addEventListener('close',()=>{legacy.open=false});
+ const get=selector=>{const el=document.querySelector(selector);if(!el)throw Error('Print tool is still loading. Try again.');return el};
+ const go=key=>{if(typeof window.showView==='function')window.showView(key);else get('#nav [data-view="'+key+'"]').click()};
+ const closeAnd=fn=>{dialog.close();fn()};
+ function registerSet(ids){
+  const launcher=get('#rpOpen');
+  for(const s of specs){const inp=$('rp-'+s.id);if(inp)inp.checked=ids.includes(s.id);}
+  closeAnd(()=>launcher.click());
+ }
+ dialog.addEventListener('click',e=>{
+  const action=e.target.closest('[data-approved-print]')?.dataset.approvedPrint;if(!action)return;
+  status.textContent='';
+  try{
+   if(action==='current-registers'){registerSet(['actual','cutting']);return;}
+   if(action==='old-registers'){registerSet(['person','batch']);return;}
+   if(action==='old-screen'){closeAnd(()=>go('print'));return;}
+   if(action==='pending'){
+    const target=get('#cfm400PrintAll');
+    if(target.disabled)throw Error('Pending Cutting has not loaded verified quantities yet.');
+    closeAnd(()=>target.click());return;
+   }
+   if(action==='packing-label'){
+    const target=get('#packSlipOpen');closeAnd(()=>{target.click();requestAnimationFrame(()=>$('cfmPackingLabelPreviewV404')?.focus({preventScroll:false}));});return;
+   }
+   if(action==='srl'){
+    const target=document.querySelector('[data-front-shortcut="srlLabel"]');
+    closeAnd(()=>{if(target)target.click();else go('store')});return;
+   }
+   if(action==='cleaning'){
+    if(typeof window.cfmOpenCleaningSopToday!=='function')throw Error('Cleaning SOPs are still loading. Try again.');
+    closeAnd(()=>window.cfmOpenCleaningSopToday());return;
+   }
+   const dest=action==='old-packing'?'#cfm402OldHistoryButton':action==='batch'?'#cfmBatchSavedPrint306':'';
+   if(dest){const target=get(dest);closeAnd(()=>target.click());}
+  }catch(err){status.textContent=err.message;}
+ });
+ dialog.dataset.approvedChooser='1';
+ return true;
+}
+
+window.CFM_REPORT_PRINT_V452={specs,selectRows,render,mountApprovedPrintChooser};
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount);else mount();let n=0;const timer=setInterval(()=>{mount();if(($('rpOpen')&&mountApprovedPrintChooser())||++n>120)clearInterval(timer)},500);
 })();
