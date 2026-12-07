@@ -366,10 +366,17 @@ const stockRegisterCss=`
 `;
 
 /* CFM stock register: same cloud rows and cutting calculation as Store. */
-const rollHeaders=['SRL No.','Open Date','Cloth Code','EFPPL Code','Description','W (in)','Mtr','Short','Open Work No.','Close SRL No.','Close Date'];
+const rollHeaders=['SRL No.','Open Date','Cloth Code','EFPPL Code','Description','W (in)','Mtr','Short','Open Work No.','Close Work No.','Close Date'];
 const registerDate=value=>S(value).match(/^\d{4}-\d{2}-\d{2}(?=$|T)/)?.[0]||'';
 function registerRows(payload){
- const norms=new Map(),firstCut=new Map(),usedSerials=new Set();
+ const norms=new Map(),firstCut=new Map(),usedSerials=new Set(),archive=new Map();
+ // The imported Open/Close register retains exact work refs; it is not part of the Cloud stock payload.
+ for(const row of (Array.isArray(payload.srlOpenClose)?payload.srlOpenClose:(typeof state!=='undefined'&&Array.isArray(state.srlOpenClose)?state.srlOpenClose:[]))){
+  const id=norm(row?.srlNo);if(!id)continue;
+  const ref={openWork:S(row.openingWorkNo),closeWork:S(row.closingWorkNo),closeDate:registerDate(row.closingDate)};
+  if(!archive.has(id))archive.set(id,ref);
+  else if(JSON.stringify(archive.get(id))!==JSON.stringify(ref))archive.set(id,null);
+ }
  for(const c of payload.cutting){
   const key=norm(c?.srlNo),dt=registerDate(c?.date||c?.cutDate),wo=S(c?.workNo);
   if(!key||key==='W'||c.wastage||c._redPenPendingStock===true)continue;
@@ -384,14 +391,16 @@ function registerRows(payload){
   const status=blocked||d.badge==='review'||qty===null
     ?'Verify':qty===0?'Closed':qty<=10?'Low':'Open';
   const used=d.included&&qty!==null?physicalStockPostCountUsed(r,payload):null;
+  const old=archive.get(norm(d.serial)),closeDate=registerDate(r.closeDate||r.closingDate);
+  const validArchiveClose=old?.closeDate&&(!closeDate||old.closeDate===closeDate);
   const historicUsed=S(r.excelLiveBalanceMtr)!==''&&S(r.openingMtr)!==''&&Number(r.openingMtr)>Number(r.excelLiveBalanceMtr)+0.001;
   const unused=['Open','Low'].includes(status)&&used===0&&!historicUsed&&!usedSerials.has(norm(d.serial));
   return {...d,status,unused,reason:d.status,party:S(r.party||r.supplier||r.vendor),used,
     shortage:used===null?null:Math.max(0,used-physicalStockBaseline(r)),
-    openDate:registerDate(r.entryDate||r.openingDate),closeDate:status==='Closed'?registerDate(r.closeDate||r.closingDate):'',
+    openDate:registerDate(r.entryDate||r.openingDate),closeDate:status==='Closed'?(closeDate||(validArchiveClose?old.closeDate:'')):'',
     clothCode:S(r.quality||d.cloth),efpplCode:S(r.efpplCode||r.clothRateCode),description:S(r.description),
-    openWork:S(r.openWorkNo||r.openingWorkNo||r.assignedWorkNo||firstCut.get(norm(d.serial))?.wo),
-    closeSrl:status==='Closed'?S(r.closeSrlNo||r.closingSrlNo||d.serial):'',
+    openWork:S(r.openWorkNo||r.openingWorkNo||r.assignedWorkNo||old?.openWork||firstCut.get(norm(d.serial))?.wo),
+    closeWork:status==='Closed'?S(r.closeWorkNo||r.closingWorkNo||(validArchiveClose?old.closeWork:'')):'',
     manual:Array.isArray(r._stockManualLedger)?r._stockManualLedger:[]};
  });
 }
@@ -537,7 +546,7 @@ function openFullStockRegister(){
    (!el('efppl').value||el('efppl').value===r.efpplCode)&&
    (!el('open-date').value||el('open-date').value===r.openDate)&&
    (!el('close-date').value||el('close-date').value===r.closeDate)&&
-   q.split(/\s+/).every(part=>norm([r.serial,r.clothCode,r.description,r.party,r.efpplCode,r.width,r.openWork,r.closeSrl].join(' ')).includes(part)));}
+   q.split(/\s+/).every(part=>norm([r.serial,r.clothCode,r.description,r.party,r.efpplCode,r.width,r.openWork,r.closeWork].join(' ')).includes(part)));}
  function chooseView(next){
   if(busy)return;view=next;el('form').hidden=true;
   el('matrix-view').setAttribute('aria-pressed',String(view==='matrix'));el('roll-view').setAttribute('aria-pressed',String(view==='rolls'));
@@ -568,7 +577,7 @@ function openFullStockRegister(){
    return '<tr data-status="'+r.status.toLowerCase()+'"><td><strong>'+esc(r.serial)+'</strong>'+tag+action+'</td>'+
     cell(date(r.openDate))+cell(r.clothCode)+cell(r.efpplCode)+cell(r.description)+cell(r.width)+
     '<td><b>'+fm(r.qty)+'</b>'+(r.badge==='estimate'?'<small>Estimated</small>':'')+caution+'</td>'+
-    cell(r.shortage==null?'—':fm(r.shortage))+cell(r.openWork)+cell(r.closeSrl)+cell(date(r.closeDate))+'</tr>';
+    cell(r.shortage==null?'—':fm(r.shortage))+cell(r.openWork)+cell(r.closeWork)+cell(date(r.closeDate))+'</tr>';
   }).join('');
  }
  function counts(rows=data){
