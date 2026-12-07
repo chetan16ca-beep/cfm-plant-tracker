@@ -393,14 +393,17 @@ function stockAdjustment(payload,srl,delta,reason,id,at,by){
     throw Error('Verify the roll and its baseline in Store before adjusting.');
  const raw=Number(r[key]??r.openingMtr), used=physicalStockPostCountUsed(r,payload), before=raw-used;
  if(!Number.isFinite(before)||before < -1e-7)throw Error('Existing meter difference needs physical verification first.');
+ // An input equal to the entire displayed balance closes exactly. Cutting can
+ // have sub-cent fractions, but the form only exposes two decimal places.
+ const fullClose=delta<0&&Math.round(Math.max(0,before)*100)===Math.round(-delta*100);
  const next=before+delta;
- if(next<-1e-7)throw Error('Minus cannot exceed current balance.');
+ if(next<-1e-7&&!fullClose)throw Error('Minus cannot exceed current balance.');
  if(!Object.hasOwn(r,'_stockManualOriginalBaselineMtr'))r._stockManualOriginalBaselineMtr=raw;
- r[key]=Math.abs(next)<1e-7?used:raw+delta;
+ r[key]=fullClose||Math.abs(next)<1e-7?used:raw+delta;
  const after=srlBalance(r,payload);
  if(after===0){r.status='CLOSED';r.closeDate=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(at));r._autoClosed=true;}
  else if(r._autoClosed){r.status='OPEN';r.closeDate='';r._autoClosed=false;}
- const entry={id,at,by,delta,reason:S(reason),before:Math.max(before,0),after};
+ const entry={id,at,by,delta:fullClose?-before:delta,reason:S(reason),before:Math.max(before,0),after};
  r._stockManualLedger=[...log,entry];r.updatedAt=at;r.updatedBy=by;
  return entry;
 }
