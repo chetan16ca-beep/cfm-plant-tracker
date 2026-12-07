@@ -366,15 +366,28 @@ const stockRegisterCss=`
 `;
 
 /* CFM stock register: same cloud rows and cutting calculation as Store. */
+const rollHeaders=['SRL No.','Open Date','Cloth Code','EFPPL Code','Description','W (in)','Mtr','Short','Open Work No.','Close SRL No.','Close Date'];
+const registerDate=value=>S(value).match(/^\d{4}-\d{2}-\d{2}(?=$|T)/)?.[0]||'';
 function registerRows(payload){
- const norms=new Map();
+ const norms=new Map(),firstCut=new Map();
+ for(const c of payload.cutting){
+  const key=norm(c?.srlNo),dt=registerDate(c?.date||c?.cutDate),wo=S(c?.workNo);
+  if(!key||!dt||!wo||c.wastage||!(cuttingUsedMtr(c,payload)>0))continue;
+  if(!firstCut.has(key)||dt<firstCut.get(key).dt)firstCut.set(key,{dt,wo});
+ }
  for(const r of payload.store){const k=norm(r?.srlNo);if(k&&!norms.has(k))norms.set(k,r);}
  return window.CFM_LIVE_STOCK_DASH.readRows(payload).map(d=>{
   const r=norms.get(norm(d.serial));const blocked=['HOLD','BLOCKED','RESERVED'].includes(norm(r.status||r.excelTrackerStatus));
   const qty=d.qty;
   const status=blocked||d.badge==='review'||qty===null
     ?'Verify':qty===0?'Closed':qty<=10?'Low':'Open';
-  return {...d,status,reason:d.status,party:S(r.party||r.supplier||r.vendor),used:d.included&&qty!==null?physicalStockPostCountUsed(r,payload):null,
+  const used=d.included&&qty!==null?physicalStockPostCountUsed(r,payload):null;
+  return {...d,status,reason:d.status,party:S(r.party||r.supplier||r.vendor),used,
+    shortage:used===null?null:Math.max(0,used-physicalStockBaseline(r)),
+    openDate:registerDate(r.entryDate||r.openingDate),closeDate:status==='Closed'?registerDate(r.closeDate||r.closingDate):'',
+    clothCode:S(r.quality||d.cloth),efpplCode:S(r.efpplCode||r.clothRateCode),description:S(r.description),
+    openWork:S(r.openWorkNo||r.openingWorkNo||r.assignedWorkNo||firstCut.get(norm(d.serial))?.wo),
+    closeSrl:status==='Closed'?S(r.closeSrlNo||r.closingSrlNo||d.serial):'',
     manual:Array.isArray(r._stockManualLedger)?r._stockManualLedger:[]};
  });
 }
@@ -478,25 +491,44 @@ function openFullStockRegister(){
  #cfmFullStockRegister .cm-table .cm-low{background:#fff3dc;color:#854b07}
  #cfmFullStockRegister .cm-table small{display:block;color:#556476;font-size:10px}
  #cfmFullStockRegister .cm-table tfoot th,#cfmFullStockRegister .cm-table tfoot td{background:#eaf4f2;font-weight:700}
+ #cfmFullStockRegister .sr-rolls{max-height:54vh;overflow:auto;isolation:isolate;border:1px solid #d7e4e4;border-radius:8px}
+ #cfmFullStockRegister .sr-table{min-width:1080px;width:100%;text-align:left;border-collapse:separate;border-spacing:0;font:12px system-ui;color:#20333b}
+ #cfmFullStockRegister .sr-table th,#cfmFullStockRegister .sr-table td{padding:7px 8px;border-bottom:1px solid #dbe4e7;vertical-align:top}
+ #cfmFullStockRegister .sr-table thead th{position:sticky;top:0;background:#173c43;color:white;z-index:2;white-space:nowrap}
+ #cfmFullStockRegister .sr-table tr[data-status=open]{--row:#eef7f4}
+ #cfmFullStockRegister .sr-table tr[data-status=low]{--row:#fff4e1}
+ #cfmFullStockRegister .sr-table tr[data-status=closed]{--row:#edf0f5}
+ #cfmFullStockRegister .sr-table tr[data-status=verify]{--row:#f9f6f2}
+ #cfmFullStockRegister .sr-table td{background:var(--row,#fff)}
+ #cfmFullStockRegister .sr-table td:first-child{position:sticky;left:0;z-index:1;white-space:nowrap}
+ #cfmFullStockRegister .sr-table th:first-child{left:0;z-index:3}
+ #cfmFullStockRegister .sr-table td:nth-child(5){min-width:132px;overflow-wrap:anywhere}
+ #cfmFullStockRegister .sr-table td:not(:nth-child(5)){white-space:nowrap}
+ #cfmFullStockRegister .sr-table small{display:block;color:#475862}
+ #cfmFullStockRegister .sr-table button{margin-top:4px;font-size:11px}
  `;dlg.append(matrixStyle);
- dlg.style.cssText='box-sizing:border-box;width:min(96vw,1000px);max-height:90vh;border:1px solid #d5e2ed;border-radius:14px;padding:14px;color:#142c46;background:#fff';
- dlg.insertAdjacentHTML('beforeend','<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h2>Stock Register</h2><button type="button" class="btn" data-sr="close">Close</button></div>'+
+ dlg.style.cssText='box-sizing:border-box;width:min(97vw,1450px);max-height:90vh;border:1px solid #d5e2ed;border-radius:14px;padding:14px;color:#142c46;background:#fff';
+ dlg.insertAdjacentHTML('beforeend','<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h2>SRL Stock Register</h2><div class="cm-bar"><button type="button" class="btn btn-primary" data-sr="new">+ New SRL</button><button type="button" class="btn" data-sr="close">Close</button></div></div>'+
  '<p data-sr="summary" aria-live="polite">Reading Cloud stock…</p>'+
- '<div class="cm-bar" aria-label="Register view"><button type="button" class="btn btn-sm cm-view" data-sr="matrix-view" aria-pressed="true">Cloth &amp; Width Matrix</button><button type="button" class="btn btn-sm cm-view" data-sr="roll-view" aria-pressed="false">SRL List / Adjust</button></div>'+
- '<div class="cm-toolbar"><label>Supplier<select data-sr="party"><option value="">All suppliers</option></select></label><label>Width<select data-sr="width"><option value="">All widths</option></select></label><button type="button" class="btn btn-sm" data-sr="reset">Clear filters</button><span data-sr="scope" role="status"></span></div>'+
- '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><input type="search" data-sr="query" aria-label="Search stock" placeholder="SRL, cloth, party or width"><select data-sr="filter" aria-label="Stock status"><option>All</option><option selected>Available</option><option>Open</option><option>Low</option><option>Closed</option><option>Verify</option></select><button class="btn btn-sm" data-sr="refresh">Refresh</button><button class="btn btn-sm" data-sr="print" disabled>Print A4</button></div>'+
- '<p><small>Auto +: new SRL receipt. Auto −: saved cutting meters. Low: above 0 through 10 m. Verify rows do not count as open or closed.</small></p>'+
+ '<div class="cm-bar" aria-label="Register view"><button type="button" class="btn btn-sm cm-view" data-sr="matrix-view" aria-pressed="false">Cloth &amp; Width Matrix</button><button type="button" class="btn btn-sm cm-view" data-sr="roll-view" aria-pressed="true">SRL List / Adjust</button></div>'+
+ '<div class="cm-toolbar"><label>Supplier<select data-sr="party"><option value="">All suppliers</option></select></label><label>Width<select data-sr="width"><option value="">All widths</option></select></label><label>Cloth Code<select data-sr="cloth"><option value="">All cloth codes</option></select></label><label>EFPPL Code<select data-sr="efppl"><option value="">All EFPPL codes</option></select></label><label>Open Date<input type="date" data-sr="open-date"></label><label>Close Date<input type="date" data-sr="close-date"></label><button type="button" class="btn btn-sm" data-sr="reset">Clear filters</button><span data-sr="scope" role="status"></span></div>'+
+ '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><input type="search" data-sr="query" aria-label="Search stock" placeholder="Search SRL, code, description or work no."><select data-sr="filter" aria-label="Stock status"><option selected>All</option><option>Available</option><option>Open</option><option>Low</option><option>Closed</option><option>Verify</option></select><button class="btn btn-sm" data-sr="refresh">Refresh</button><button class="btn btn-sm" data-sr="print" disabled>Print A4</button></div>'+
+ '<p><small>Auto +: new SRL receipt. Auto −: saved cutting meters. Low: above 0 through 10 m. Short = recorded cutting exceeds the stock baseline. Verify rows are excluded from available stock.</small></p>'+
  '<form data-sr="form" hidden style="border:1px solid #cad7e5;padding:8px;margin:8px 0"><strong data-sr="target"></strong> <select data-sr="direction" aria-label="Adjustment direction"><option value="1">+ Add meter</option><option value="-1">− Deduct meter</option></select> <input type="number" min="0.01" max="10000" step="0.01" required placeholder="Meter" aria-label="Meter" data-sr="meter" style="width:90px"> <input required maxlength="140" placeholder="Reason" aria-label="Reason" data-sr="reason"> <button class="btn btn-sm" data-sr="save">Save adjustment</button><div data-sr="audit"></div></form>'+
- '<p data-sr="message" role="status"></p><section data-sr="matrix"><p><small>Tap a meter cell to open matching SRLs. Amber = includes a low-stock roll. Estimated stock is marked.</small></p><div class="cm-scroll" data-sr="matrix-table"></div></section><div data-sr="rolls" style="overflow:auto" hidden><table style="width:100%;text-align:left;border-collapse:collapse"><thead><tr><th>SRL</th><th>Cloth / Party</th><th>Width</th><th>Auto used m</th><th>Balance m</th><th>Status</th><th></th></tr></thead><tbody data-sr="rows"></tbody></table></div>');
+ '<p data-sr="message" role="status"></p><section data-sr="matrix"><p><small>Tap a meter cell to open matching SRLs. Amber = includes a low-stock roll. Estimated stock is marked.</small></p><div class="cm-scroll" data-sr="matrix-table"></div></section><div data-sr="rolls" class="sr-rolls"><table class="sr-table" aria-label="Roll-wise stock register"><thead><tr>'+rollHeaders.map(h=>'<th scope="col">'+h+'</th>').join('')+'</tr></thead><tbody data-sr="rows"></tbody></table></div>');
  const el=k=>dlg.querySelector('[data-sr="'+k+'"]');
- let data=[],readAt='',target='',op='',busy=false,reading=false,fresh=false,view='matrix',drillQ='',drillW='',shownMatrix=null;
+ let data=[],readAt='',target='',op='',busy=false,reading=false,fresh=false,view='rolls',drillQ='',drillW='',shownMatrix=null;
  const fm=n=>n==null?'—':stockFmt.format(n);
  function filtered(){const q=norm(el('query').value),f=el('filter').value;
   return data.filter(r=>(f==='All'||(f==='Available'?['Open','Low'].includes(r.status):r.status===f))&&
    (!el('party').value||el('party').value===(r.party||'Not set'))&&
    (!el('width').value||el('width').value===stockMatrixWidth(r))&&
    (!drillQ||drillQ===stockMatrixQuality(r))&&(!drillW||drillW===stockMatrixWidth(r))&&
-   norm([r.serial,r.cloth,r.party,r.code,r.width].join(' ')).includes(q));}
+   (!el('cloth').value||el('cloth').value===r.clothCode)&&
+   (!el('efppl').value||el('efppl').value===r.efpplCode)&&
+   (!el('open-date').value||el('open-date').value===r.openDate)&&
+   (!el('close-date').value||el('close-date').value===r.closeDate)&&
+   q.split(/\s+/).every(part=>norm([r.serial,r.clothCode,r.description,r.party,r.efpplCode,r.width,r.openWork,r.closeSrl].join(' ')).includes(part)));}
  function chooseView(next){
   if(busy)return;view=next;el('form').hidden=true;
   el('matrix-view').setAttribute('aria-pressed',String(view==='matrix'));el('roll-view').setAttribute('aria-pressed',String(view==='rolls'));
@@ -519,7 +551,15 @@ function openFullStockRegister(){
   if(values.includes(prev))ctrl.value=prev;
  }
  function markup(rows,interactive){
-  return rows.map(r=>'<tr style="border-bottom:1px solid #e5eaf0"><td>'+esc(r.serial)+'</td><td>'+esc(r.cloth)+(r.party?'<br><small>'+esc(r.party)+'</small>':'')+'</td><td>'+esc(r.width)+'</td><td>'+fm(r.used)+'</td><td><b>'+fm(r.qty)+'</b>'+(r.badge==='estimate'?'<br><small>Estimated</small>':'')+'</td><td>'+esc(r.status)+(r.status==='Verify'?'<br><small>'+esc(r.reason)+'</small>':'')+'</td>'+(interactive?'<td>'+(fresh&&r.status!=='Verify'?'<button type="button" class="btn btn-sm" data-sr-adjust="'+esc(r.serial)+'">'+(r.manual.length?'Adjust / log':'+ / −')+'</button>':'')+'</td>':'')+'</tr>').join('');
+  const cell=v=>'<td>'+esc(v||'—')+'</td>',date=v=>v?dateCaption(v):'—';
+  return rows.map(r=>{
+   const action=interactive&&fresh&&r.status!=='Verify'?'<br><button type="button" class="btn btn-sm" data-sr-adjust="'+esc(r.serial)+'">'+(r.manual.length?'Adjust / log':'+ / −')+'</button>':'';
+   const caution=r.status==='Verify'?'<small>'+esc(r.reason)+'</small>':'';
+   return '<tr data-status="'+r.status.toLowerCase()+'"><td><strong>'+esc(r.serial)+'</strong><small>'+esc(r.status)+'</small>'+action+'</td>'+
+    cell(date(r.openDate))+cell(r.clothCode)+cell(r.efpplCode)+cell(r.description)+cell(r.width)+
+    '<td><b>'+fm(r.qty)+'</b>'+(r.badge==='estimate'?'<small>Estimated</small>':'')+caution+'</td>'+
+    cell(r.shortage==null?'—':fm(r.shortage))+cell(r.openWork)+cell(r.closeSrl)+cell(date(r.closeDate))+'</tr>';
+  }).join('');
  }
  function counts(){
   const open=data.filter(r=>r.status==='Open'||r.status==='Low'),low=open.filter(r=>r.status==='Low');
@@ -537,7 +577,7 @@ function openFullStockRegister(){
    el('matrix-table').innerHTML=shownMatrix.grand.rolls?matrixHTML(shownMatrix,true):'<p style="padding:0 10px">No available rolls match these filters.</p>';
    el('scope').textContent=shownMatrix.grand.rolls+' rolls · '+fm(shownMatrix.grand.qty)+' m'+(shownMatrix.grand.estimated?' · '+shownMatrix.grand.estimated+' estimated rolls':'');
   }else{
-   el('rows').innerHTML=markup(matches,true)||'<tr><td colspan="7">No matching rows</td></tr>';
+   el('rows').innerHTML=markup(matches,true)||'<tr><td colspan="11">No matching rows</td></tr>';
    el('scope').textContent=matches.length+' rolls'+(drillQ?' · '+drillQ:'')+(drillW?' · '+drillW+' in':'');
   }
  }
@@ -554,18 +594,21 @@ function openFullStockRegister(){
    data=registerRows(result.payload);readAt=new Date().toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+' IST';fresh=true;
    options(el('party'),data.map(r=>r.party||'Not set'),'All suppliers');
    options(el('width'),data.map(stockMatrixWidth),'All widths');
+   options(el('cloth'),data.map(r=>r.clothCode).filter(Boolean),'All cloth codes');
+   options(el('efppl'),data.map(r=>r.efpplCode).filter(Boolean),'All EFPPL codes');
    showAudit();
   }catch(_){fresh=false;el('message').textContent='Cloud stock unavailable. Refresh before adjusting or printing.';}
   finally{reading=false;el('refresh').disabled=false;paint();}
  };
  el('close').onclick=()=>{if(!busy)dlg.close();};
+ el('new').onclick=()=>{if(!busy&&typeof window.openStoreForm==='function'){dlg.close();window.openStoreForm();}};
  dlg.addEventListener('cancel',e=>{if(busy)e.preventDefault();});
  el('refresh').onclick=()=>{el('message').textContent='';dlg.refreshStock();};
- el('query').oninput=el('party').onchange=el('width').onchange=paint;
+ el('query').oninput=el('party').onchange=el('width').onchange=el('cloth').onchange=el('efppl').onchange=el('open-date').onchange=el('close-date').onchange=paint;
  el('filter').onchange=()=>{if(['Closed','Verify'].includes(el('filter').value)&&view==='matrix')chooseView('rolls');else paint();};
  el('matrix-view').onclick=()=>chooseView('matrix');
  el('roll-view').onclick=()=>{drillQ='';drillW='';chooseView('rolls');};
- el('reset').onclick=()=>{el('query').value='';el('party').value='';el('width').value='';el('filter').value=view==='matrix'?'Available':'All';drillQ='';drillW='';el('form').hidden=true;paint();};
+ el('reset').onclick=()=>{for(const id of ['query','party','width','cloth','efppl','open-date','close-date'])el(id).value='';el('filter').value=view==='matrix'?'Available':'All';drillQ='';drillW='';el('form').hidden=true;paint();};
  el('matrix-table').onclick=e=>{
   const b=e.target.closest('button[data-cm-q]');if(!b)return;
   drillQ=b.dataset.cmQ;drillW=b.dataset.cmW;chooseView('rolls');
@@ -603,14 +646,30 @@ function openFullStockRegister(){
    w.document.write('<!doctype html><meta charset="utf-8"><title>CFM Cloth Width Matrix</title><style>@page{size:A4 landscape;margin:10mm}body{font:11px system-ui;color:#000}section+section{break-before:page}table{border-collapse:collapse;width:100%;text-align:right}th,td{border:1px solid #aaa;padding:4px 5px}th:first-child{text-align:left}thead{display:table-header-group}tr{break-inside:avoid}small{display:block}.cm-low{background:#fff3dc}</style>'+pages);
    w.document.close();w.focus();w.setTimeout(()=>w.print(),150);return;
   }
-  w.document.write('<!doctype html><meta charset="utf-8"><title>CFM Stock Register</title><style>@page{size:A4 landscape;margin:10mm}body{font:11px system-ui;color:#000}table{border-collapse:collapse;width:100%}th,td{padding:4px 6px;border:1px solid #aaa;text-align:left}thead{display:table-header-group}tr{break-inside:avoid}</style><h1>Eagle Filtration | Stock Register</h1><p>'+esc(counts())+'</p><p>Cloud checked '+esc(readAt)+' · Print filter: '+esc(el('filter').value)+' · '+filtered().length+' rows</p><table><thead><tr><th>SRL</th><th>Cloth / Party</th><th>Width (in)</th><th>Auto used (m)</th><th>Balance (m)</th><th>Status</th></tr></thead><tbody>'+markup(filtered(),false)+'</tbody></table>');
+  w.document.write('<!doctype html><meta charset="utf-8"><title>CFM Stock Register</title><style>@page{size:A4 landscape;margin:10mm}body{font:10px system-ui;color:#000}table{border-collapse:collapse;width:100%;table-layout:auto}th,td{padding:3px 4px;border:1px solid #aaa;text-align:left;vertical-align:top}thead{display:table-header-group}tr{break-inside:avoid}small{display:block}tr[data-status=low]{background:#fff4e1}</style><h1>Eagle Filtration | SRL Stock Register</h1><p>'+esc(counts())+'</p><p>Cloud checked '+esc(readAt)+' · Filters: '+esc(['filter','party','width','cloth','efppl','open-date','close-date','query'].map(id=>el(id).value).filter(Boolean).join(' / '))+' · '+filtered().length+' rows</p><table><thead><tr>'+rollHeaders.map(h=>'<th scope="col">'+h+'</th>').join('')+'</tr></thead><tbody>'+markup(filtered(),false)+'</tbody></table>');
   w.document.close();w.focus();w.setTimeout(()=>w.print(),150);
  };
  document.body.append(dlg);dlg.showModal();dlg.refreshStock();
 }
 
+function polishNewSrlEntry(){
+ const dlg=$('editDialog'),form=$('editForm');
+ if(!dlg||!form)return;
+ const update=()=>{
+  const title=dlg.querySelector('h2,h3');
+  if(!dlg.open||!/^Add SRL$/i.test(S(title?.textContent)))return;
+  const controls={quality:'Cloth Code / Quality',efpplCode:'EFPPL Code',entryDate:'Open Date',width:'Width (in)',openingMtr:'Opening MTR',assignedWorkNo:'Reserved / Open Work No.'};
+  for(const [key,label] of Object.entries(controls)){
+   const field=form.elements.namedItem(key),caption=field?.parentElement?.querySelector('label');
+   if(caption&&caption.textContent!==label)caption.textContent=label;
+   if(field&&!field.getAttribute('aria-label'))field.setAttribute('aria-label',label);
+  }
+ };
+ new MutationObserver(update).observe(dlg,{attributes:true,attributeFilter:['open'],childList:true,subtree:true});
+}
 function setup(){
  if(!$('view-store')||!$('view-srltracker')||$('cfmSrlPreview'))return;
+ polishNewSrlEntry();
  const style=document.createElement('style');style.textContent=labelCss+stockRegisterCss;document.head.append(style);
  const dlg=document.createElement('dialog');
  dlg.id='cfmSrlPreview';dlg.setAttribute('aria-labelledby','cfmSrlPreviewTitle');
@@ -648,7 +707,7 @@ function setup(){
   const view=$('view-store');
   let receipt=$('cfmSrlLastSaved');
   if(!receipt){receipt=document.createElement('div');receipt.id='cfmSrlLastSaved';receipt.setAttribute('role','status');view.querySelector('.cfmSrlSearch').after(receipt);}
-  const title=document.createElement('strong');title.textContent='Saved to Live Store: '+S(r.srlNo);
+  const title=document.createElement('strong');title.textContent='Saved to Live Store: '+S(r.srlNo)+(S(r.efpplCode)?' · '+S(r.efpplCode):'');
   receipt.replaceChildren(title,button('Print New SRL Label','btn btn-sm cfmSrlLabelBtn',()=>showLabel(r.srlNo)));
  });
 }
