@@ -270,7 +270,7 @@ function mountStockRegister(view,before=null){
  box.className='cfmStockRegister';
  box.setAttribute('aria-label','Stock Calculator and SRL records');
  box.innerHTML='<div class="cfmStockTotal"><div><small>STOCK CALCULATOR</small><h3>Total Available Stock</h3><span data-stock-rolls>Checking Live Cloud…</span></div><strong data-stock-total aria-live="polite">—</strong></div><div class="cfmStockSubHead"><p class="cfmStockNote" data-stock-breakdown></p><button class="btn btn-sm" type="button" data-stock-refresh>Refresh Cloud Stock</button></div>'+
- '<details data-stock-panel="live"><summary>Stock Breakdown <span data-stock-count></span></summary><div class="cfmStockFilters"><label>Party<select data-stock-party aria-label="Filter by party"></select></label><label>Cloth Code<select data-stock-code aria-label="Filter by cloth code"></select></label><label>Roll Status<select data-stock-type><option value="">All available</option><option value="running">Running</option><option value="low">5–10 m left</option><option value="unused">No cutting logged since baseline</option></select></label></div><p data-stock-subtotal aria-live="polite"></p><div class="cfmStockRows" data-stock-rows></div></details>'+
+ '<details data-stock-panel="live"><summary>Stock Breakdown <span data-stock-count></span></summary><div class="cfmStockFilters"><label>Party<select data-stock-party aria-label="Filter by party"></select></label><label>Cloth Code<select data-stock-code aria-label="Filter by cloth code"></select></label><label>Roll Status<select data-stock-type><option value="">All available</option><option value="running">Running</option><option value="low">Up to 10 m left</option><option value="unused">No cutting logged since baseline</option></select></label></div><p data-stock-subtotal aria-live="polite"></p><div class="cfmStockRows" data-stock-rows></div></details>'+
  '<details data-stock-panel="hold"><summary>Hold / Verify <span data-stock-count></span></summary><div class="cfmStockRows" data-stock-rows></div></details>'+
  '<details data-stock-panel="history"><summary>Purane SRL / History <span data-stock-count></span></summary><div class="cfmStockRows" data-stock-rows></div></details>';
  if(before)before.before(box);else view.prepend(box);
@@ -282,7 +282,7 @@ function mountStockRegister(view,before=null){
   const key=panel.dataset.stockPanel;
   let rows=data[key];
   if(key==='live'){
-   rows=rows.filter(r=>(!party.value||party.value===r.party)&&(!code.value||code.value===r.code)&&(!type.value||(type.value==='running'?r.used>0:type.value==='low'?r.balance>=5&&r.balance<=10:r.used===0)));
+   rows=rows.filter(r=>(!party.value||party.value===r.party)&&(!code.value||code.value===r.code)&&(!type.value||(type.value==='running'?r.used>0:type.value==='low'?r.balance>0&&r.balance<=10:r.used===0)));
    get('[data-stock-subtotal]').hidden=!(party.value||code.value||type.value);
    get('[data-stock-subtotal]').textContent='Filtered balance: '+stockFmt.format(rows.reduce((a,r)=>a+r.balance,0))+' running m · '+rows.length+' rolls';
   }
@@ -365,6 +365,152 @@ const stockRegisterCss=`
 .cfmStockRows{max-height:330px;overflow:auto}.cfmStockRow{display:flex;justify-content:space-between;gap:8px;padding:7px 3px;border-bottom:1px solid #e8eef5;font-size:12px;overflow-wrap:anywhere}.cfmStockRow>div:last-child{text-align:right;max-width:45%}.cfmStockRow small{display:block;color:#445c74}.cfmStockRegister [data-stock-subtotal]{font-size:12px;font-weight:700;margin:8px 0}
 `;
 
+/* CFM stock register: same cloud rows and cutting calculation as Store. */
+function registerRows(payload){
+ const norms=new Map();
+ for(const r of payload.store){const k=norm(r?.srlNo);if(k&&!norms.has(k))norms.set(k,r);}
+ return window.CFM_LIVE_STOCK_DASH.readRows(payload).map(d=>{
+  const r=norms.get(norm(d.serial));const blocked=['HOLD','BLOCKED','RESERVED'].includes(norm(r.status||r.excelTrackerStatus));
+  const qty=d.qty;
+  const status=blocked||d.badge==='review'||qty===null
+    ?'Verify':qty===0?'Closed':qty<=10?'Low':'Open';
+  return {...d,status,reason:d.status,party:S(r.party||r.supplier||r.vendor),used:d.included&&qty!==null?physicalStockPostCountUsed(r,payload):null,
+    manual:Array.isArray(r._stockManualLedger)?r._stockManualLedger:[]};
+ });
+}
+function stockAdjustment(payload,srl,delta,reason,id,at,by){
+ if(!Number.isFinite(delta)||delta===0||Math.abs(delta)>10000||
+    Math.abs(delta*100-Math.round(delta*100))>1e-7||!S(reason)||S(reason).length>140)throw Error('Enter a meter amount (2 decimals max) and a reason.');
+ const matches=payload.store.filter(r=>norm(r?.srlNo)===norm(srl));
+ if(matches.length!==1)throw Error('SRL missing or duplicated. No stock changed.');
+ const r=matches[0],log=Array.isArray(r._stockManualLedger)?r._stockManualLedger:[];
+ const existing=log.find(a=>a.id===id);
+ if(existing)return existing;
+ const kind=r._physicalReconStatus;
+ const key=kind==='COUNTED'?'_physicalCountMtr':kind==='ESTIMATED'?'_physicalEstimateMtr':'';
+ if(!key||['HOLD','BLOCKED','RESERVED'].includes(norm(r.status||r.excelTrackerStatus))||
+   (['CLOSED','ZERO'].includes(norm(r.status||r.excelTrackerStatus))&&!r._autoClosed))
+    throw Error('Verify the roll and its baseline in Store before adjusting.');
+ const raw=Number(r[key]??r.openingMtr), used=physicalStockPostCountUsed(r,payload), before=raw-used;
+ if(!Number.isFinite(before)||before < -1e-7)throw Error('Existing meter difference needs physical verification first.');
+ const next=before+delta;
+ if(next<-1e-7)throw Error('Minus cannot exceed current balance.');
+ if(!Object.hasOwn(r,'_stockManualOriginalBaselineMtr'))r._stockManualOriginalBaselineMtr=raw;
+ r[key]=Math.abs(next)<1e-7?used:raw+delta;
+ const after=srlBalance(r,payload);
+ if(after===0){r.status='CLOSED';r.closeDate=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(at));r._autoClosed=true;}
+ else if(r._autoClosed){r.status='OPEN';r.closeDate='';r._autoClosed=false;}
+ const entry={id,at,by,delta,reason:S(reason),before:Math.max(before,0),after};
+ r._stockManualLedger=[...log,entry];r.updatedAt=at;r.updatedBy=by;
+ return entry;
+}
+async function postRegisterAdjustment(srl,delta,reason,id){
+ if(!cloudReady||cloudBusy||cloudDirty)throw Error('Wait for Cloud Connected and other saves to finish.');
+ const seq=localMutationSeq;
+ const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),18000);
+ cloudBusy=true;
+ try{
+  const remote=await cloudFetch(ctrl.signal);
+  if(!remote?.payload||!Number.isSafeInteger(Number(remote.version)))throw Error('Cloud snapshot unavailable.');
+  const r=remote.payload.store?.find(x=>norm(x.srlNo)===norm(srl));
+  const existing=r?._stockManualLedger?.find(x=>x.id===id);
+  if(existing)return existing;
+  if(cloudDirty||seq!==localMutationSeq||Number(remote.version)!==cloudVersion)
+    throw Error('Cloud has another change. Close this register, let ERP sync, then reopen.');
+  const payload=JSON.parse(JSON.stringify(remote.payload)), v=Number(remote.version);
+  const entry=stockAdjustment(payload,srl,delta,reason,id,new Date().toISOString(),deviceLabel());
+  let patchOK=false;
+  try{
+   const response=await fetch(CLOUD_URL+'/rest/v1/cfm_shared_state?id=eq.main&version=eq.'+v,{
+    method:'PATCH',signal:ctrl.signal,cache:'no-store',
+    headers:{...cloudHeaders(),Prefer:'return=representation','x-cfm-base-version':String(v)},
+    body:JSON.stringify({payload,version:v+1,updated_at:entry.at})
+   });
+   if(response.ok)patchOK=(await response.json())?.some(x=>x.payload?.store?.some(y=>norm(y.srlNo)===norm(srl)&&y._stockManualLedger?.some(a=>a.id===id)))===true;
+  }catch(_){}
+  const checked=await cloudFetch(AbortSignal.timeout(9000)).catch(()=>null);
+  const committed=checked?.payload?.store?.find(x=>norm(x.srlNo)===norm(srl))?._stockManualLedger?.find(a=>a.id===id);
+  if(!committed&&!patchOK)throw Error('Save not verified. Refresh this register before retrying; use the same form to check the original entry.');
+  return committed||entry;
+ }finally{clearTimeout(timer);cloudBusy=false;setTimeout(()=>{if(!cloudDirty)void cloudPoll();},0);}
+}
+function openFullStockRegister(){
+ let dlg=$('cfmFullStockRegister');if(dlg){if(!dlg.open)dlg.showModal();dlg.refreshStock();return;}
+ dlg=document.createElement('dialog');dlg.id='cfmFullStockRegister';
+ dlg.style.cssText='box-sizing:border-box;width:min(96vw,1000px);max-height:90vh;border:1px solid #d5e2ed;border-radius:14px;padding:14px;color:#142c46;background:#fff';
+ dlg.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h2>Stock Register</h2><button type="button" class="btn" data-sr="close">Close</button></div>'+
+ '<p data-sr="summary" aria-live="polite">Reading Cloud stock…</p>'+
+ '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><input type="search" data-sr="query" aria-label="Search stock" placeholder="SRL, cloth, party or width"><select data-sr="filter" aria-label="Stock status"><option>All</option><option>Available</option><option>Open</option><option>Low</option><option>Closed</option><option>Verify</option></select><button class="btn btn-sm" data-sr="refresh">Refresh</button><button class="btn btn-sm" data-sr="print" disabled>Print A4</button></div>'+
+ '<p><small>Auto +: new SRL receipt. Auto −: saved cutting meters. Low: above 0 through 10 m. Verify rows do not count as open or closed.</small></p>'+
+ '<form data-sr="form" hidden style="border:1px solid #cad7e5;padding:8px;margin:8px 0"><strong data-sr="target"></strong> <select data-sr="direction" aria-label="Adjustment direction"><option value="1">+ Add meter</option><option value="-1">− Deduct meter</option></select> <input type="number" min="0.01" max="10000" step="0.01" required placeholder="Meter" aria-label="Meter" data-sr="meter" style="width:90px"> <input required maxlength="140" placeholder="Reason" aria-label="Reason" data-sr="reason"> <button class="btn btn-sm" data-sr="save">Save adjustment</button><div data-sr="audit"></div></form>'+
+ '<p data-sr="message" role="status"></p><div style="overflow:auto"><table style="width:100%;text-align:left;border-collapse:collapse"><thead><tr><th>SRL</th><th>Cloth / Party</th><th>Width</th><th>Auto used m</th><th>Balance m</th><th>Status</th><th></th></tr></thead><tbody data-sr="rows"></tbody></table></div>';
+ const el=k=>dlg.querySelector('[data-sr="'+k+'"]');
+ let data=[],readAt='',target='',op='',busy=false,reading=false,fresh=false;
+ const fm=n=>n==null?'—':stockFmt.format(n);
+ function filtered(){const q=norm(el('query').value),f=el('filter').value;
+  return data.filter(r=>(f==='All'||(f==='Available'?['Open','Low'].includes(r.status):r.status===f))&&norm([r.serial,r.cloth,r.party,r.code,r.width].join(' ')).includes(q));}
+ function markup(rows,interactive){
+  return rows.map(r=>'<tr style="border-bottom:1px solid #e5eaf0"><td>'+esc(r.serial)+'</td><td>'+esc(r.cloth)+(r.party?'<br><small>'+esc(r.party)+'</small>':'')+'</td><td>'+esc(r.width)+'</td><td>'+fm(r.used)+'</td><td><b>'+fm(r.qty)+'</b>'+(r.badge==='estimate'?'<br><small>Estimated</small>':'')+'</td><td>'+esc(r.status)+(r.status==='Verify'?'<br><small>'+esc(r.reason)+'</small>':'')+'</td>'+(interactive?'<td>'+(fresh&&r.status!=='Verify'?'<button type="button" class="btn btn-sm" data-sr-adjust="'+esc(r.serial)+'">'+(r.manual.length?'Adjust / log':'+ / −')+'</button>':'')+'</td>':'')+'</tr>').join('');
+ }
+ function counts(){
+  const open=data.filter(r=>r.status==='Open'||r.status==='Low'),low=open.filter(r=>r.status==='Low');
+  const close=data.filter(r=>r.status==='Closed').length, verify=data.filter(r=>r.status==='Verify').length;
+  return 'Open '+open.length+'  |  Closed '+close+'  |  Low '+low.length+' (of Open)  |  Verify '+verify+'  |  Available '+fm(open.reduce((a,r)=>a+r.qty,0))+' m';
+ }
+ function paint(){
+  el('summary').textContent=readAt?counts()+'  •  '+(fresh?'Cloud ':'Last Cloud check ')+readAt:'No Cloud stock loaded';
+  el('rows').innerHTML=markup(filtered(),true)||'<tr><td colspan="7">No matching rows</td></tr>';
+  el('print').disabled=!fresh;
+ }
+ function showAudit(){
+  const row=data.find(x=>x.serial===target);
+  el('audit').innerHTML=(row?.manual||[]).slice(-8).reverse().map(x=>'<div><small>'+esc(x.at)+' · '+esc(x.by)+' · '+(x.delta>0?'+':'')+fm(x.delta)+' m · '+fm(x.before)+' → '+fm(x.after)+' · '+esc(x.reason)+'</small></div>').join('');
+ }
+ dlg.refreshStock=async()=>{
+  if(reading)return;
+  reading=true;el('refresh').disabled=true;
+  try{
+   const result=await cloudFetch(AbortSignal.timeout(10000));
+   if(!Array.isArray(result?.payload?.store)||!Array.isArray(result?.payload?.cutting))throw Error();
+   data=registerRows(result.payload);readAt=new Date().toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+' IST';fresh=true;
+   showAudit();
+  }catch(_){fresh=false;el('message').textContent='Cloud stock unavailable. Refresh before adjusting or printing.';}
+  finally{reading=false;el('refresh').disabled=false;paint();}
+ };
+ el('close').onclick=()=>{if(!busy)dlg.close();};
+ dlg.addEventListener('cancel',e=>{if(busy)e.preventDefault();});
+ el('refresh').onclick=()=>{el('message').textContent='';dlg.refreshStock();};
+ el('query').oninput=el('filter').onchange=paint;
+ el('rows').onclick=e=>{
+  const b=e.target.closest('[data-sr-adjust]');if(!b||busy)return;
+  target=b.dataset.srAdjust;op='';el('form').reset();el('form').hidden=false;
+  el('target').textContent=target;el('message').textContent='';showAudit();el('meter').focus();
+ };
+ el('form').addEventListener('input',()=>{if(!busy)op='';});
+ el('form').onsubmit=async e=>{
+  e.preventDefault();if(busy||!fresh)return;
+  const delta=Number(el('direction').value)*Number(el('meter').value),reason=S(el('reason').value);
+  if(!op&&!window.confirm(target+'  '+(delta>0?'+':'')+delta+' m\n'+reason+'\nSave this manual adjustment?'))return;
+  if(!op)op=crypto.randomUUID();
+  busy=true;for(const f of el('form').elements)f.disabled=true;
+  el('message').textContent='Saving one adjustment to Cloud…';
+  try{
+   const entry=await postRegisterAdjustment(target,delta,reason,op);
+   el('message').textContent='Saved: '+target+' · '+fm(entry.before)+' → '+fm(entry.after)+' m';
+   op='';el('meter').value='';el('reason').value='';await dlg.refreshStock();
+  }catch(err){el('message').textContent=String(err.message||err);}
+  finally{busy=false;for(const f of el('form').elements)f.disabled=false;}
+ };
+ el('print').onclick=()=>{
+  if(!fresh)return;
+  const w=window.open('','_blank');if(!w){window.alert('Allow pop-ups for CFM ERP to print.');return;}
+  w.document.open();
+  w.document.write('<!doctype html><meta charset="utf-8"><title>CFM Stock Register</title><style>@page{size:A4 landscape;margin:10mm}body{font:11px system-ui;color:#000}table{border-collapse:collapse;width:100%}th,td{padding:4px 6px;border:1px solid #aaa;text-align:left}thead{display:table-header-group}tr{break-inside:avoid}</style><h1>Eagle Filtration | Stock Register</h1><p>'+esc(counts())+'</p><p>Cloud checked '+esc(readAt)+' · Print filter: '+esc(el('filter').value)+' · '+filtered().length+' rows</p><table><thead><tr><th>SRL</th><th>Cloth / Party</th><th>Width (in)</th><th>Auto used (m)</th><th>Balance (m)</th><th>Status</th></tr></thead><tbody>'+markup(filtered(),false)+'</tbody></table>');
+  w.document.close();w.focus();w.setTimeout(()=>w.print(),150);
+ };
+ document.body.append(dlg);dlg.showModal();dlg.refreshStock();
+}
+
 function setup(){
  if(!$('view-store')||!$('view-srltracker')||$('cfmSrlPreview'))return;
  const style=document.createElement('style');style.textContent=labelCss+stockRegisterCss;document.head.append(style);
@@ -389,7 +535,7 @@ function setup(){
   const panel=document.createElement('div');panel.className='cfmSrlSheetBar';
   panel.innerHTML='<div><strong>A4 Label Sheet</strong> <span class="cfmSrlSelectedCount" aria-live="polite"></span><small class="cfmSrlSelectedNames"></small></div>';
   panel.append(button('Print A4 Labels','btn btn-primary',()=>{if(selected.size)showLabel([...selected.values()]);}),button('Clear selection','btn',()=>{selected.clear();updateSelection();}));
-  if(key==='store'){mountStockRegister(v,bar);mountAllSRL(v,list);}else bar.after(panel);
+  if(key==='store'){bar.append(button('Stock Register / Print','btn btn-primary',openFullStockRegister));mountStockRegister(v,bar);mountAllSRL(v,list);}else bar.after(panel);
   if(key==='srltracker'){
    const nav=document.createElement('div');nav.className='card-actions';
    nav.append(button('Back to Store','btn',()=>showView('store')));head.append(nav);
