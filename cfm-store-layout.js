@@ -369,11 +369,13 @@ const stockRegisterCss=`
 const rollHeaders=['SRL No.','Open Date','Cloth Code','EFPPL Code','Description','W (in)','Mtr','Short','Open Work No.','Close SRL No.','Close Date'];
 const registerDate=value=>S(value).match(/^\d{4}-\d{2}-\d{2}(?=$|T)/)?.[0]||'';
 function registerRows(payload){
- const norms=new Map(),firstCut=new Map();
+ const norms=new Map(),firstCut=new Map(),usedSerials=new Set();
  for(const c of payload.cutting){
   const key=norm(c?.srlNo),dt=registerDate(c?.date||c?.cutDate),wo=S(c?.workNo);
-  if(!key||!dt||!wo||c.wastage||!(cuttingUsedMtr(c,payload)>0))continue;
-  if(!firstCut.has(key)||dt<firstCut.get(key).dt)firstCut.set(key,{dt,wo});
+  if(!key||key==='W'||c.wastage||c._redPenPendingStock===true)continue;
+  const usedMtr=cuttingUsedMtr(c,payload);
+  if(usedMtr>0||Number(c.cutQty)>0)usedSerials.add(key);
+  if(dt&&wo&&usedMtr>0&&(!firstCut.has(key)||dt<firstCut.get(key).dt))firstCut.set(key,{dt,wo});
  }
  for(const r of payload.store){const k=norm(r?.srlNo);if(k&&!norms.has(k))norms.set(k,r);}
  return window.CFM_LIVE_STOCK_DASH.readRows(payload).map(d=>{
@@ -382,7 +384,9 @@ function registerRows(payload){
   const status=blocked||d.badge==='review'||qty===null
     ?'Verify':qty===0?'Closed':qty<=10?'Low':'Open';
   const used=d.included&&qty!==null?physicalStockPostCountUsed(r,payload):null;
-  return {...d,status,reason:d.status,party:S(r.party||r.supplier||r.vendor),used,
+  const historicUsed=S(r.excelLiveBalanceMtr)!==''&&S(r.openingMtr)!==''&&Number(r.openingMtr)>Number(r.excelLiveBalanceMtr)+0.001;
+  const unused=['Open','Low'].includes(status)&&used===0&&!historicUsed&&!usedSerials.has(norm(d.serial));
+  return {...d,status,unused,reason:d.status,party:S(r.party||r.supplier||r.vendor),used,
     shortage:used===null?null:Math.max(0,used-physicalStockBaseline(r)),
     openDate:registerDate(r.entryDate||r.openingDate),closeDate:status==='Closed'?registerDate(r.closeDate||r.closingDate):'',
     clothCode:S(r.quality||d.cloth),efpplCode:S(r.efpplCode||r.clothRateCode),description:S(r.description),
@@ -506,21 +510,26 @@ function openFullStockRegister(){
  #cfmFullStockRegister .sr-table td:not(:nth-child(5)){white-space:nowrap}
  #cfmFullStockRegister .sr-table small{display:block;color:#475862}
  #cfmFullStockRegister .sr-table button{margin-top:4px;font-size:11px}
+ #cfmFullStockRegister .sr-tag{display:inline-block!important;margin:3px 4px 0 0;padding:2px 5px;border:1px solid currentColor;border-radius:4px;color:#21624b;background:#e0f2e9;font-weight:700;font-size:10px}
+ #cfmFullStockRegister .sr-tag.low{color:#7e4b07;background:#ffebbc}
+ #cfmFullStockRegister .sr-tag.closed{color:#813a3a;background:#f9e4e4}
+ #cfmFullStockRegister .sr-tag.verify{color:#4e5460;background:#eceef2}
+ #cfmFullStockRegister .sr-tag.unused{color:#1b4e83;background:#ddecff}
  `;dlg.append(matrixStyle);
  dlg.style.cssText='box-sizing:border-box;width:min(97vw,1450px);max-height:90vh;border:1px solid #d5e2ed;border-radius:14px;padding:14px;color:#142c46;background:#fff';
  dlg.insertAdjacentHTML('beforeend','<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h2>SRL Stock Register</h2><div class="cm-bar"><button type="button" class="btn btn-primary" data-sr="new">+ New SRL</button><button type="button" class="btn" data-sr="close">Close</button></div></div>'+
  '<p data-sr="summary" aria-live="polite">Reading Cloud stock…</p>'+
  '<div class="cm-bar" aria-label="Register view"><button type="button" class="btn btn-sm cm-view" data-sr="matrix-view" aria-pressed="false">Cloth &amp; Width Matrix</button><button type="button" class="btn btn-sm cm-view" data-sr="roll-view" aria-pressed="true">SRL List / Adjust</button></div>'+
  '<div class="cm-toolbar"><label>Supplier<select data-sr="party"><option value="">All suppliers</option></select></label><label>Width<select data-sr="width"><option value="">All widths</option></select></label><label>Cloth Code<select data-sr="cloth"><option value="">All cloth codes</option></select></label><label>EFPPL Code<select data-sr="efppl"><option value="">All EFPPL codes</option></select></label><label>Open Date<input type="date" data-sr="open-date"></label><label>Close Date<input type="date" data-sr="close-date"></label><button type="button" class="btn btn-sm" data-sr="reset">Clear filters</button><span data-sr="scope" role="status"></span></div>'+
- '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><input type="search" data-sr="query" aria-label="Search stock" placeholder="Search SRL, code, description or work no."><select data-sr="filter" aria-label="Stock status"><option selected>All</option><option>Available</option><option>Open</option><option>Low</option><option>Closed</option><option>Verify</option></select><button class="btn btn-sm" data-sr="refresh">Refresh</button><button class="btn btn-sm" data-sr="print" disabled>Print A4</button></div>'+
- '<p><small>Auto +: new SRL receipt. Auto −: saved cutting meters. Low: above 0 through 10 m. Short = recorded cutting exceeds the stock baseline. Verify rows are excluded from available stock.</small></p>'+
+ '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><input type="search" data-sr="query" aria-label="Search stock" placeholder="Search SRL, code, description or work no."><select data-sr="filter" aria-label="Stock status"><option selected>All</option><option>Available</option><option>Open</option><option value="Low">Low Stock (up to 10 m)</option><option>Unused</option><option>Closed</option><option>Verify</option></select><button class="btn btn-sm" data-sr="refresh">Refresh</button><button class="btn btn-sm" data-sr="print" disabled>Print A4</button></div>'+
+ '<p><small>Auto +: new SRL receipt. Auto −: saved cutting meters. Low: above 0 through 10 m. Short = recorded cutting exceeds the stock baseline. Unused = available, with no cutting or prior usage recorded in ERP. Verify rows are excluded from available stock.</small></p>'+
  '<form data-sr="form" hidden style="border:1px solid #cad7e5;padding:8px;margin:8px 0"><strong data-sr="target"></strong> <select data-sr="direction" aria-label="Adjustment direction"><option value="1">+ Add meter</option><option value="-1">− Deduct meter</option></select> <input type="number" min="0.01" max="10000" step="0.01" required placeholder="Meter" aria-label="Meter" data-sr="meter" style="width:90px"> <input required maxlength="140" placeholder="Reason" aria-label="Reason" data-sr="reason"> <button class="btn btn-sm" data-sr="save">Save adjustment</button><div data-sr="audit"></div></form>'+
  '<p data-sr="message" role="status"></p><section data-sr="matrix"><p><small>Tap a meter cell to open matching SRLs. Amber = includes a low-stock roll. Estimated stock is marked.</small></p><div class="cm-scroll" data-sr="matrix-table"></div></section><div data-sr="rolls" class="sr-rolls"><table class="sr-table" aria-label="Roll-wise stock register"><thead><tr>'+rollHeaders.map(h=>'<th scope="col">'+h+'</th>').join('')+'</tr></thead><tbody data-sr="rows"></tbody></table></div>');
  const el=k=>dlg.querySelector('[data-sr="'+k+'"]');
  let data=[],readAt='',target='',op='',busy=false,reading=false,fresh=false,view='rolls',drillQ='',drillW='',shownMatrix=null;
  const fm=n=>n==null?'—':stockFmt.format(n);
  function filtered(){const q=norm(el('query').value),f=el('filter').value;
-  return data.filter(r=>(f==='All'||(f==='Available'?['Open','Low'].includes(r.status):r.status===f))&&
+  return data.filter(r=>(f==='All'||(f==='Available'||f==='Open'?['Open','Low'].includes(r.status):f==='Unused'?r.unused:r.status===f))&&
    (!el('party').value||el('party').value===(r.party||'Not set'))&&
    (!el('width').value||el('width').value===stockMatrixWidth(r))&&
    (!drillQ||drillQ===stockMatrixQuality(r))&&(!drillW||drillW===stockMatrixWidth(r))&&
@@ -555,16 +564,17 @@ function openFullStockRegister(){
   return rows.map(r=>{
    const action=interactive&&fresh&&r.status!=='Verify'?'<br><button type="button" class="btn btn-sm" data-sr-adjust="'+esc(r.serial)+'">'+(r.manual.length?'Adjust / log':'+ / −')+'</button>':'';
    const caution=r.status==='Verify'?'<small>'+esc(r.reason)+'</small>':'';
-   return '<tr data-status="'+r.status.toLowerCase()+'"><td><strong>'+esc(r.serial)+'</strong><small>'+esc(r.status)+'</small>'+action+'</td>'+
+   const tag='<br><small class="sr-tag '+r.status.toLowerCase()+'">'+esc(r.status==='Low'?'Low Stock':r.status)+'</small>'+(r.unused?'<small class="sr-tag unused">Unused</small>':'');
+   return '<tr data-status="'+r.status.toLowerCase()+'"><td><strong>'+esc(r.serial)+'</strong>'+tag+action+'</td>'+
     cell(date(r.openDate))+cell(r.clothCode)+cell(r.efpplCode)+cell(r.description)+cell(r.width)+
     '<td><b>'+fm(r.qty)+'</b>'+(r.badge==='estimate'?'<small>Estimated</small>':'')+caution+'</td>'+
     cell(r.shortage==null?'—':fm(r.shortage))+cell(r.openWork)+cell(r.closeSrl)+cell(date(r.closeDate))+'</tr>';
   }).join('');
  }
- function counts(){
-  const open=data.filter(r=>r.status==='Open'||r.status==='Low'),low=open.filter(r=>r.status==='Low');
-  const close=data.filter(r=>r.status==='Closed').length, verify=data.filter(r=>r.status==='Verify').length;
-  return 'Open '+open.length+'  |  Closed '+close+'  |  Low '+low.length+' (of Open)  |  Verify '+verify+'  |  Available '+fm(open.reduce((a,r)=>a+r.qty,0))+' m';
+ function counts(rows=data){
+  const open=rows.filter(r=>r.status==='Open'||r.status==='Low'),low=open.filter(r=>r.status==='Low');
+  const close=rows.filter(r=>r.status==='Closed').length, verify=rows.filter(r=>r.status==='Verify').length, unused=rows.filter(r=>r.unused).length;
+  return 'Open '+open.length+'  |  Closed '+close+'  |  Low '+low.length+' (of Open)  |  Unused '+unused+' (of Open)  |  Verify '+verify+'  |  Available '+fm(open.reduce((a,r)=>a+r.qty,0))+' m';
  }
  function paint(){
   el('summary').textContent=readAt?counts()+'  •  '+(fresh?'Cloud ':'Last Cloud check ')+readAt:'No Cloud stock loaded';
@@ -646,7 +656,8 @@ function openFullStockRegister(){
    w.document.write('<!doctype html><meta charset="utf-8"><title>CFM Cloth Width Matrix</title><style>@page{size:A4 landscape;margin:10mm}body{font:11px system-ui;color:#000}section+section{break-before:page}table{border-collapse:collapse;width:100%;text-align:right}th,td{border:1px solid #aaa;padding:4px 5px}th:first-child{text-align:left}thead{display:table-header-group}tr{break-inside:avoid}small{display:block}.cm-low{background:#fff3dc}</style>'+pages);
    w.document.close();w.focus();w.setTimeout(()=>w.print(),150);return;
   }
-  w.document.write('<!doctype html><meta charset="utf-8"><title>CFM Stock Register</title><style>@page{size:A4 landscape;margin:10mm}body{font:10px system-ui;color:#000}table{border-collapse:collapse;width:100%;table-layout:auto}th,td{padding:3px 4px;border:1px solid #aaa;text-align:left;vertical-align:top}thead{display:table-header-group}tr{break-inside:avoid}small{display:block}tr[data-status=low]{background:#fff4e1}</style><h1>Eagle Filtration | SRL Stock Register</h1><p>'+esc(counts())+'</p><p>Cloud checked '+esc(readAt)+' · Filters: '+esc(['filter','party','width','cloth','efppl','open-date','close-date','query'].map(id=>el(id).value).filter(Boolean).join(' / '))+' · '+filtered().length+' rows</p><table><thead><tr>'+rollHeaders.map(h=>'<th scope="col">'+h+'</th>').join('')+'</tr></thead><tbody>'+markup(filtered(),false)+'</tbody></table>');
+  const selected=filtered(), label=el('filter').selectedOptions[0]?.textContent||'All';
+  w.document.write('<!doctype html><meta charset="utf-8"><title>CFM Stock Register · '+esc(label)+'</title><style>@page{size:A4 landscape;margin:10mm}body{font:10px system-ui;color:#000}table{border-collapse:collapse;width:100%;table-layout:auto}th,td{padding:3px 4px;border:1px solid #aaa;text-align:left;vertical-align:top}thead{display:table-header-group}tr{break-inside:avoid}small{display:block}.sr-tag{display:inline-block;margin:2px 3px 0 0;padding:1px 4px;border:1px solid currentColor;border-radius:3px;color:#19513d;background:#e0f2e9;font-weight:700}.sr-tag.low{color:#744709;background:#ffebbc}.sr-tag.closed{color:#813a3a;background:#f9e4e4}.sr-tag.verify{color:#4e5460;background:#eceef2}.sr-tag.unused{color:#1b4e83;background:#ddecff}tr[data-status=low]{background:#fff4e1}tr[data-status=closed]{background:#f9eeee}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}</style><h1>Eagle Filtration | SRL Stock Register · '+esc(label)+'</h1><p>'+esc(counts(selected))+'</p><p>Cloud checked '+esc(readAt)+' · Filters: '+esc(['filter','party','width','cloth','efppl','open-date','close-date','query'].map(id=>el(id).value).filter(Boolean).join(' / '))+' · '+selected.length+' rows</p><table><thead><tr>'+rollHeaders.map(h=>'<th scope="col">'+h+'</th>').join('')+'</tr></thead><tbody>'+markup(selected,false)+'</tbody></table>');
   w.document.close();w.focus();w.setTimeout(()=>w.print(),150);
  };
  document.body.append(dlg);dlg.showModal();dlg.refreshStock();
