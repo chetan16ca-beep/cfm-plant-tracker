@@ -217,13 +217,64 @@ function packingSlipQuantityView(row,history,rawNow,rawPrior){
  const total=earlier===null||invalidQty?null:earlier+now;
  return {baselineNeeded,ordered,earlier,now,total,balance:total===null||!Number.isSafeInteger(ordered)||ordered<1?null:ordered-total};
 }
+
+const quickPackActive=r=>!!r&&!r.archived&&!['ARCHIVED','CANCELLED','CANCELED','DISPATCHED','DELIVERED','CLOSED'].includes(up(r.status));
+function quickPackingMatches(rows,raw){
+ const q=up(raw).replace(/\s+/g,' ');if(!q)return [];
+ const tokens=q.split(' '), numeric=/^(?:CFM[ /-]*)?\d+$/.test(q),exact=numeric?woKey(q):'';
+ const counts=new Map();
+ for(const r of rows){const k=woKey(r?.workNo);if(k)counts.set(k,(counts.get(k)||0)+1)}
+ return rows.flatMap(r=>{
+  const wo=woKey(r?.workNo);if(!wo||counts.get(wo)!==1||!quickPackActive(r))return [];
+  const text=up([r.workNo,r.party,r.poNo,r.description].join(' '));
+  const rank=exact&&wo===exact?0:exact&&wo.startsWith(exact)?1:tokens.every(t=>text.includes(t))?2:3;
+  return rank<3?[{r,rank}]:[];
+ }).sort((a,b)=>a.rank-b.rank||String(b.r.workNo).localeCompare(String(a.r.workNo),undefined,{numeric:true})).slice(0,8).map(x=>x.r);
+}
+function quickRemaining(x){
+ if(!x||!Number.isSafeInteger(x.ordered)||!Number.isSafeInteger(x.earlier)||x.earlier<0||x.earlier>x.ordered)return null;
+ return x.ordered-x.earlier;
+}
+function renderPackQuickSearch(){
+ const field=$('packSlipQuickFind'),box=$('packSlipQuickMatches');
+ if(!field||!box)return;
+ const q=field.value.trim();box.hidden=!q;box.replaceChildren();
+ if(!q)return;
+ for(const r of quickPackingMatches(remote?.payload?.pending||[],q)){
+  const b=document.createElement('button');b.type='button';b.dataset.packQuickWo=r.workNo;
+  b.style.cssText='text-align:left;width:100%;white-space:normal;margin:2px 0';
+  b.textContent=r.workNo+' · '+String(r.party||'').slice(0,75)+(r.poNo?' · PO '+String(r.poNo).slice(0,45):'');
+  box.append(b);
+ }
+ if(!box.childElementCount)box.textContent=remote?'No matching open Work Order. Use the dropdown to view other records.':'Refresh Cloud to search orders.';
+}
+function renderPackQuickQty(x){
+ const n=quickRemaining(x),one=$('packSlipQuickOne'),full=$('packSlipQuickFull'),note=$('packSlipQuickQtyNote');
+ if(!one||!full||!note)return;
+ one.disabled=full.disabled=!(n>0);
+ full.textContent=n>0?'Full Balance ('+n+')':'Full Balance';
+ note.textContent=n===null?(x?.baselineNeeded?'Verify earlier dispatched Qty first.':''):n===0?'No balance to dispatch.':'Available: '+n+' Nos.';
+}
+function fillPackQuickQty(full){
+ const r=current(),input=$('packSlipThis');
+ if(!quickPackActive(r)||!input||busy)return;
+ const n=quickRemaining(packingSlipQuantityView(r,forWork(r.workNo),'0',$('packSlipPrior')?.value));
+ if(!(n>0))return;
+ input.value=String(full?n:1);input.dispatchEvent(new Event('input',{bubbles:true}));
+}
+function choosePackQuick(wo){
+ const el=$('packSlipWO'),box=$('packSlipQuickFind');if(!el||busy||![...el.options].some(o=>o.value===wo))return;
+ el.value=wo;if(box)box.value='';renderPackQuickSearch();el.dispatchEvent(new Event('change',{bubbles:true}));
+}
+window.CFM_PACK_QUICK_ENTRY={matches:quickPackingMatches,remaining:quickRemaining};
 function summary(){
  const row=current(),panel=$('packSlipSummary');
  verifiedSlip=null;window.CFM_ADV_BILL_V444?.mountPackingRequest?.($('packSlipAccountRequest'),null);$('packSlipPrint').disabled=true;$('packSlipA4').disabled=true;$('packSlipCarton').disabled=true;
- if(!row){panel.textContent='Choose a Work Order.';return}
+ if(!row){renderPackQuickQty(null);panel.textContent='Choose a Work Order.';return}
  selected=row;
  const history=forWork(row.workNo),data=packingWOFields(row),nowDate=packingPrintDate(new Date().toISOString());
  const x=packingSlipQuantityView(row,history,$('packSlipThis').value,$('packSlipPrior').value);
+ renderPackQuickQty(quickPackActive(row)?x:null);
  $('packSlipBaselineWrap').hidden=!x.baselineNeeded;
  if(!x.baselineNeeded)$('packSlipPrior').value='';
  const view=(v,missing='Not recorded')=>esc(v===null||v===undefined||String(v).trim()===''?missing:v);
@@ -267,10 +318,10 @@ async function load(){
    sel.add(new Option(no+' · '+String(r.party||'').slice(0,30),no));
   }
   if(seen.has(old))sel.value=old;
-  setOrderAddress();
+  setOrderAddress();renderPackQuickSearch();
   say('Live Cloud verified · '+seen.size+' Work Orders · '+slips().length+' packing slips tracked');
   summary();
- }catch(e){remote=null;selected=null;verifiedSlip=null;summary();say('Cloud unavailable: '+String(e.message||e)+'. No shipment save possible.',true)}
+ }catch(e){remote=null;selected=null;verifiedSlip=null;renderPackQuickSearch();summary();say('Cloud unavailable: '+String(e.message||e)+'. No shipment save possible.',true)}
 }
 function uuid(){return typeof crypto!=='undefined'&&crypto.randomUUID?crypto.randomUUID():'pack-'+Date.now()+'-'+Math.random().toString(36).slice(2)}
 function compareOrder(a,b){
@@ -617,9 +668,10 @@ function build(){
  document.head.append(style);
  const d=document.createElement('dialog');d.id='packSlipDialog';
  d.innerHTML='<div class="phead"><div><strong>Packing Slip</strong><div class="cfmPackingSub">Eagle Filtration · Packing & Dispatch</div></div><button id="packSlipClose">✕ Close</button></div>'+
- '<div class="pbody"><div><h3 class="cfmPackingSection">1. Order &amp; Packing</h3><label>Work Order<select id="packSlipWO"><option value="">Select Work Order</option></select></label><button id="packSlipReload">↻ Refresh Cloud</button>'+
+ '<div class="pbody"><div><h3 class="cfmPackingSection">1. Order &amp; Packing</h3><label>Find Work Order<input id="packSlipQuickFind" type="search" autocomplete="off" placeholder="WO number, company or PO"></label><div id="packSlipQuickMatches" aria-label="Matching Work Orders" hidden></div><label>Work Order<select id="packSlipWO"><option value="">Select Work Order</option></select></label><button id="packSlipReload">↻ Refresh Cloud</button>'+
  '<label>Ship-to / Party Address *<textarea id="packSlipPartyAddress" rows="3" placeholder="Auto from Work Order; otherwise exact customer PO shipping address" spellcheck="false"></textarea></label><select id="packSlipPartyAddressChoices" hidden aria-label="Saved ship-to addresses"></select><small id="packSlipPartyAddressSource" role="status"></small> <a id="packSlipPartyAddressPublicSource" target="_blank" rel="noopener noreferrer" hidden>Company address source</a> <a id="packSlipPartyAddressMaps" target="_blank" rel="noopener noreferrer" hidden>Find on Google Maps</a>'+
- '<label>THIS Dispatch Qty (actual nos)<input id="packSlipThis" type="number" min="1" step="1" placeholder="Qty sent today"></label>'+
+ '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:10px"><button type="button" id="packSlipQuickOne" disabled>1 Pc</button><button type="button" id="packSlipQuickFull" disabled>Full Balance</button><small id="packSlipQuickQtyNote" role="status"></small></div>'+
+ '<label>THIS Dispatch Qty (actual nos)<input id="packSlipThis" type="number" inputmode="numeric" min="1" step="1" placeholder="Qty sent today"></label>'+
  '<div id="packSlipBaselineWrap" hidden><label>Earlier Dispatched Qty (verify old dispatch)<input id="packSlipPrior" type="number" min="0" step="1" placeholder="Enter from old challan; 0 only if none"></label></div>'+
  '<label>Dispatch Remark / LR (optional)<input id="packSlipRemarks" placeholder="Courier / LR / dispatch notes"></label>'+
  '<p style="font-size:11px">Preview is not a release slip. At handover, save Actual Dispatch and give the final numbered Packing Slip to dispatch before the material leaves. Reprint does not record another dispatch.</p>'+
@@ -642,7 +694,16 @@ function build(){
   if(b.dataset.kind==='carton')printCartonLabel(item);
   else printSlip(true,item);
  };
- $('packSlipWO').onchange=()=>{clearPackingMeta('packSlipDialog');$('packSlipThis').value='';$('packSlipPrior').value='';setOrderAddress();summary()};
+ $('packSlipQuickFind').addEventListener('input',renderPackQuickSearch);
+ $('packSlipQuickFind').addEventListener('keydown',e=>{
+  if(e.key!=='Enter')return;e.preventDefault();
+  const q=e.target.value,rows=quickPackingMatches(remote?.payload?.pending||[],q);
+  const exact=/^(?:CFM[ /-]*)?\d+$/i.test(q.trim())?rows.find(r=>woKey(r.workNo)===woKey(q)):null;
+  if(exact||rows.length===1)choosePackQuick((exact||rows[0]).workNo);
+ });
+ $('packSlipQuickMatches').onclick=e=>{const wo=e.target.closest('button[data-pack-quick-wo]')?.dataset.packQuickWo;if(wo)choosePackQuick(wo);};
+ $('packSlipQuickOne').onclick=()=>fillPackQuickQty(false);$('packSlipQuickFull').onclick=()=>fillPackQuickQty(true);
+ $('packSlipWO').onchange=()=>{$('packSlipQuickFind').value='';renderPackQuickSearch();clearPackingMeta('packSlipDialog');$('packSlipThis').value='';$('packSlipPrior').value='';setOrderAddress();summary()};
  $('packSlipPartyAddress').oninput=summary;
  $('packSlipPreview').onclick=previewFromWorkOrder;
  $('packSlipReload').onclick=load;
