@@ -101,7 +101,7 @@ function mount(el){
  strip.append(card);if(stock)strip.append(stock);nav.before(strip);
  const shortcuts=document.createElement('nav');shortcuts.id='cfmFrontShortcuts';shortcuts.setAttribute('aria-label','Dashboard shortcuts');
  const daily=[
-  ['search','Search'],['refresh','Refresh'],['alertHistory','🔔 Alerts'],['bill','Bill Request'],['challan','Challan'],['cut','Cutting Entry'],['packing','Packing Slip'],['label','Eagle Label'],['print','Print'],['work','Daily Person Work'],['po','PO / Work Order'],['manualWO','Manual Work Order'],['pending','Pending Orders'],['store','Stock'],['srltracker','Serial / SRL']
+  ['search','Search'],['refresh','Refresh'],['alertHistory','🔔 Alerts'],['bill','Bill Request'],['challan','Challan'],['cut','Cutting Entry'],['packing','Packing Slip'],['label','Eagle Label'],['print','Print'],['work','Daily Person Work'],['editPersonWork','Edit / Delete Person Entry'],['po','PO / Work Order'],['manualWO','Manual Work Order'],['pending','Pending Orders'],['store','Stock'],['srltracker','Serial / SRL']
  ];
  const more=[
   ['productionQC','Production Costing &amp; QC'],['dashboard','Dashboard'],['excel','Excel'],['docs','Documents'],['print','Print'],['backup','Backup'],['settings','Settings'],['departments','All Departments'],['orderControl','Order Control Center'],['qtyCheck','Qty Check'],['srlLabel','SRL Label'],['active','Active SRL'],['cleaning','Cleaning SOPs']
@@ -134,6 +134,15 @@ function mount(el){
   if(action==='dashboard'){go('dashboard');pane('home');return;}
   if(['pending','srltracker','search','excel','docs','backup','settings'].includes(action)){go(action);return;}
   if(action==='departments'||action==='home'){pane(action);return;}
+  if(action==='editPersonWork'){
+   const report=$('view-deptwork'), date=$('deptWorkDate'), group=$('deptReportGroup'), from=$('cfmPersonDashboardDate')?.value;
+   if(!report||typeof window.showView!=='function'){alert.textContent='Daily Person Work Report is loading. Try again shortly.';return;}
+   if(date&&from)date.value=from;
+   if(group)group.value='ALL';
+   window.showView('deptwork');
+   report.scrollIntoView({block:'start'});
+   return;
+  }
   if(action==='work'){
    const tab=root.querySelector('[data-cfm-open="work"]'),report=$('cfmPersonDashboard');
    if(!tab||!report){alert.textContent='Daily Person Work is loading. Try again shortly.';return;}
