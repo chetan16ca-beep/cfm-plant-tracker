@@ -57,6 +57,14 @@ async function api(q,method='GET',payload){
  if(!Array.isArray(data))throw Error('QC response could not be verified.');return data;
  }finally{clearTimeout(timer)}
 }
+async function allQC(){
+ const rows=[];
+ for(let offset=0;;offset+=500){
+  const page=await api('select=*&order=work_no.asc&limit=500&offset='+offset);
+  rows.push(...page);
+  if(page.length<500)return rows;
+ }
+}
 function list(p){
  const map=new Map(),dup=new Set();
  for(const r of A(p.pending)){let k=wo(r.workNo);if(!k)continue;if(map.has(k))dup.add(k);map.set(k,r)}
@@ -73,7 +81,7 @@ function filter(){let rows=available();$('pqWO').innerHTML='<option value="">Sel
  if(rows.some(r=>r.key===current))$('pqWO').value=current;}
 async function sync(){
  if(busy)return;busy=true;ready=false;say('Loading live Work Orders and QC…');$('pqBody').innerHTML='';
- try{const [snap,rows]=await Promise.all([cloudFetch(),api('select=*&limit=1000')]);if(!Array.isArray(snap?.payload?.pending))throw Error('Live ERP unavailable.');
+ try{const [snap,rows]=await Promise.all([cloudFetch(),allQC()]);if(!Array.isArray(snap?.payload?.pending))throw Error('Live ERP unavailable.');
  db=snap.payload;orders=list(db);qc=Object.fromEntries(rows.map(r=>[r.work_no,r]));ready=true;filter();render();say('Live ERP · '+orders.length+' Work Orders');}
  catch(e){say(e.message)}finally{busy=false;}
 }
@@ -91,8 +99,51 @@ function comparePrior(p,r,rows,results,settings){
 }
 function countBar(r,q){return '<div class="pqCards">'+[['Order',r.orderQty,''],['QC Pass',q.pass,'green'],['Rework',q.rework,'amber'],['Reject',q.reject,'red']].map(([l,n,c])=>'<div class="'+c+'"><b>'+E(n)+'</b><small>'+l+'</small></div>').join('')+'</div>'}
 const input=(id,v,type='number',extra='')=>'<input id="'+id+'" type="'+type+'" '+(type==='number'?' min="0" inputmode="decimal" ':'')+extra+' value="'+E(v)+'">';
+
+const sheets=new Set(['log','rejects','actions','quality']);
+function sheetRows(results,orderRows,query){
+ const map=new Map(orderRows.map(r=>[r.key,r])),term=N(query);
+ return Object.values(results).filter(q=>Number(q.version)>0&&wo(q.work_no)).map(q=>{
+  const key=wo(q.work_no),r=map.get(key),pass=Number(q.pass)||0,rework=Number(q.rework)||0,reject=Number(q.reject)||0;
+  return {key,product:T(r?.description),party:T(r?.party),po:T(r?.poNo),planned:q.order_qty??r?.orderQty??'—',pass,rework,reject,inspected:pass+rework+reject,reason:T(q.reason),owner:T(q.assigned),ts:Date.parse(q.updated_at||q.created_at)||0,linked:!!r};
+ }).filter(r=>!term||['CFM-'+r.key,r.key,r.product,r.party,r.po,r.reason,r.owner].some(v=>N(v).includes(term))).sort((a,b)=>b.ts-a.ts||Number(b.key)-Number(a.key));
+}
+function sheetTotals(rows){
+ const reasons=new Map(),tot={inspected:0,pass:0,rework:0,reject:0};
+ for(const r of rows){
+  for(const k of Object.keys(tot))tot[k]+=r[k];
+  if(r.reject){const name=r.reason||'Reason not recorded',k=N(name),x=reasons.get(k)||{name,count:0,orders:0};x.count+=r.reject;x.orders++;reasons.set(k,x);}
+ }
+ return {...tot,reasons:[...reasons.values()].sort((a,b)=>b.count-a.count||a.name.localeCompare(b.name))};
+}
+const pct=(a,b)=>b?(a/b*100).toFixed(1)+'%':'—';
+const cell=x=>E(x||'—');
+const dateFormat=new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',dateStyle:'medium'});
+const sheetTable=(title,headers,rows)=>'<div class="pqSheet" tabindex="0" role="region" aria-label="'+E(title)+'"><table><thead><tr>'+headers.map(h=>'<th scope="col">'+E(h)+'</th>').join('')+'</tr></thead><tbody>'+
+ (rows.length?rows.map(row=>'<tr>'+row.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join(''):'<tr><td colspan="'+headers.length+'">No matching QC records</td></tr>')+'</tbody></table></div>';
+const sheetLink=(r,label)=>r.linked?'<button class="pqSheetLink" type="button" data-pqwo="'+E(r.key)+'">'+E(label)+'</button>':E(label);
+function renderSheet(pane){
+ const rows=sheetRows(qc,orders,$('pqFind').value),tot=sheetTotals(rows);
+ let title,note,body;
+ if(tab==='log'){
+  title='Inspection Log';note='One latest saved QC result per Work Order. Quantities are cumulative, not individual inspections.';
+  body=sheetTable(title,['Last Updated','Work Order','Product','Customer','Order Qty','Inspected','Pass','Rework','Reject','Reason','Rework Owner'],rows.map(r=>[r.ts?E(dateFormat.format(new Date(r.ts))):'—',sheetLink(r,'CFM-'+r.key),cell(r.product),cell(r.party),E(r.planned),r.inspected,r.pass,r.rework,r.reject,cell(r.reason),cell(r.owner)]));
+ }else if(tab==='rejects'){
+  title='Rejections by Reason';note='Counts rejected pieces using the latest saved reason for each Work Order.';
+  body=sheetTable(title,['Reason','Rejected Pieces','Work Orders','Share of Rejects'],tot.reasons.map(r=>[E(r.name),r.count,r.orders,pct(r.count,tot.reject)]));
+ }else if(tab==='actions'){
+  title='Corrective Actions';note='Open rework appears here until the actual recheck moves those pieces to Pass or Reject in Quick Entry.';
+  body=sheetTable(title,['Work Order','Product','Open Rework','Reason','Assigned To','Status','Next Action'],rows.filter(r=>r.rework>0).map(r=>[E('CFM-'+r.key),cell(r.product),r.rework,cell(r.reason),E(r.owner||'Not assigned'),'Open',r.linked?sheetLink(r,'Open QC / Recheck'):'Work Order not in current list']));
+ }else{
+  title='Quality Dashboard';note='The search above filters these totals. Rates use all inspected pieces (Pass + Rework + Reject).';
+  body='<div class="pqMetrics">'+[['Work Orders',rows.length],['Inspected',tot.inspected],['Pass',tot.pass],['Open Rework',tot.rework],['Rejected',tot.reject],['Pass Rate',pct(tot.pass,tot.inspected)],['Reject Rate',pct(tot.reject,tot.inspected)]].map(([k,v])=>'<div><small>'+E(k)+'</small><b>'+E(v)+'</b></div>').join('')+'</div><h4>Top Rejection Reasons</h4>'+
+  sheetTable('Top Rejection Reasons',['Reason','Rejected Pieces','Share of Rejects'],tot.reasons.slice(0,5).map(r=>[E(r.name),r.count,pct(r.count,tot.reject)]));
+ }
+ pane.innerHTML='<section class="pqWhite"><h3>'+E(title)+'</h3><p>'+E(note)+'</p>'+body+'</section>';
+ pane.querySelectorAll('[data-pqwo]').forEach(b=>b.onclick=()=>{current=b.dataset.pqwo;$('pqFind').value='';filter();$('pqTabEntry').click()});
+}
 function render(){
- const pane=$('pqBody'); if(!ready||!order()){pane.innerHTML='<p>Select a Work Order to start.</p>';return;}
+ const pane=$('pqBody'); if(ready&&sheets.has(tab)){renderSheet(pane);return;} if(!ready||!order()){pane.innerHTML='<p>Select a Work Order to start.</p>';return;}
  const r=order(),q=record(),u=usage(db,r.key), pk=packed(db,r.key), departments=department(db,r.key);
  let s='<section class="pqWhite"><b>'+E(r.workNo)+' · '+E(r.description)+'</b><small class="pqBlock">'+E(r.party)+(r.poNo?' · PO '+E(r.poNo):'')+'</small></section>'+countBar(r,q);
  if(tab==='entry'){
@@ -145,9 +196,9 @@ function saveCost(){
 }
 function mount(){
  if($('pqDialog'))return;
- const d=document.createElement('dialog');d.id='pqDialog';d.innerHTML='<style>#pqDialog{box-sizing:border-box;width:min(800px,96vw);max-height:90vh;background:#eef3f9;color:#162c45;border:1px solid #b5c9da;border-radius:16px;padding:18px;font:15px system-ui;overflow:auto} #pqDialog::backdrop{background:#07192a91} #pqDialog *{box-sizing:border-box} #pqDialog h2{font-size:24px;margin:0} #pqDialog button{cursor:pointer;border:1px solid #b7cad9;background:white;color:#152e46;padding:9px 13px;border-radius:8px;font-weight:700} #pqDialog .pqPrimary,#pqDialog button[aria-selected="true"]{background:#176353;color:#fff;border-color:#176353} #pqDialog input,#pqDialog select{width:100%;max-width:100%;color:#162c45;background:#fff;border:1px solid #b5c9da;border-radius:7px;padding:9px;display:block;font:inherit} #pqDialog label{display:block;margin-top:10px} #pqDialog small{color:#48637c} #pqDialog .pqBlock{display:block} #pqDialog p{margin:8px 0} .pqHead,.pqActions{display:flex;gap:7px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:10px} .pqTabs{display:flex;gap:5px;flex-wrap:wrap;margin:10px 0} .pqCards,.pqGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(125px,100%),1fr));gap:7px} .pqCards{grid-template-columns:repeat(4,minmax(0,1fr))} .pqCards>div,.pqWhite{background:#fff;border-radius:10px;padding:12px;margin:7px 0} .pqCards>div{padding:8px}.pqCards b,.pqCards small{display:block}.pqCards b{font-size:22px}.pqCards .green{background:#dbf3e9}.pqCards .amber{background:#fff0db}.pqCards .red{background:#ffe9ee} #pqMsg{font-weight:700;min-height:22px} .pqActions{margin-top:12px} @media(max-width:500px){#pqDialog{padding:12px}#pqDialog h2{font-size:20px}.pqCards small{font-size:11px}}</style><header class="pqHead"><h2>Production Costing &amp; QC</h2><div><button type="button" id="pqRefresh">Reload</button> <button type="button" id="pqClose">Close</button></div></header><p id="pqMsg" role="status"></p><label>Find Work Order<input id="pqFind" type="search" placeholder="WO no., company or PO"></label><label>Work Order<select id="pqWO"><option value="">Loading…</option></select></label><nav class="pqTabs"><button type="button" id="pqTabEntry" data-pqtab="entry" aria-selected="true">Quick Entry</button><button type="button" data-pqtab="rework" aria-selected="false">Rework / Packing</button><button type="button" data-pqtab="cost" aria-selected="false">Cost &amp; Compare</button></nav><main id="pqBody"></main>';
+ const d=document.createElement('dialog');d.id='pqDialog';d.innerHTML='<style>#pqDialog{box-sizing:border-box;width:min(800px,96vw);max-height:90vh;background:#eef3f9;color:#162c45;border:1px solid #b5c9da;border-radius:16px;padding:18px;font:15px system-ui;overflow:auto} #pqDialog::backdrop{background:#07192a91} #pqDialog *{box-sizing:border-box} #pqDialog h2{font-size:24px;margin:0} #pqDialog button{cursor:pointer;border:1px solid #b7cad9;background:white;color:#152e46;padding:9px 13px;border-radius:8px;font-weight:700} #pqDialog .pqPrimary,#pqDialog button[aria-selected="true"]{background:#176353;color:#fff;border-color:#176353} #pqDialog input,#pqDialog select{width:100%;max-width:100%;color:#162c45;background:#fff;border:1px solid #b5c9da;border-radius:7px;padding:9px;display:block;font:inherit} #pqDialog label{display:block;margin-top:10px} #pqDialog small{color:#48637c} #pqDialog .pqBlock{display:block} #pqDialog p{margin:8px 0} .pqHead,.pqActions{display:flex;gap:7px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:10px} .pqTabs{display:flex;gap:5px;flex-wrap:wrap;margin:10px 0} .pqCards,.pqGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(125px,100%),1fr));gap:7px} .pqCards{grid-template-columns:repeat(4,minmax(0,1fr))} .pqCards>div,.pqWhite{background:#fff;border-radius:10px;padding:12px;margin:7px 0} .pqCards>div{padding:8px}.pqCards b,.pqCards small{display:block}.pqCards b{font-size:22px}.pqCards .green{background:#dbf3e9}.pqCards .amber{background:#fff0db}.pqCards .red{background:#ffe9ee} #pqMsg{font-weight:700;min-height:22px} .pqActions{margin-top:12px} @media(max-width:500px){#pqDialog{padding:12px}#pqDialog h2{font-size:20px}.pqCards small{font-size:11px}}#pqDialog .pqTabs{flex-wrap:nowrap;overflow-x:auto;padding-bottom:5px;scrollbar-width:thin}#pqDialog [data-pqtab]{white-space:nowrap;flex:none}#pqDialog .pqSheet{overflow:auto;max-height:55vh;border:1px solid #b7c7b9}#pqDialog .pqSheet table{border-collapse:separate;border-spacing:0;width:100%;font-size:13px}#pqDialog .pqSheet th,#pqDialog .pqSheet td{white-space:nowrap;text-align:left;border-bottom:1px solid #d7dcc7;border-right:1px solid #d7dcc7;padding:8px 10px}#pqDialog .pqSheet th{position:sticky;top:0;background:#216447;color:white;z-index:1}#pqDialog .pqSheet td{background:#fff8d8}#pqDialog .pqSheet tr:nth-child(even) td{background:#fffdf0}#pqDialog .pqSheet td:first-child{background:#e8f5e9}#pqDialog .pqMetrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:8px}#pqDialog .pqMetrics div{border:1px solid #c5d9ca;background:#eef8ef;border-radius:6px;padding:8px}#pqDialog .pqMetrics b{display:block;font-size:21px}#pqDialog .pqSheetLink{color:#134e70;text-decoration:underline}</style><header class="pqHead"><h2>Production Costing &amp; QC</h2><div><button type="button" id="pqRefresh">Reload</button> <button type="button" id="pqClose">Close</button></div></header><p id="pqMsg" role="status"></p><label>Find Work Order<input id="pqFind" type="search" placeholder="WO, product, company, PO or QC reason"></label><label>Work Order<select id="pqWO"><option value="">Loading…</option></select></label><nav class="pqTabs"><button type="button" id="pqTabEntry" data-pqtab="entry" aria-selected="true">Quick Entry</button><button type="button" data-pqtab="log" aria-selected="false">Inspection Log</button><button type="button" data-pqtab="rejects" aria-selected="false">Rejections by Reason</button><button type="button" data-pqtab="actions" aria-selected="false">Corrective Actions</button><button type="button" data-pqtab="quality" aria-selected="false">Quality Dashboard</button><button type="button" data-pqtab="rework" aria-selected="false">Rework / Packing</button><button type="button" data-pqtab="cost" aria-selected="false">Cost &amp; Compare</button></nav><main id="pqBody"></main>';
  document.body.appendChild(d);
- $('pqFind').oninput=filter;$('pqFind').onkeydown=e=>{if(e.key==='Enter'&&available().length===1&&!busy){current=available()[0].key;filter();render()}};
+ $('pqFind').oninput=()=>{filter();if(ready&&sheets.has(tab))render()};$('pqFind').onkeydown=e=>{if(e.key==='Enter'&&available().length===1&&!busy){current=available()[0].key;filter();render()}};
  $('pqWO').onchange=()=>{if(!busy){current=$('pqWO').value;render()}};
  $('pqRefresh').onclick=sync;$('pqClose').onclick=()=>d.close();
  d.querySelectorAll('[data-pqtab]').forEach(b=>b.onclick=()=>{if(busy)return;tab=b.dataset.pqtab;d.querySelectorAll('[data-pqtab]').forEach(x=>x.setAttribute('aria-selected',String(x===b)));render()});
