@@ -81,6 +81,7 @@ function uniqueShip(list){
  for(const item of list)if(isRealAddress(item.address)&&!uniq.has(addressKey(item.address)))uniq.set(addressKey(item.address),{...item,address:addressText(item.address)});
  return [...uniq.values()];
 }
+const publicShipDirectory=Object.fromEntries([[["ALEX PHARMACHEM PRIVATE LIMITED","ALEX PHARMACHEM PVT. LTD."],"Alex Pharmachem, Plot 9109/4-5-8, Kanoria Chemical Road, near ION Exchange, GIDC Industrial Estate, Ankleshwar, Bharuch, Gujarat 393002","https://www.alexpcpl.com/"],[["ACUTAAS CHEMICALS LIMITED, UNIT-II 127-1, GIDC IND ESTATE, ANKLESHWAR","ACUTAAS CHEMICALS LIMITED, UNIT-II","ACUTAAS CHEMICALS LIMITED UNIT-II"],"Acutaas Chemicals Limited, Unit II, Plot 127/1, GIDC Industrial Estate, Ankleshwar, Gujarat 393002","https://acutaas.com/contact-us"],[["NASIT PHARMCHEM","NASIT PHARMACHEM"],"Nasit Pharmachem, Plot 621/13/14, near Ganeshanand Choukadi, GIDC Panoli, Bharuch, Gujarat 394115","https://nasitpharmachem.com/contact/"],[["AMINISHA ORGANIC","AMINISHA ORGANICS LLP"],"Aminisha Organics LLP, Plot DP/123, GIDC Saykha, Taluka Vagra, Bharuch, Gujarat 392140","https://www.aminishaorganics.com/contact"]].flatMap(([names,address,url])=>names.map(n=>[n,{address,url,public:true,ref:'Online address · verify PO'}])));
 function pickShip(row,payload,companyFallback=true){
  if(!row)return {source:'',options:[]};
  const direct=directShip(row);
@@ -101,19 +102,28 @@ function pickShip(row,payload,companyFallback=true){
  if(samePO.length)return {source:'saved Packing Slip for this PO',options:samePO};
  if(!companyFallback||!isSpecificParty(party))return {source:'',options:[]};
  const candidates=uniqueShip(history);
- return {source:'previously saved address for this company / unit',options:candidates};
+ if(candidates.length)return {source:'previously saved address for this company / unit',options:candidates};
+ const online=Object.hasOwn(publicShipDirectory,party)?publicShipDirectory[party]:null;
+ return online?{source:'public company site',options:[online]}:{source:'',options:[]};
 }
 function showShipChoices(el,result,{keep=false,selected=true}={}){
- const picker=$(el.id+'Choices'),note=$(el.id+'Source'),options=result.options;
- if(!keep)el.value=options.length===1?options[0].address:'';
+ const picker=$(el.id+'Choices'),note=$(el.id+'Source'),options=result.options,online=options.some(x=>x.public);
+ const maps=$(el.id+'Maps'),source=$(el.id+'PublicSource');
+ const firm=el.id==='cfm408Address'?$('cfm408Company')?.value:current()?.party;
+ if(maps){
+  maps.hidden=!selected||!isSpecificParty(partyKey(firm));
+  if(!maps.hidden)maps.href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(String(firm).slice(0,140));
+ }
+ if(source){source.hidden=!online;if(online)source.href=options.find(x=>x.public).url;}
+ if(!keep)el.value=options.length===1&&!online?options[0].address:'';
  if(picker){
   picker.replaceChildren(new Option('Select saved Ship-to Address',''));
   for(const x of options)picker.add(new Option((x.ref?x.ref+' · ':'')+x.address.replace(/\s+/g,' '),x.address));
-  picker.hidden=options.length<2;
+  picker.hidden=options.length<2&&!online;
   picker.value='';
-  picker.onchange=()=>{if(!picker.value)return;el.value=picker.value;el.dataset.addressEdited='1';el.dispatchEvent(new Event('input',{bubbles:true}));if(note)note.textContent='Saved address selected. Verify against the customer PO.';};
+  picker.onchange=()=>{if(!picker.value)return;el.value=picker.value;el.dataset.addressEdited='1';el.dispatchEvent(new Event('input',{bubbles:true}));if(note)note.textContent=online?'Online address selected. Confirm the receiving unit against the PO before release.':'Saved address selected. Verify against the customer PO.';};
  }
- if(note)note.textContent=!selected?'':options.length>1?'Multiple saved addresses. Select the correct destination.':options.length===1?'From '+result.source+'. Verify Ship-to against the PO.':'No saved address for this selection. Copy the PO Ship-to address and tap Paste Address.';
+ if(note)note.textContent=!selected?'':online?'Online company address. Select only if it matches the PO Ship-to.':options.length>1?'Multiple saved addresses. Select the correct destination.':options.length===1?'From '+result.source+'. Verify Ship-to against the PO.':'No saved address for this selection. Copy the PO Ship-to address and tap Paste Address.';
 }
 window.CFM_PACK_SHIP_ADDRESS={resolve:pickShip,unique:uniqueShip,key:addressKey,show:showShipChoices};
 const partyShipAddress=(row,companyFallback=false)=>{
@@ -607,7 +617,7 @@ function build(){
  const d=document.createElement('dialog');d.id='packSlipDialog';
  d.innerHTML='<div class="phead"><div><strong>Packing Slip</strong><div class="cfmPackingSub">Eagle Filtration · Packing & Dispatch</div></div><button id="packSlipClose">✕ Close</button></div>'+
  '<div class="pbody"><div><h3 class="cfmPackingSection">1. Order &amp; Packing</h3><label>Work Order<select id="packSlipWO"><option value="">Select Work Order</option></select></label><button id="packSlipReload">↻ Refresh Cloud</button>'+
- '<label>Ship-to / Party Address *<textarea id="packSlipPartyAddress" rows="3" placeholder="Auto from Work Order; otherwise exact customer PO shipping address" spellcheck="false"></textarea></label><select id="packSlipPartyAddressChoices" hidden aria-label="Saved ship-to addresses"></select><small id="packSlipPartyAddressSource" role="status"></small>'+
+ '<label>Ship-to / Party Address *<textarea id="packSlipPartyAddress" rows="3" placeholder="Auto from Work Order; otherwise exact customer PO shipping address" spellcheck="false"></textarea></label><select id="packSlipPartyAddressChoices" hidden aria-label="Saved ship-to addresses"></select><small id="packSlipPartyAddressSource" role="status"></small> <a id="packSlipPartyAddressPublicSource" target="_blank" rel="noopener noreferrer" hidden>Company address source</a> <a id="packSlipPartyAddressMaps" target="_blank" rel="noopener noreferrer" hidden>Find on Google Maps</a>'+
  '<label>THIS Dispatch Qty (actual nos)<input id="packSlipThis" type="number" min="1" step="1" placeholder="Qty sent today"></label>'+
  '<div id="packSlipBaselineWrap" hidden><label>Earlier Dispatched Qty (verify old dispatch)<input id="packSlipPrior" type="number" min="0" step="1" placeholder="Enter from old challan; 0 only if none"></label></div>'+
  '<label>Dispatch Remark / LR (optional)<input id="packSlipRemarks" placeholder="Courier / LR / dispatch notes"></label>'+
