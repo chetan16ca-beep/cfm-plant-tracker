@@ -219,7 +219,7 @@ function packingSlipQuantityView(row,history,rawNow,rawPrior){
 }
 function summary(){
  const row=current(),panel=$('packSlipSummary');
- verifiedSlip=null;$('packSlipPrint').disabled=true;$('packSlipA4').disabled=true;$('packSlipCarton').disabled=true;
+ verifiedSlip=null;window.CFM_ADV_BILL_V444?.mountPackingRequest?.($('packSlipAccountRequest'),null);$('packSlipPrint').disabled=true;$('packSlipA4').disabled=true;$('packSlipCarton').disabled=true;
  if(!row){panel.textContent='Choose a Work Order.';return}
  selected=row;
  const history=forWork(row.workNo),data=packingWOFields(row),nowDate=packingPrintDate(new Date().toISOString());
@@ -368,6 +368,7 @@ async function saveSlip(){
   summary();
   say('✓ SAVED TO LIVE CLOUD: '+record.slipNo+' · This dispatch '+amount+' · Total sent '+record.totalDispatched+' · Balance '+record.balanceAfter);
   verifiedSlip=record;$('packSlipPrint').disabled=false;$('packSlipA4').disabled=false;$('packSlipCarton').disabled=false;
+  window.CFM_ADV_BILL_V444?.mountPackingRequest?.($('packSlipAccountRequest'),record);
  }catch(e){
   verifiedSlip=null;
   say('⚠ '+String(e.message||e)+'. If save may have reached Cloud, press Refresh and inspect history. Do not duplicate dispatch.',true);
@@ -623,7 +624,7 @@ function build(){
  '<label>Dispatch Remark / LR (optional)<input id="packSlipRemarks" placeholder="Courier / LR / dispatch notes"></label>'+
  '<p style="font-size:11px">Preview is not a release slip. At handover, save Actual Dispatch and give the final numbered Packing Slip to dispatch before the material leaves. Reprint does not record another dispatch.</p>'+
  '</div><div><h3 class="cfmPackingSection">2. Quantities &amp; History</h3><div id="packSlipSummary">Select Work Order.</div><div id="packSlipHistory" style="margin-top:10px;max-height:220px;overflow:auto"></div></div></div>'+
- '<div id="packSlipMsg" role="status">Load live Cloud to begin.</div>'+
+ '<div id="packSlipMsg" role="status">Load live Cloud to begin.</div><section id="packSlipAccountRequest" hidden></section>'+
  '<div class="pfoot"><button id="packSlipDeleteOne" type="button">🗑 Delete Single</button><button id="packSlipDeleteAll" type="button">🗑 Delete All Demo Slips</button><button id="packSlipPreview">👁 A4 Preview (No Save)</button><button id="packSlipSave" class="action">✓ Save Actual Dispatch Qty</button><button id="packSlipPrint" disabled>👁 Saved Slip Preview</button><button id="packSlipA4" disabled>🖨 A4 Landscape Preview & Print</button><button id="packSlipCarton" disabled>📦 Print Packing Label 4×4</button></div>';
  document.body.append(d);
  installAddressPaste('packSlipPartyAddress',()=>JSON.stringify([$('packSlipWO')?.value,current()?.party,current()?.poNo]));
