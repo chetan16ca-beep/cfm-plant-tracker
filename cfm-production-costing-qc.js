@@ -94,6 +94,28 @@ function costModel(p,r,q,settings,orderRates){
  const final=unit!==null&&u.estimated===0&&Number(q.version)>0&&Number(q.rework)===0&&Number(q.pass)+Number(q.reject)===Number(r.orderQty);
  return {u,groups,charges,total,unit,cloth,final,estimated:u.estimated>0,planned:validMoney(c.planned),quote:validMoney(c.quote)};
 }
+
+ const rateFields=[['labour','pqLab','Labour'],['consumables','pqCons','Consumables'],['overhead','pqOver','Overhead']];
+ function draftCost(p,r,q,settings,read){
+  const u=usage(p,r.key), rates={}, missing=[];
+  for(const [k,id,label] of [...rateFields,...u.groups.map((g,i)=>[g.key,'pqRate'+i,'rate for '+g.key])]){
+   const raw=T(read(id));rates[k]=raw;
+   if(validMoney(raw)===null)missing.push(label);
+  }
+  return {model:costModel(p,r,q,settings,rates),missing};
+ }
+ function updateDraftCost(){
+  const pane=$('pqLiveCost'),r=order();if(!pane||!r||!db)return;
+  const {model:m,missing}=draftCost(db,r,record(),local(),id=>$(id)?.value);
+  if(!m.u.groups.length||m.u.review){
+   pane.innerHTML='<b>Auto Calculate</b><small class="pqBlock">'+(m.u.review?'Review '+m.u.review+' cutting entr'+(m.u.review===1?'y':'ies')+' before calculating.':'No usable Cutting metres saved for this Work Order.')+'</small>';return;
+  }
+  if(m.total===null){
+   pane.innerHTML='<b>Auto Calculate</b><small class="pqBlock">Enter valid '+E(missing.join(', '))+'. Use 0 only if a charge does not apply.</small>';return;
+  }
+  const status=m.final?'Final':'Provisional';
+  pane.innerHTML='<b>Auto Calculate · '+status+'</b><div class="pqGrid"><div><small>Batch Cost</small><strong class="pqBlock">'+money(m.total)+'</strong></div><div><small>Cost per QC-pass piece</small><strong class="pqBlock">'+(m.unit===null?'Pending QC pass':money(m.unit))+'</strong></div></div><small class="pqBlock">'+(m.estimated?'Cutting metres are estimated. ':'')+'Save Cost Inputs only to keep these rates on this browser.</small>';
+ }
 function comparePrior(p,r,rows,results,settings){
  return rows.filter(x=>Number(x.key)<Number(r.key)&&N(r.party)&&N(x.party)===N(r.party)&&sameSpec(x)===sameSpec(r)&&settings.orders[x.key]&&results[x.key]?.pass>0).sort((a,b)=>Number(b.key)-Number(a.key)).map(x=>({r:x,m:costModel(p,x,results[x.key],settings,settings.orders[x.key])})).find(x=>x.m.final);
 }
@@ -156,7 +178,7 @@ function render(){
  const fld=(id,k,label)=>'<label>'+label+input(id,cost[k],'number','step="0.01"')+'</label>';
  s+='<section class="pqWhite"><b>Cost &amp; Margin</b><p>Rates and cost inputs stay in this browser. QC and production use live ERP.</p><div class="pqGrid">';
  s+=m.groups.map((g,i)=>'<label>'+E(g.key)+(g.roll&&g.cloth?' · '+E(g.cloth):'')+' · '+rounded(g.m)+' m · ₹/m'+input('pqRate'+i,g.rate===null?'':g.rate,'number','step="0.01"')+'</label>').join('');
- s+=fld('pqLab','labour','Labour ₹')+fld('pqCons','consumables','Consumables ₹')+fld('pqOver','overhead','Overhead ₹')+fld('pqPlan','planned','Planned batch ₹ (optional)')+fld('pqQuote','quote','Quote ₹/piece ex GST (optional)')+'</div><p><small>Use 0 only if a charge really does not apply. Rates will be reused for the same roll or cloth key on this browser.</small></p><button type="button" id="pqCostSave" class="pqPrimary">Save Cost Inputs</button></section>';
+ s+=fld('pqLab','labour','Labour ₹')+fld('pqCons','consumables','Consumables ₹')+fld('pqOver','overhead','Overhead ₹')+fld('pqPlan','planned','Planned batch ₹ (optional)')+fld('pqQuote','quote','Quote ₹/piece ex GST (optional)')+'</div><p><small>Use 0 only if a charge really does not apply. Rates will be reused for the same roll or cloth key on this browser.</small></p><div id="pqLiveCost" role="status" aria-live="polite" style="background:#e8f5e9;border:1px solid #b4d6bb;border-radius:8px;padding:10px;margin:10px 0"></div><button type="button" id="pqCostSave" class="pqPrimary">Save Cost Inputs</button></section>';
  const costLabel=m.total===null?'Cost Pending':money(m.total)+(m.final?'':' · Provisional');
  s+='<section class="pqWhite" id="pqPrintable"><b>CFM Cost Report · '+E(r.workNo)+' · '+E(r.description)+'</b><p>Cutting metres: '+E(usageLabel(m.u))+'</p><p>Batch cost: <strong>'+costLabel+'</strong> · QC Pass: '+q.pass+' pcs</p><p>Cost per QC-pass piece: <strong>'+(m.unit===null?'Pending':money(m.unit)+(m.final?'':' · Provisional'))+'</strong></p>';
  if(m.total!==null)s+='<p>Cloth '+money(m.cloth)+' · Labour '+money(m.charges[0])+' · Consumables '+money(m.charges[1])+' · Overhead '+money(m.charges[2])+'</p>';
@@ -166,7 +188,11 @@ function render(){
  const old=m.final?comparePrior(db,r,orders,qc,settings):null;
  s+='<p>Repeat order: '+(old?E(old.r.workNo)+' '+money(old.m.unit)+' → '+E(r.workNo)+' '+money(m.unit)+' / pc':m.final?'No finalized same-customer order with matching spec and qty.':'Available after current cost and QC are final.')+'</p></section><button type="button" id="pqPrint">Print / PDF</button>';
  }
- pane.innerHTML=s;if($('pqSaveQC'))$('pqSaveQC').onclick=saveQC;if($('pqCostSave'))$('pqCostSave').onclick=saveCost;
+ pane.innerHTML=s;if($('pqSaveQC'))$('pqSaveQC').onclick=saveQC;if($('pqCostSave')){
+  $('pqCostSave').onclick=saveCost;
+  pane.querySelectorAll('input[type="number"]').forEach(field=>field.addEventListener('input',updateDraftCost));
+  updateDraftCost();
+ }
  if($('pqGoQC'))$('pqGoQC').onclick=()=>$('pqTabEntry').click();
  if($('pqPrint'))$('pqPrint').onclick=()=>{let w=window.open('','_blank');if(!w){say('Allow pop-ups to print the report.');return;}w.opener=null;w.document.write('<!doctype html><title>CFM Cost Report</title><style>body{font:16px system-ui;padding:24px} b{font-size:20px}</style>'+$('pqPrintable').innerHTML);w.document.close();w.focus();setTimeout(()=>w.print(),200)};
 }
