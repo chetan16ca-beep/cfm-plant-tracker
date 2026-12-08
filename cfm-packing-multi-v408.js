@@ -178,6 +178,7 @@ async function saveCombined(){
  if(typeof cloudFetch!=='function'||typeof window.CFM_DIRECT_PACK_APPEND_V436!=='function'||cloudBusy){
   msg('Database save unavailable or another save is running. Retry shortly.',true);return;
  }
+ window.CFM_ADV_BILL_V444?.mountPackingRequest?.($('cfm408AccountRequest'),null);
  busy=true;$('cfm408Save').disabled=true;let record;
  try{
   const latest=await cloudFetch();
@@ -199,6 +200,7 @@ async function saveCombined(){
    operator:typeof deviceLabel==='function'?deviceLabel():''};
   const confirmed=await window.CFM_DIRECT_PACK_APPEND_V436(latest,record,docNo);
   snap=confirmed;lastSaved=record;window.CFM_PACK_META_V441?.clear('cfm408Dialog');render();
+   window.CFM_ADV_BILL_V444?.mountPackingRequest?.($('cfm408AccountRequest'),record);
   msg('✓ CLOUD VERIFIED: '+record.slipNo+' · '+record.items.length+' Work Orders · This dispatch '+record.thisDispatched+
    ' Nos · Pending '+record.balanceAfter+' Nos · '+record.bundleCount+' Bundle Labels.');
  }catch(e){lastSaved=null;msg('⚠ '+String(e.message||e)+'. Do not duplicate dispatch until Cloud History is checked.',true)}
@@ -206,6 +208,7 @@ async function saveCombined(){
 }
 async function load(){
  if(busy)return;
+ window.CFM_ADV_BILL_V444?.mountPackingRequest?.($('cfm408AccountRequest'),null);
  msg('Loading current Cloud orders and packing history…');
  try{
   const s=await cloudFetch();
@@ -260,7 +263,7 @@ function mount(){
  '<label id="cfm408MixedVerifiedRow"><input type="checkbox" id="cfm408OneMixedVerified"> Physically checked: all selected PO/WO materials are together in this ONE bundle</label></section>'+
  '<div class="cfm408-tablewrap"><table><thead><tr><th>Select</th><th>WO / PO / Product</th><th>Order</th><th>Prev Sent</th><th>Pending</th><th>Send Now</th><th>Bundles & quantities</th></tr></thead><tbody id="cfm408Orders"></tbody></table></div>'+
  '<label>Remarks / LR<input id="cfm408Remarks" placeholder="Optional dispatch reference"></label>'+
- '<p class="cfm408-totals" id="cfm408Totals">No Work Order selected</p><p id="cfm408Message" role="status"></p></div>'+
+ '<p class="cfm408-totals" id="cfm408Totals">No Work Order selected</p><p id="cfm408Message" role="status"></p><section id="cfm408AccountRequest" hidden></section></div>'+
  '<div class="cfm408-foot"><button id="cfm408Refresh">↻ Refresh Cloud</button><button id="cfm408Preview">👁 Preview (No Save)</button>'+
  '<button id="cfm408Save">✓ Save Actual Multi-WO Dispatch</button><button id="cfm408Last">🖨 Reprint Last Saved</button></div>';
  document.body.append(d);
