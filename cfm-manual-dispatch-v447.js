@@ -12,6 +12,7 @@ function transition(p,cmd){
  if(!cmd.id||ledger().identity(r)!==cmd.identity||!T(cmd.actor)||!T(cmd.reason))throw Error('Work Order changed, or operator/reason missing');
  const s=ledger().summarize(r,A(p.packingSlips)),last=history.at(-1);
  if(s.packingQty!==cmd.expectedPacking||s.manualQty!==cmd.expectedManual||(last?.id||'')!==cmd.expectedLast)throw Error('Dispatch history changed. Refresh before confirming.');
+ if(cmd.total>0){const proof=window.CFM_ADV_BILL_V444?.packingProof?.(p,r);if(proof&&cmd.total>proof.qty)throw Error(r.workNo+' · Save the Packing Slip covering the actual quantity first.');}
  if(!Number.isSafeInteger(cmd.total)||cmd.total<s.packingQty||cmd.total>s.orderQty)throw Error('Total actually sent must be between already recorded '+s.packingQty+' and order '+s.orderQty);
  const closed=N(r.status)==='DISPATCHED'||!!r.dispatchDoneAt;
  if(closed&&cmd.total<s.orderQty&&!cmd.reopen)throw Error('Previously closed order: explicit reopen confirmation required.');
@@ -28,7 +29,7 @@ async function commit(cmd){
   const p=clone(s.payload),r=p.pending.find(x=>N(x.workNo)===N(cmd.workNo)),already=A(r?.manualDispatchHistory).some(x=>x.id===cmd.id);
   const rec=transition(p,cmd);if(already)return s;
   const base=Number(s.version),ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),20000);let ack,err;
-  try{const res=await fetch(CLOUD_URL+'/rest/v1/cfm_shared_state?id=eq.main&version=eq.'+base,{method:'PATCH',signal:ctrl.signal,headers:{...cloudHeaders(),Prefer:'return=representation','x-cfm-base-version':String(base)},body:JSON.stringify({payload:p,version:base+1,updated_at:new Date().toISOString()})});if(!res.ok)throw Error('HTTP '+res.status);ack=await res.json()}catch(e){err=e}finally{clearTimeout(timer)}
+  try{const res=await fetch(CLOUD_URL+'/rest/v1/cfm_shared_state?id=eq.main&version=eq.'+base,{method:'PATCH',signal:ctrl.signal,headers:{...cloudHeaders(),Prefer:'return=representation','x-cfm-base-version':String(base)},body:JSON.stringify({payload:p,version:base+1,updated_at:new Date().toISOString()})});if(!res.ok){const fault=await res.json().catch(()=>null);throw Error(fault?.code==='23514'&&String(fault.message).startsWith('CFM ')?fault.message:'HTTP '+res.status);}ack=await res.json()}catch(e){err=e}finally{clearTimeout(timer)}
   const checked=await cloudFetch(),w=A(checked?.payload?.pending).find(x=>N(x.workNo)===N(cmd.workNo)),hit=A(w?.manualDispatchHistory).find(x=>x.id===cmd.id);
   if(hit&&Object.keys(rec).every(k=>hit[k]===rec[k]))return checked;
   if(err)throw Error('Receipt not verified. Retry same entry: '+err.message);
@@ -54,7 +55,7 @@ async function bulkCommit(commands){
   const p=clone(s.payload),already=commands.every(c=>A(p.pending.find(x=>N(x.workNo)===N(c.workNo))?.manualDispatchHistory).some(x=>x.id===c.id));
   const records=bulkTransition(p,commands);if(already)return s;
   const base=Number(s.version),ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),20000);let ack,err;
-  try{const res=await fetch(CLOUD_URL+'/rest/v1/cfm_shared_state?id=eq.main&version=eq.'+base,{method:'PATCH',signal:ctrl.signal,headers:{...cloudHeaders(),Prefer:'return=representation','x-cfm-base-version':String(base)},body:JSON.stringify({payload:p,version:base+1,updated_at:new Date().toISOString()})});if(!res.ok)throw Error('HTTP '+res.status);ack=await res.json()}catch(e){err=e}finally{clearTimeout(timer)}
+  try{const res=await fetch(CLOUD_URL+'/rest/v1/cfm_shared_state?id=eq.main&version=eq.'+base,{method:'PATCH',signal:ctrl.signal,headers:{...cloudHeaders(),Prefer:'return=representation','x-cfm-base-version':String(base)},body:JSON.stringify({payload:p,version:base+1,updated_at:new Date().toISOString()})});if(!res.ok){const fault=await res.json().catch(()=>null);throw Error(fault?.code==='23514'&&String(fault.message).startsWith('CFM ')?fault.message:'HTTP '+res.status);}ack=await res.json()}catch(e){err=e}finally{clearTimeout(timer)}
   const checked=await cloudFetch();
   if(commands.every((c,j)=>{const w=A(checked?.payload?.pending).find(x=>N(x.workNo)===N(c.workNo)),hit=A(w?.manualDispatchHistory).find(x=>x.id===c.id);return hit&&Object.keys(records[j]).every(k=>hit[k]===records[j][k]);}))return checked;
   if(err)throw Error('Bulk receipt not verified. Retry same selection: '+err.message);
