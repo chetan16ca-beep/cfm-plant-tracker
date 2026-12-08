@@ -138,6 +138,46 @@ function pendingRows(view){
   return {r:x.r,order:x.order,sent:x.sent,balance:x.balance,cut:cut!==null&&cut<=x.order?cut:null};
  });
 }
+function dispatchCheckRows(view,p){
+ const slipGroups=new Map(),groups=new Map();
+ for(const slip of A(p.packingSlips)){
+  if(!slip||['TRUE','1'].includes(K(slip.draft)))continue;
+  for(const item of items(slip)){
+   const wo=W(item.workNo);if(!wo)continue;
+   const qty=Q(item.thisDispatched??item.qty),ref=T(slip.slipNo||slip.id);
+   if(!slipGroups.has(wo))slipGroups.set(wo,new Map());
+   slipGroups.get(wo).set(JSON.stringify([ref,qty]),{ref,qty});
+  }
+ }
+ for(const x of view){const k=W(x.r.workNo);if(!k)continue;if(!groups.has(k))groups.set(k,[]);groups.get(k).push(x);}
+ const out=[];
+ for(const [key,group] of groups){
+  const x=group[0],r=x.r,slips=[...(slipGroups.get(key)?.values()||[])],completed=K(r.status)==='COMPLETED';
+  const open=['PENDING','COMPLETED'].includes(K(r.status));
+  if(!open&&!group.some(v=>['PENDING','COMPLETED'].includes(K(v.r.status))))continue;
+  const excess=slips.filter(s=>s.qty!==null&&x.order!==null&&s.qty>x.order);
+  const samePo709=key==='709'&&T(r.poNo)&&groups.get('708')?.some(z=>K(z.r.poNo)===K(r.poNo));
+  let priority=3,reason='';
+  if(group.length>1){priority=0;reason='Duplicate WO number: verify the correct order before updating.';}
+  else if(samePo709){priority=0;reason='User flagged this as a possible duplicate of CFM-708 (same PO). Confirm before counting separately.';}
+  else if(excess.length){priority=0;reason='Packing slip quantity exceeds the order. Verify actual sent quantity.';}
+  else if(x.status==='Review'){priority=0;reason=x.checks.join('; ');}
+  else if(x.status==='Partial'){priority=1;reason='Partial shipment recorded. Confirm whether the balance has gone.';}
+  else if(x.status!=='Full'&&slips.length){priority=1;reason='Packing slip on file; physical dispatch is not confirmed here.';}
+  else if(completed&&x.status!=='Full'){priority=2;reason=x.status==='Not sent'?'Previously confirmed not sent. Check if that has changed.':'Production completed; no actual dispatch on record.';}
+  if(reason)out.push({x,key,slips,priority,reason,duplicate:group.length>1});
+ }
+ return out.sort((a,b)=>a.priority-b.priority||a.key.localeCompare(b.key,undefined,{numeric:true}));
+}
+function drawDispatchCheck(){
+ const rows=dispatchCheckRows(view,current.payload);
+ $('sdDispatchCheckCount').textContent=rows.length+' Work Orders';
+ $('sdDispatchCheckList').innerHTML=rows.map(({x,slips,priority,reason,duplicate})=>{
+  const counts='Order: '+(x.order??'—')+' · Recorded sent: '+(duplicate||['Review','Not recorded'].includes(x.status)?'—':x.sent??'—')+' · Balance: '+(duplicate?'—':x.balance??'—');
+  const refs=slips.map(s=>(s.ref||'Slip')+(s.qty===null?'':' ('+s.qty+')')).join(', ');
+  return '<li><button type="button" data-dispatch-check-wo="'+E(x.r.workNo)+'">'+E(x.r.workNo)+'</button> <strong>'+E(x.r.party)+'</strong>'+orderDetails(x.r)+'<br><small>'+E(counts)+(refs?'<br>'+E('Packing slips: '+refs):'')+'</small><br><span'+(priority===0?' style="color:#9b3917"':'')+'>'+E(reason)+'</span></li>';
+ }).join('')||'<li>No dispatch items to confirm.</li>';
+}
 function drawPending(){
  const rows=pendingRows(view), unknown=view.filter(x=>x.status==='Not recorded').length, review=view.filter(x=>x.status==='Review').length;
  $('sdPendingSummary').textContent=rows.length+' WO · '+rows.reduce((sum,x)=>sum+x.balance,0)+' pcs confirmed pending. '+(unknown||review?unknown+' not verified, '+review+' in review (see old dispatch sheet).':'');
@@ -190,7 +230,7 @@ async function refresh(){
   view.sort((a,b)=>a.status==='Review'&&b.status!=='Review'?-1:b.status==='Review'&&a.status!=='Review'?1:T(a.r.workNo).localeCompare(T(b.r.workNo),undefined,{numeric:true}));
   $('sdKnownWO').innerHTML=view.map(x=>'<option value="'+E(x.r.workNo)+'">'+E(x.r.party)+'</option>').join('');
   const find=$('sdFind');if(!T(find.value)&&!find.dataset.touched){const first=view.find(x=>x.status==='Partial')||view.find(x=>x.status!=='Review');if(first)find.value=first.r.workNo;}
-  drawPending();draw();if(T(find.value))panelTrail();note.textContent='Live ERP v'+s.version+(plans?'':' · Daily plan comparison unavailable. Actual records only.');
+  drawPending();drawDispatchCheck();draw();if(T(find.value))panelTrail();note.textContent='Live ERP v'+s.version+(plans?'':' · Daily plan comparison unavailable. Actual records only.');
  }catch(e){note.textContent='Could not verify live records: '+e.message;if(current&&!$('sdPendingSummary').textContent.includes('Showing previously loaded data.'))$('sdPendingSummary').textContent+=' Showing previously loaded data.'}
  finally{busy=false}
 }
@@ -206,7 +246,7 @@ function mount(){
  const node=document.createElement('section');node.id='sdPanel';node.innerHTML='<style>:is(#sdPanel,#sdTrackerFront){margin:9px 0;padding:12px;background:#fff;color:#17374d;border:1px solid #becdd9;border-radius:12px}:is(#sdPanel,#sdTrackerFront) .sdbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:6px 0}:is(#sdPanel,#sdTrackerFront) :is(input,select,button,textarea){font:inherit;border:1px solid #9cb4c7;border-radius:6px;padding:7px;max-width:100%;background:white;color:#17374d}:is(#sdPanel,#sdTrackerFront) button{cursor:pointer}:is(#sdPanel,#sdTrackerFront) table{width:100%;min-width:510px;border-collapse:collapse}:is(#sdPanel,#sdTrackerFront) td,:is(#sdPanel,#sdTrackerFront) th{text-align:left;padding:6px;border-bottom:1px solid #ddd;vertical-align:top}:is(#sdPanel,#sdTrackerFront) td input[type=number]{width:6em}#sdRows td:first-child{min-width:215px;overflow-wrap:anywhere}#sdRows .sdProduct{font-size:12px}:is(#sdPanel,#sdTrackerFront) .sdscroll{overflow:auto;max-height:48vh}:is(#sdPanel,#sdTrackerFront) details{margin:7px 0}:is(#sdPanel,#sdTrackerFront) textarea{width:100%;min-height:90px}:is(#sdPanel,#sdTrackerFront) .sd-pending table{min-width:0;table-layout:fixed;font-size:13px}:is(#sdPanel,#sdTrackerFront) .sd-pending :is(td,th){padding:4px 6px;text-align:right;vertical-align:middle}:is(#sdPanel,#sdTrackerFront) .sd-pending th:first-child{width:43%;text-align:left}:is(#sdPanel,#sdTrackerFront) .sd-pending td:first-child{text-align:left}:is(#sdPanel,#sdTrackerFront) .sd-pending th:last-child{width:20%}:is(#sdPanel,#sdTrackerFront) .sd-wo-toggle{padding:2px 4px;border:0;background:none;font-weight:700;white-space:nowrap}:is(#sdPanel,#sdTrackerFront) .sd-wo-toggle:focus-visible{outline:2px solid #136a72}:is(#sdPanel,#sdTrackerFront) .sd-party{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px}:is(#sdPanel,#sdTrackerFront) .sd-left{display:inline-block;padding:2px 7px;background:#e9f6f3;color:#0e544e;border-radius:6px}:is(#sdPanel,#sdTrackerFront) .sd-pending-detail td{background:#f3f7fa}:is(#sdPanel,#sdTrackerFront) .sd-steps{list-style:none;padding:0;margin:5px 0}:is(#sdPanel,#sdTrackerFront) .sd-steps li{padding:2px 0}:is(#sdPanel,#sdTrackerFront) .sd-pending p{margin:5px 0;font-size:12px} :is(#sdPanel,#sdTrackerFront) .sd-journey{margin:6px 0;padding:7px;background:#f3f8fa;border:1px solid #b3ccd4;border-radius:9px;text-align:left}:is(#sdPanel,#sdTrackerFront) .sd-journey-head{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px;color:#214e5a}:is(#sdPanel,#sdTrackerFront) .sd-track{display:grid;grid-template-columns:repeat(8,minmax(70px,1fr));gap:4px;overflow-x:auto;list-style:none;padding:4px 1px;margin:3px 0}:is(#sdPanel,#sdTrackerFront) .sd-track li{min-width:0}:is(#sdPanel,#sdTrackerFront) .sd-stage-button{display:grid;justify-items:center;align-content:center;gap:2px;width:100%;min-height:61px;padding:3px 2px;border-color:#c8d8de;background:#fff;color:#365967;line-height:1.05}:is(#sdPanel,#sdTrackerFront) .sd-stage-button strong{font-size:11px;text-align:center}:is(#sdPanel,#sdTrackerFront) .sd-stage-button small{font-size:9px}:is(#sdPanel,#sdTrackerFront) .sd-stage-button[data-stage-state=full]{background:#e8f7ef;color:#175846}:is(#sdPanel,#sdTrackerFront) .sd-stage-button[data-stage-state=partial]{background:#eef5ff;color:#174872}:is(#sdPanel,#sdTrackerFront) .sd-stage-button[data-stage-state=review]{background:#fff3de;color:#71430e}:is(#sdPanel,#sdTrackerFront) .sd-stage-button[aria-pressed=true]{outline:2px solid #277773;outline-offset:-2px}:is(#sdPanel,#sdTrackerFront) .sd-stage-marker,:is(#sdPanel,#sdTrackerFront) .sd-stage-still{height:19px;display:grid;place-items:center}:is(#sdPanel,#sdTrackerFront) .sd-stage-marker{width:27px;border-radius:10px;background:#176d6b;color:#fff}:is(#sdPanel,#sdTrackerFront) .sd-stage-marker svg{width:17px;height:16px}:is(#sdPanel,#sdTrackerFront) .sd-stage-motion{animation:sd-saved-arrival .65s ease-out both}@keyframes sd-saved-arrival{from{transform:translateX(-9px);opacity:.35}to{transform:translateX(0);opacity:1}}@media(prefers-reduced-motion:reduce){:is(#sdPanel,#sdTrackerFront) .sd-stage-motion{animation:none}}@media(max-width:550px){:is(#sdPanel,#sdTrackerFront) .sd-track{grid-template-columns:repeat(4,minmax(0,1fr))}}:is(#sdPanel,#sdTrackerFront) .sd-stage-note{margin:3px 0 0;font-size:11px;color:#365967}#sdTrackerFront{display:block!important;margin:8px 11px;padding:9px;border:1px solid #9ebfc9;background:#fff;border-radius:12px;color:#17374d}#sdTrackerFront .sd-front-head{display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px;color:#205464}#sdTrackerFront #sdTrail>p{margin:3px 0;font-size:12px}#sdTrackerFront :is(.sd-replay-route,.sd-pause-route){padding:3px 8px;color:#176d6b;background:#eff8f6;font-weight:700}#sdTrackerFront .sd-road{position:relative;height:38px;margin:3px 0 1px}#sdTrackerFront .sd-road-base{position:absolute;left:6.25%;right:6.25%;height:10px;top:26px;border-radius:8px;background:#b8cbd2;border:2px solid #8dafba}#sdTrackerFront .sd-road-base:after{content:"";position:absolute;left:0;right:0;top:2px;border-top:2px dashed #f4fbfd}#sdTrackerFront .sd-road-dots{position:absolute;inset:26px 0 auto;display:grid;grid-template-columns:repeat(8,1fr);justify-items:center}#sdTrackerFront .sd-road-dots span{width:8px;height:8px;border:1px solid #6f99a3;background:#f5fafb;border-radius:50%}#sdTrackerFront .sd-road-dots span[data-road-state=full],#sdTrackerFront .sd-road-dots span[data-road-state=created]{background:#15957f}#sdTrackerFront .sd-road-dots span[data-road-state=partial]{background:#367eaf}#sdTrackerFront .sd-rider{position:absolute;left:var(--sd-goal);top:0;transform:translateX(-50%);pointer-events:none;z-index:1}#sdTrackerFront .sd-riding{animation:sd-bike-route var(--sd-ride-time) ease-in-out both}#sdTrackerFront .sd-route-loop{animation:sd-bike-loop var(--sd-ride-time,4s) linear infinite both}#sdTrackerFront .sd-route-paused .sd-route-loop{animation-play-state:paused}@keyframes sd-bike-loop{0%{left:6.25%;opacity:.15}5%{opacity:1}91%{left:var(--sd-goal);opacity:1}100%{left:var(--sd-goal);opacity:0}}@media(prefers-reduced-motion:reduce){#sdTrackerFront .sd-route-loop{animation:none!important}#sdTrackerFront .sd-pause-route{display:none}}@keyframes sd-bike-route{from{left:var(--sd-start)}to{left:var(--sd-goal)}}@media(prefers-reduced-motion:reduce){#sdTrackerFront .sd-riding{animation:none}}@media(max-width:550px){#sdTrackerFront .sd-track{grid-template-columns:repeat(8,minmax(62px,1fr))}#sdTrackerFront .sd-journey{overflow-x:auto}#sdTrackerFront .sd-road{min-width:496px}}</style>'+
  '<div class="sdbar"><b>Work Order to Dispatch</b><button type="button" id="sdRefresh">Refresh Live</button><button type="button" id="sdActual">New Actual Dispatch</button><button type="button" id="sdOld">Save Verified Old Dispatch</button></div><small id="sdStatus">Loading…</small><p id="sdStats"></p>'+
  '<details class="sd-pending" open><summary><b>Dispatch Pending · Confirmed Only</b></summary><p id="sdPendingSummary">Loading confirmed balances…</p><div class="sdscroll"><table><thead><tr><th>WO / Party</th><th>Order</th><th>Cut</th><th>Sent</th><th>To Dispatch</th></tr></thead><tbody id="sdPendingRows"></tbody></table></div><small>Cut Done is the saved WO cutting quantity, not pieces ready to ship. — means unknown or needs checking.</small></details>'+ 
- '<section id="sdTrackerFront" aria-label="Work Order Tracker"><div class="sd-front-head"><strong>Work Order Tracker</strong><small>Auto replay of saved route · no GPS</small></div><div class="sdbar"><label for="sdFind">Work Order</label><input id="sdFind" list="sdKnownWO" autocomplete="off" placeholder="e.g. 707"><datalist id="sdKnownWO"></datalist><button type="button" id="sdShow">Show Tracker</button></div><div id="sdTrail"></div></section>'+
+ '<section id="sdTrackerFront" aria-label="Work Order Tracker"><div class="sd-front-head"><strong>Work Order Tracker</strong><small>Auto replay of saved route · no GPS</small></div><div class="sdbar"><label for="sdFind">Work Order</label><input id="sdFind" list="sdKnownWO" autocomplete="off" placeholder="e.g. 707"><datalist id="sdKnownWO"></datalist><button type="button" id="sdShow">Show Tracker</button></div><div id="sdTrail"></div><details id="sdDispatchCheck"><summary><b>Dispatch Check</b> · <span id="sdDispatchCheckCount">Loading…</span></summary><p><small>Unique WOs to verify. Packing slips alone do not confirm physical dispatch. No statuses are changed here.</small></p><ul id="sdDispatchCheckList" style="list-style:none;padding:0;display:grid;gap:10px"></ul></details></section>'+
  '<details><summary><b>Temporary Old Dispatch Sheet · Fill &amp; Copy</b></summary><div class="sdbar"><input id="sdSearch" placeholder="Search WO / party / PO" aria-label="Search worksheet"><select id="sdFilter" aria-label="Worksheet status"><option value="open">All not confirmed full</option><option value="review">Review only</option><option value="all">All work orders</option><option value="Partial">Partial</option></select><button type="button" id="sdCopy">Copy Filled Rows</button></div>'+
  '<p id="sdSummary"></p><div class="sdscroll"><table><thead><tr><th>WO / Order Details</th><th>Actually sent (total)</th><th>Status / Pending</th><th>Challan / Notes</th></tr></thead><tbody id="sdRows"></tbody></table></div><p id="sdReceipt" role="status"></p><textarea id="sdCopyText" hidden aria-label="Copy filled worksheet"></textarea></details>';
  const spot=node.querySelector('#sdTrackerFront');
@@ -241,6 +281,11 @@ function mount(){
   const wo=b.dataset.wo;drawPending();
   [...$('sdPendingRows').querySelectorAll('.sd-wo-toggle')].find(el=>el.dataset.wo===wo)?.focus({preventScroll:true});
  });
+ $('sdDispatchCheckList').addEventListener('click',e=>{
+  const b=e.target.closest('[data-dispatch-check-wo]');if(!b)return;
+  const find=$('sdFind');find.value=b.dataset.dispatchCheckWo;find.dataset.touched='1';panelTrail();
+  $('sdTrail').scrollIntoView({block:'nearest'}); 
+ });
  $('sdRows').addEventListener('input',edit);$('sdRefresh').onclick=refresh;
  $('sdSearch').oninput=draw;$('sdFilter').onchange=draw;
  $('sdCopy').onclick=copy;$('sdShow').onclick=panelTrail;
@@ -251,7 +296,7 @@ function mount(){
  $('sdOld').onclick=()=>{const b=$('mdOpen');if(b)b.click();else $('sdStatus').textContent='Open OLD DISPATCH UPDATE · Partial / Full from the dashboard.';};
  void refresh();setInterval(()=>{if(!document.hidden&&node.offsetParent!==null&&!node.contains(document.activeElement))void refresh()},90000);
 }
-root.CFM_DISPATCH_FLOW={posted,trail,pendingRows,savedStages};
+root.CFM_DISPATCH_FLOW={posted,trail,pendingRows,savedStages,dispatchCheckRows};
 if(typeof document!=='undefined'){
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount);else mount();
  let ticks=0;const id=setInterval(()=>{mount();if($('cfmFinalFront')?.contains($('sdPanel'))||++ticks>60)clearInterval(id)},500);
