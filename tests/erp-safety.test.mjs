@@ -138,9 +138,13 @@ ok(daily.includes("JSON.stringify(cloudStatePayload())===JSON.stringify(verified
  runInNewContext(read('cfm-advanced-bill-request-v444.js'),{window,document,setInterval:()=>1,clearInterval(){}});
  const f=window.CFM_ADV_BILL_V444,r={workNo:'CFM-TEST',party:'SAMPLE',poNo:'P1',description:'Cloth',orderQty:12},p={pending:[r],packingSlips:[],store:[{id:'test'}],cutting:[{id:'test'}]};
  const req={id:'TEST',type:'BOTH',actor:'test',items:[{workNo:r.workNo,identity:JSON.stringify(['CFM-TEST','SAMPLE','P1','CLOTH',12]),qty:4}]};
- f.transition(p,req);let s=f.summary(p,r,'BOTH');assert.equal(s.remaining,8);assert.equal(s.dispatchPending,12);assert.equal(s.bill,4);assert.equal(s.challan,4);
- p.packingSlips.push({id:'PACK-TEST',workNo:r.workNo,thisDispatched:4});assert.equal(f.summary(p,r,'BOTH').dispatchPending,8);
- f.transition(p,req);assert.equal(p.accountsQtyRequests.length,1);assert.throws(()=>f.transition(p,{...req,id:'TEST-2',items:[{...req.items[0],qty:9}]}),/exceeds/);
+ assert.throws(()=>f.transition(p,req),/needs a saved Packing Slip/);
+ assert.equal(p.accountsQtyRequests,undefined);
+ p.packingSlips.push({id:'PACK-TEST',slipNo:'EFPPL/PS/2026/TEST',source:'MANUAL CONFIRMED SHIPMENT',workNo:r.workNo,thisDispatched:4});
+ const saved=f.transition(p,req),s=f.summary(p,r,'BOTH');
+ assert.equal(s.remaining,0);assert.equal(s.dispatchPending,8);assert.equal(s.bill,4);assert.equal(s.challan,4);
+ assert.equal(f.transition(p,req).requestNo,saved.requestNo);assert.equal(p.accountsQtyRequests.length,1);
+ assert.throws(()=>f.transition(p,{...req,id:'TEST-2',items:[{...req.items[0],qty:1}]}),/exceeds/);
  assert.equal(p.store.length,1);assert.equal(p.cutting.length,1);assert.equal(r.deliveredMaterial,undefined);
  ok(true,'Partial quantity request and actual dispatch ledgers are separate; duplicate and over-request protection');
 }
@@ -157,10 +161,10 @@ ok(daily.includes("JSON.stringify(cloudStatePayload())===JSON.stringify(verified
 {
  const window={},document={readyState:'loading',addEventListener(){},getElementById(){return null}};
  for(const f of ['sync/bill-dispatch-ledger.js','cfm-advanced-bill-request-v444.js','cfm-morning-dashboard-v445.js'])runInNewContext(read(f),{window,document,setInterval:()=>1,clearInterval(){}});
- const r={workNo:'CFM-TEST',party:'SAMPLE',poNo:'P1',description:'Cloth',orderQty:12,cutQty:4,status:'PENDING'},p={pending:[r,{workNo:'CFM-OLD',party:'OLD',orderQty:10,cutQty:10,status:'DISPATCHED'}],packingSlips:[{id:'PACK-TEST',workNo:'CFM-TEST',thisDispatched:4}]};
+ const r={workNo:'CFM-TEST',party:'SAMPLE',poNo:'P1',description:'Cloth',orderQty:12,cutQty:4,status:'PENDING'},p={pending:[r,{workNo:'CFM-OLD',party:'OLD',orderQty:10,cutQty:10,status:'DISPATCHED'}],packingSlips:[{id:'PACK-TEST',slipNo:'EFPPL/PS/2026/TEST',source:'MANUAL CONFIRMED SHIPMENT',workNo:'CFM-TEST',thisDispatched:4}]};
  window.CFM_ADV_BILL_V444.transition(p,{id:'TEST',type:'BOTH',actor:'test',items:[{workNo:r.workNo,identity:JSON.stringify(['CFM-TEST','SAMPLE','P1','CLOTH',12]),qty:4}]});
  const before=JSON.stringify(p),d=window.CFM_MORNING_V445.calculate(p);
- assert.equal(d.totals.cutWO,1);assert.equal(d.totals.cutQty,8);assert.equal(d.totals.dispatchWO,1);assert.equal(d.totals.dispatchQty,8);assert.equal(d.totals.billQty,8);assert.equal(d.totals.challanQty,8);assert.equal(d.totals.review,1);assert.equal(JSON.stringify(p),before);
+ assert.equal(d.totals.cutWO,1);assert.equal(d.totals.cutQty,8);assert.equal(d.totals.dispatchWO,1);assert.equal(d.totals.dispatchQty,8);assert.equal(d.totals.billQty,0);assert.equal(d.totals.challanQty,0);assert.equal(d.totals.review,1);assert.equal(JSON.stringify(p),before);
  ok(true,'Morning dashboard reports live 12/4/8 balance, flags legacy records and performs no writes');
 }
 
@@ -270,6 +274,8 @@ ok(daily.includes("JSON.stringify(cloudStatePayload())===JSON.stringify(verified
  const window={},document={readyState:'loading',addEventListener(){},getElementById(){return null}};
  for(const file of ['sync/bill-dispatch-ledger.js','cfm-advanced-bill-request-v444.js'])runInNewContext(read(file),{window,document,setInterval:()=>1,clearInterval(){}});
  const f=window.CFM_ADV_BILL_V444,r={workNo:'CFM-TEST',party:'SAMPLE',poNo:'P1',description:'Cloth',orderQty:12},p={pending:[r],packingSlips:[],store:[{id:'s'}],cutting:[{id:'c'}]};
+ assert.throws(()=>f.simpleItems(p,[r],'BILL',()=>4),/needs a saved Packing Slip/);
+ p.packingSlips.push({id:'PACK-SIMPLE',slipNo:'EFPPL/PS/2026/SIMPLE',source:'MANUAL CONFIRMED SHIPMENT',workNo:r.workNo,thisDispatched:12});
  const items=f.simpleItems(p,[r],'BILL',()=>4);
  f.transition(p,{id:'simple',type:'BILL',actor:'test',items});
  assert.equal(f.simpleItems(p,[r],'BILL',()=>8)[0].requestBalance,0);
@@ -297,4 +303,19 @@ ok(daily.includes("JSON.stringify(cloudStatePayload())===JSON.stringify(verified
  assert.equal(JSON.stringify(live.payload.store),JSON.stringify(initial.payload.store));
  assert.equal(JSON.stringify(live.payload.cutting),JSON.stringify(initial.payload.cutting));
  ok(true,'Daily Work direct append verifies reordered JSON, locks shared save and deduplicates retries');
+}
+
+{
+ const window={};
+ const costing=read('cfm-production-costing-qc.js').replace('window.CFMProductionQC={open()','window.test={usageLabel,costModel,comparePrior};window.CFMProductionQC={open()');
+ runInNewContext(costing,{window});const f=window.test;
+ const base={key:'10',party:'Sample',description:'Bag',orderQty:100};
+ const cfg={rates:{'ROLL A':100},orders:Object.fromEntries([7,8,9,10].map(k=>[k,{labour:0,consumables:0,overhead:0}]))};
+ const full={version:1,pass:100,rework:0,reject:0};
+ const p={cutting:[{workNo:10,srlNo:'A',usedMtr:100,_stockDeducted:true},{workNo:10,srlNo:'A',usedMtr:1,_photoQtyIsPartPieces:true,_photoSRLReviewRequired:true},{workNo:9,srlNo:'A',usedMtr:92,_stockDeducted:true},{workNo:8,srlNo:'A',usedMtr:42,_stockUsageEstimated:true},{workNo:7,srlNo:'A',usedMtr:92,_stockDeducted:true}]};
+ const result=f.costModel(p,base,full,cfg,cfg.orders['10']);
+ assert.equal(result.total,null);assert.equal(result.final,false);assert.match(f.usageLabel(result.u),/100 m recorded \(subtotal\).*1 cutting entry needs review/);
+ const old=f.comparePrior(p,base,[{...base,key:'8'},{...base,key:'9',party:'Other company'},{...base,key:'7'}],{'9':full,'8':{...full,pass:25},'7':full},cfg);
+ assert.equal(old.r.key,'7');assert.equal(old.m.unit,92);
+ ok(true,'Production costing flags incomplete Cutting and compares only final same-customer orders');
 }
