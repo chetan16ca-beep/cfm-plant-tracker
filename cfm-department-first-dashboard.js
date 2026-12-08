@@ -104,7 +104,7 @@ function mount(el){
   ['search','Search'],['refresh','Refresh'],['alertHistory','🔔 Alerts'],['bill','Bill Request'],['challan','Challan'],['cut','Cutting Entry'],['packing','Packing Slip'],['label','Eagle Label'],['print','Print'],['work','Daily Person Work'],['editPersonWork','Manage Person Entries'],['po','PO / Work Order'],['manualWO','Manual Work Order'],['pending','Pending Orders'],['store','Stock'],['srltracker','Serial / SRL']
  ];
  const more=[
-  ['productionQC','Production Costing &amp; QC'],['dashboard','Dashboard'],['excel','Excel'],['docs','Documents'],['print','Print'],['backup','Backup'],['settings','Settings'],['departments','All Departments'],['orderControl','Order Control Center'],['qtyCheck','Qty Check'],['srlLabel','SRL Label'],['active','Active SRL'],['cleaning','Cleaning SOPs']
+  ['productionQC','QC Toolkit'],['dashboard','Dashboard'],['excel','Excel'],['docs','Documents'],['print','Print'],['backup','Backup'],['settings','Settings'],['departments','All Departments'],['orderControl','Order Control Center'],['qtyCheck','Qty Check'],['srlLabel','SRL Label'],['active','Active SRL'],['cleaning','Cleaning SOPs']
  ];
  const buttons=list=>list.map(([key,label])=>'<button type="button" data-front-shortcut="'+key+'">'+label+'</button>').join('');
  const menu=(name)=>'<details class="cfmCompactMore"><summary>'+name+'</summary><div class="cfmCompactMoreList"><button type="button" class="cfmMoreArrow" data-more-scroll="-1" aria-label="Scroll tools left">‹</button><div class="cfmMoreTrack" tabindex="0" role="group" aria-label="More Tools, scroll left or right">'+buttons(more)+'</div><button type="button" class="cfmMoreArrow" data-more-scroll="1" aria-label="Scroll tools right">›</button></div></details>';
@@ -178,7 +178,7 @@ function mount(el){
    if(entry)entry.click();else if(typeof window.openCuttingForm==='function')window.openCuttingForm();
    return;
   }
-  if(action==='productionQC'){const qc=window.CFMProductionQC;if(qc?.open)qc.open();else alert.textContent='Production Costing & QC is loading. Try again shortly.';return;}
+  if(action==='productionQC'){const qc=window.CFMProductionQC;if(qc?.open)qc.open();else alert.textContent='QC Toolkit is loading. Try again shortly.';return;}
   if(action==='orderControl'){launch('ocOpen');return;}
   if(action==='print'){launch('cfmUnifiedPrintLaunch');return;}
   if(action==='cleaning'){
