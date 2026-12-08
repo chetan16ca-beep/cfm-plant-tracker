@@ -53,3 +53,22 @@ body.cfm-compact-nav-ready #nav.nav{display:none!important}
 @media(max-width:540px){.cfmCompactMoreList{grid-template-columns:repeat(3,minmax(0,1fr))}}
 
 @media(min-width:850px){#cfmFrontShortcuts{grid-template-columns:repeat(5,minmax(0,1fr))}#cfmFrontShortcuts .cfmCompactMore{grid-column:auto}#cfmFrontShortcuts .cfmCompactMoreList{position:absolute;right:0;top:100%;z-index:40;width:min(480px,75vw);box-shadow:0 8px 22px #1d48314a}}
+
+/* Keep the dashboard dropdown inside the viewport. Scroll only its tool strip. */
+#cfmFrontShortcuts .cfmCompactMore[open]{grid-column:1/-1}
+#cfmFrontShortcuts .cfmCompactMore>.cfmCompactMoreList,
+#cfmCompactHeaderNav .cfmCompactMore>.cfmCompactMoreList{
+ display:grid;grid-template-columns:34px minmax(0,1fr) 34px;align-items:stretch;gap:5px;
+ box-sizing:border-box;min-width:0;padding:5px;margin-top:4px;
+}
+#cfmFrontShortcuts .cfmCompactMore>.cfmCompactMoreList{position:static;width:100%;max-width:100%;box-shadow:none}
+#cfmFrontShortcuts .cfmCompactMore:not([open])>.cfmCompactMoreList,
+#cfmCompactHeaderNav .cfmCompactMore:not([open])>.cfmCompactMoreList{display:none}
+.cfmCompactMoreList>.cfmMoreTrack{
+ min-width:0;display:flex;gap:6px;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;
+ padding:2px 2px 5px;scrollbar-color:#82a995 #eef5f0;scrollbar-width:auto;
+}
+.cfmCompactMoreList>.cfmMoreTrack>button{flex:0 0 auto;min-width:108px;white-space:nowrap}
+#cfmFrontShortcuts .cfmCompactMoreList .cfmMoreArrow,
+#cfmCompactHeaderNav .cfmCompactMoreList .cfmMoreArrow{font-size:23px;line-height:1;padding:0;align-self:start;min-height:40px}
+@media(min-width:850px){#cfmFrontShortcuts .cfmCompactMore[open]>summary{width:calc((100% - 24px)/5)}}
