@@ -7,19 +7,29 @@ const $=id=>document.getElementById(id), A=x=>Array.isArray(x)?x:[], T=x=>String
  money=n=>new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:2,minimumFractionDigits:0}).format(n),
  rounded=n=>Math.round(n*1000)/1000, marked=x=>x===true||N(x)==='TRUE'||T(x)==='1',
  storage='cfm-production-costing-rates-v1',
- sameSpec=r=>[N(r.itemCode||r.eagleCode),N(r.description),N(r.description2),T(r.orderQty)].join('|');
+ sameSpec=r=>JSON.stringify([N(r.itemCode||r.eagleCode),N(r.description),N(r.description2),T(r.orderQty)]);
 let db=null, orders=[], qc={}, current=null,busy=false,ready=false,tab='entry';
 function usage(p,key){
- const rows=A(p.cutting).filter(c=>wo(c.workNo)===key&&!/ORDER ONLY|CUTTING PLAN/.test(N(c.entryType))&&!(marked(c._photoQtyIsPartPieces)&&!T(c._photoPart)&&!T(c._redPenPart)));
- const groups=new Map();let review=0;
+ const rows=A(p.cutting).filter(c=>wo(c.workNo)===key&&!/ORDER ONLY|CUTTING PLAN/.test(N(c.entryType)));
+ const groups=new Map();let review=0,actual=0,estimated=0;
  for(const c of rows){
   const metre=validMoney(c._physicalUsedMeters??c.usedMtr), cloth=N(c.cloth), roll=N(c.srlNo);
-  if(!metre||(!cloth&&!roll)||marked(c._photoReviewPending)||marked(c._photoSRLReviewRequired)){review++;continue}
+  if(!metre||(!cloth&&!roll)||marked(c._photoReviewPending)||marked(c._photoSRLReviewRequired)||(marked(c._photoQtyIsPartPieces)&&!T(c._photoPart)&&!T(c._redPenPart))){review++;continue}
   const key=roll?'ROLL '+roll:'CLOTH '+cloth;
   const g=groups.get(key)||{key,cloth,roll,m:0,est:false};
-  g.m+=metre;g.est||=marked(c._stockUsageEstimated)||marked(c._physicalRollBalanceUnverified)||!marked(c._stockDeducted)||/ESTIMAT|AREA EQUIVALENT/.test(N(c._stockCalculationBasis));groups.set(key,g);
+  const est=marked(c._stockUsageEstimated)||marked(c._physicalRollBalanceUnverified)||!marked(c._stockDeducted)||/ESTIMAT|AREA EQUIVALENT/.test(N(c._stockCalculationBasis));
+  if(est)estimated+=metre;else actual+=metre;
+  g.m+=metre;g.est||=est;groups.set(key,g);
  }
- return {groups:[...groups.values()],review,count:rows.length};
+ return {groups:[...groups.values()],review,actual,estimated,count:rows.length};
+}
+function usageLabel(u){
+ if(!u.count)return 'Not recorded';
+ const pieces=[];
+ if(u.actual>0)pieces.push(rounded(u.actual)+' m recorded'+(u.review?' (subtotal)':''));
+ if(u.estimated>0)pieces.push(rounded(u.estimated)+' m estimated');
+ if(u.review)pieces.push(u.review+' cutting entr'+(u.review===1?'y needs':'ies need')+' review');
+ return pieces.join(' · ')||'Not recorded';
 }
 function department(p,key){
  const counts={};
@@ -73,7 +83,11 @@ function costModel(p,r,q,settings,orderRates){
  const charges=['labour','consumables','overhead'].map(k=>validMoney(c[k]));let cloth=groups.reduce((s,g)=>s+(g.rate===null?0:g.rate*g.m),0);
  const calculated=groups.length>0&&groups.every(g=>g.rate!==null)&&charges.every(n=>n!==null)&&!u.review;
  const total=calculated?cloth+charges.reduce((a,b)=>a+b,0):null;const unit=total!==null&&q.pass>0?total/q.pass:null;
- return {u,groups,charges,total,unit,cloth,estimated:groups.some(g=>g.est),planned:validMoney(c.planned),quote:validMoney(c.quote)};
+ const final=unit!==null&&u.estimated===0&&Number(q.version)>0&&Number(q.rework)===0&&Number(q.pass)+Number(q.reject)===Number(r.orderQty);
+ return {u,groups,charges,total,unit,cloth,final,estimated:u.estimated>0,planned:validMoney(c.planned),quote:validMoney(c.quote)};
+}
+function comparePrior(p,r,rows,results,settings){
+ return rows.filter(x=>Number(x.key)<Number(r.key)&&N(r.party)&&N(x.party)===N(r.party)&&sameSpec(x)===sameSpec(r)&&settings.orders[x.key]&&results[x.key]?.pass>0).sort((a,b)=>Number(b.key)-Number(a.key)).map(x=>({r:x,m:costModel(p,x,results[x.key],settings,settings.orders[x.key])})).find(x=>x.m.final);
 }
 function countBar(r,q){return '<div class="pqCards">'+[['Order',r.orderQty,''],['QC Pass',q.pass,'green'],['Rework',q.rework,'amber'],['Reject',q.reject,'red']].map(([l,n,c])=>'<div class="'+c+'"><b>'+E(n)+'</b><small>'+l+'</small></div>').join('')+'</div>'}
 const input=(id,v,type='number',extra='')=>'<input id="'+id+'" type="'+type+'" '+(type==='number'?' min="0" inputmode="decimal" ':'')+extra+' value="'+E(v)+'">';
@@ -82,7 +96,7 @@ function render(){
  const r=order(),q=record(),u=usage(db,r.key), pk=packed(db,r.key), departments=department(db,r.key);
  let s='<section class="pqWhite"><b>'+E(r.workNo)+' · '+E(r.description)+'</b><small class="pqBlock">'+E(r.party)+(r.poNo?' · PO '+E(r.poNo):'')+'</small></section>'+countBar(r,q);
  if(tab==='entry'){
- s+='<section class="pqWhite"><b>Auto from ERP</b><p>Cutting metres: '+(u.groups.length?rounded(u.groups.reduce((a,g)=>a+g.m,0))+' m'+(u.groups.some(g=>g.est)?' (estimated in Cutting)':''):'Not recorded')+(u.review?' · '+u.review+' entries need review':'')+
+ s+='<section class="pqWhite"><b>Auto from ERP</b><p>Cutting metres: '+E(usageLabel(u))+
  '</p><p>Department entry totals: '+E(Object.entries(departments).map(([k,v])=>k+' '+v).join(' · ')||'None saved')+'</p><small>Stage totals can include component pieces. They are not QC passes.</small></section>';
  s+='<section class="pqWhite"><b>Quick QC Entry</b><p>Enter cumulative totals for this Work Order. For a successful recheck, reduce Rework and increase Pass.</p><div class="pqGrid"><label>Pass'+input('pqPass',q.pass)+'</label><label>Rework'+input('pqRew',q.rework)+'</label><label>Reject'+input('pqRej',q.reject)+'</label></div><label>Reason'+input('pqReason',q.reason,'text','maxlength="300" placeholder="Seam open, size mismatch…"')+'</label><label>Rework assigned to'+input('pqAssign',q.assigned,'text','maxlength="80" placeholder="Department / person"')+'</label><div class="pqActions"><button id="pqSaveQC" class="pqPrimary" type="button">Save QC Result</button></div><small>After the first save, packing on this Work Order is limited to saved Pass qty. Previously saved dispatches stay intact.</small></section>';
  }else if(tab==='rework'){
@@ -93,15 +107,14 @@ function render(){
  s+='<section class="pqWhite"><b>Cost &amp; Margin</b><p>Rates and cost inputs stay in this browser. QC and production use live ERP.</p><div class="pqGrid">';
  s+=m.groups.map((g,i)=>'<label>'+E(g.key)+(g.roll&&g.cloth?' · '+E(g.cloth):'')+' · '+rounded(g.m)+' m · ₹/m'+input('pqRate'+i,g.rate===null?'':g.rate,'number','step="0.01"')+'</label>').join('');
  s+=fld('pqLab','labour','Labour ₹')+fld('pqCons','consumables','Consumables ₹')+fld('pqOver','overhead','Overhead ₹')+fld('pqPlan','planned','Planned batch ₹ (optional)')+fld('pqQuote','quote','Quote ₹/piece ex GST (optional)')+'</div><p><small>Use 0 only if a charge really does not apply. Rates will be reused for the same roll or cloth key on this browser.</small></p><button type="button" id="pqCostSave" class="pqPrimary">Save Cost Inputs</button></section>';
- let full=q.version&&Number(q.pass)+Number(q.reject)===Number(r.orderQty);
- const costLabel=m.total===null?'Cost Pending':money(m.total)+(m.estimated||!full?' · Provisional':'');
- s+='<section class="pqWhite" id="pqPrintable"><b>CFM Cost Report · '+E(r.workNo)+' · '+E(r.description)+'</b><p>Batch cost: <strong>'+costLabel+'</strong> · QC Pass: '+q.pass+' pcs</p><p>Cost per QC-pass piece: <strong>'+(m.unit===null?'Pending':money(m.unit))+'</strong></p>';
+ const costLabel=m.total===null?'Cost Pending':money(m.total)+(m.final?'':' · Provisional');
+ s+='<section class="pqWhite" id="pqPrintable"><b>CFM Cost Report · '+E(r.workNo)+' · '+E(r.description)+'</b><p>Cutting metres: '+E(usageLabel(m.u))+'</p><p>Batch cost: <strong>'+costLabel+'</strong> · QC Pass: '+q.pass+' pcs</p><p>Cost per QC-pass piece: <strong>'+(m.unit===null?'Pending':money(m.unit)+(m.final?'':' · Provisional'))+'</strong></p>';
  if(m.total!==null)s+='<p>Cloth '+money(m.cloth)+' · Labour '+money(m.charges[0])+' · Consumables '+money(m.charges[1])+' · Overhead '+money(m.charges[2])+'</p>';
- if(m.estimated||m.u.review||!full)s+='<small>Final cost requires reviewed Cutting usage, complete QC and entered charges.</small>';
+ if(!m.final)s+='<small>Final cost requires reviewed Cutting usage, complete QC and entered charges.</small>';
  if(m.total!==null&&m.planned!==null)s+='<p>Plan '+money(m.planned)+' · Actual minus plan '+money(m.total-m.planned)+'</p>';
- if(m.unit!==null&&m.quote!==null&&m.quote>0)s+='<p>Quote '+money(m.quote)+' · Gross profit '+money(m.quote-m.unit)+' / pc · Margin '+((m.quote-m.unit)/m.quote*100).toFixed(1)+'%</p>';
- const old=orders.filter(x=>Number(x.key)<Number(r.key)&&sameSpec(x)===sameSpec(r)&&settings.orders[x.key]&&qc[x.key]?.pass>0).map(x=>({r:x,m:costModel(db,x,qc[x.key],settings,settings.orders[x.key])})).find(x=>x.m.unit!==null);
- s+='<p>Repeat order: '+(old&&m.unit!==null?E(old.r.workNo)+' '+money(old.m.unit)+' → '+E(r.workNo)+' '+money(m.unit)+' / pc':'No comparable prior order with saved cost and QC.')+'</p></section><button type="button" id="pqPrint">Print / PDF</button>';
+ if(m.final&&m.quote!==null&&m.quote>0)s+='<p>Quote '+money(m.quote)+' · Gross profit '+money(m.quote-m.unit)+' / pc · Margin '+((m.quote-m.unit)/m.quote*100).toFixed(1)+'%</p>';
+ const old=m.final?comparePrior(db,r,orders,qc,settings):null;
+ s+='<p>Repeat order: '+(old?E(old.r.workNo)+' '+money(old.m.unit)+' → '+E(r.workNo)+' '+money(m.unit)+' / pc':m.final?'No finalized same-customer order with matching spec and qty.':'Available after current cost and QC are final.')+'</p></section><button type="button" id="pqPrint">Print / PDF</button>';
  }
  pane.innerHTML=s;if($('pqSaveQC'))$('pqSaveQC').onclick=saveQC;if($('pqCostSave'))$('pqCostSave').onclick=saveCost;
  if($('pqGoQC'))$('pqGoQC').onclick=()=>$('pqTabEntry').click();
