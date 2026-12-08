@@ -107,7 +107,7 @@ function mount(el){
   ['productionQC','Production Costing &amp; QC'],['dashboard','Dashboard'],['excel','Excel'],['docs','Documents'],['print','Print'],['backup','Backup'],['settings','Settings'],['departments','All Departments'],['orderControl','Order Control Center'],['qtyCheck','Qty Check'],['srlLabel','SRL Label'],['active','Active SRL'],['cleaning','Cleaning SOPs']
  ];
  const buttons=list=>list.map(([key,label])=>'<button type="button" data-front-shortcut="'+key+'">'+label+'</button>').join('');
- const menu=(name)=>'<details class="cfmCompactMore"><summary>'+name+'</summary><div class="cfmCompactMoreList">'+buttons(more)+'</div></details>';
+ const menu=(name)=>'<details class="cfmCompactMore"><summary>'+name+'</summary><div class="cfmCompactMoreList"><button type="button" class="cfmMoreArrow" data-more-scroll="-1" aria-label="Scroll tools left">‹</button><div class="cfmMoreTrack" tabindex="0" role="group" aria-label="More Tools, scroll left or right">'+buttons(more)+'</div><button type="button" class="cfmMoreArrow" data-more-scroll="1" aria-label="Scroll tools right">›</button></div></details>';
  shortcuts.innerHTML=buttons(daily)+menu('More Tools')+'<button type="button" data-front-shortcut="home" id="cfmFrontClose" hidden>Close Details</button>';
  strip.after(shortcuts);
  const resumeDashboard=action=>{
@@ -117,6 +117,12 @@ function mount(el){
   return false;
  };
  const runShortcut=e=>{
+  const arrow=e.target.closest('[data-more-scroll]');
+  if(arrow){
+   const track=arrow.parentElement.querySelector('.cfmMoreTrack');
+   track?.scrollBy({left:Number(arrow.dataset.moreScroll)*Math.max(150,Math.floor(track.clientWidth*.7)),behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+   return;
+  }
   const control=e.target.closest('[data-front-shortcut]'),action=control?.dataset.frontShortcut;if(!action)return;
   const details=control.closest('details');if(details)details.open=false;
   const alert=$('cfmDeptFrontAlert');alert.textContent='';
