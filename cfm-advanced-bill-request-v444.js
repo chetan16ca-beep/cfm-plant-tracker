@@ -7,6 +7,23 @@ const identity=r=>JSON.stringify([N(r.workNo),N(r.party),N(r.poNo),N(r.descripti
 const canonical=v=>Array.isArray(v)?v.map(canonical):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])])):v;
 const equal=(a,b)=>JSON.stringify(canonical(a))===JSON.stringify(canonical(b));
 const types=t=>t==='BOTH'?['BILL','CHALLAN']:[t];
+const packingKey=v=>N(v).replace(/^CFM[ /-]*(?=\d)/,'').replace(/^0+(?=\d+$)/,'');
+function packingProof(p,r){
+ const found=new Map(),key=packingKey(r.workNo);
+ for(const slip of A(p.packingSlips)){
+  if(!slip||['TRUE','1'].includes(N(slip.draft))||!['MANUAL CONFIRMED SHIPMENT','MANUAL CONFIRMED COMBINED SHIPMENT'].includes(N(slip.source)))continue;
+  const ref=T(slip.slipNo);
+  for(const i of A(slip.items).length?slip.items:[slip]){
+   if(packingKey(i.workNo)!==key)continue;
+   const raw=T(i.thisDispatched??i.qty),q=Number(raw);
+   if(!ref||!T(slip.id)||found.has(ref)||!/^\d{1,9}$/.test(raw)||q<=0)throw Error(r.workNo+' Packing Slip quantity or identity needs review.');
+   found.set(ref,q);
+  }
+ }
+ const qty=[...found.values()].reduce((a,b)=>a+b,0);
+ if(qty>Number(r.orderQty))throw Error(r.workNo+' Packing Slip total exceeds order quantity. Review first.');
+ return {qty,refs:[...found.keys()]};
+}
 function summary(p,r,t){
  const order=Number(r.orderQty);if(!Number.isSafeInteger(order)||order<=0)throw Error('Invalid order quantity');
  const ledger=A(p.accountsQtyRequests),count={BILL:0,CHALLAN:0},seen=new Set();
@@ -18,12 +35,13 @@ function summary(p,r,t){
  }
  for(const k of Object.keys(count))if(count[k]>order)throw Error('Request exceeds order quantity');
  const previous=Math.max(...types(t).map(k=>count[k]));
+ const packing=packingProof(p,r);
  const legacy=types(t).some(k=>count[k]===0&&(
  ['REQUESTED','DONE','READY'].includes(N(r[k==='BILL'?'billStatus':'challanStatus']))||T(r[k==='BILL'?'billNo':'challanNo'])||
  T(r[k==='BILL'?'billRequestedAt':'challanRequestedAt'])));
  const dispatch=window.CFM_BILL_DISPATCH_LEDGER.summarize(r,A(p.packingSlips));
  const ambiguousDispatch=dispatch.needsLegacyReview||(!dispatch.manualVerified&&!dispatch.confirmedDispatchQty&&(!!r.deliveredMaterial||!!r.dispatchDate||Number(r.dispatchQty)>0));
- return {order,bill:count.BILL,challan:count.CHALLAN,previous,remaining:order-previous,legacy,actual:ambiguousDispatch?null:dispatch.confirmedDispatchQty,dispatchPending:ambiguousDispatch?null:dispatch.balanceQty};
+ return {order,bill:count.BILL,challan:count.CHALLAN,previous,remaining:Math.max(0,packing.qty-previous),packed:packing.qty,packingRefs:packing.refs,legacy,actual:ambiguousDispatch?null:dispatch.confirmedDispatchQty,dispatchPending:ambiguousDispatch?null:dispatch.balanceQty};
 }
 function transition(p,req){
  if(!['BILL','CHALLAN','BOTH'].includes(req.type)||!req.id||!T(req.actor)||!A(req.items).length)throw Error('Request type, operator and selected items required');
@@ -35,7 +53,8 @@ function transition(p,req){
   const r=A(p.pending).find(x=>N(x.workNo)===N(i.workNo));
   if(!r||identity(r)!==i.identity||r.archived||N(r.status)==='ARCHIVED')throw Error('Work Order changed; refresh');
   const s=summary(p,r,req.type);
-  if(s.legacy)throw Error(r.workNo+' has older Bill/Challan history with unknown quantity; reconcile before creating a new request.');
+  if(!s.packed)throw Error(r.workNo+' needs a saved Packing Slip before Bill/Challan Request.');
+   if(s.legacy)throw Error(r.workNo+' has older Bill/Challan history with unknown quantity; reconcile before creating a new request.');
   if(!Number.isSafeInteger(i.qty)||i.qty<1||i.qty>s.remaining)throw Error(r.workNo+' request exceeds available '+s.remaining+' Nos.');
  }
  const no=1+Math.max(0,...log.map(x=>Number(T(x.requestNo).match(/^REQ-(\d+)$/)?.[1])||0));
@@ -63,7 +82,7 @@ function msg(t){$('abrStatus').textContent=t}
 function productCode(r){const stored=T(r.itemCode||r.efpplCode);return /^EFPPL[- ]/i.test(stored)?stored:window.CFM_EFPPL?.codeForRow?.(r)?.code||'VERIFY CODE'}
 function makeReq(){const items=[];for(const [id,q] of selected){const r=A(snap?.payload.pending).find(x=>N(x.workNo)===id);if(!r)throw Error('Work Order missing');const s=summary(snap.payload,r,kind()),qty=Number(q);
  if(s.legacy||!Number.isSafeInteger(qty)||qty<1||qty>s.remaining)throw Error('Verify '+r.workNo+' quantity');
- items.push({identity:identity(r),workNo:r.workNo,party:r.party,poNo:r.poNo||'',poDate:r.poDate||r.purchaseOrderDate||'',code:productCode(r),description:r.description,specification:r.description2||'',orderQty:s.order,qty,requestBalance:s.remaining-qty,previousBill:s.bill,previousChallan:s.challan,actualDispatch:s.actual,dispatchPending:s.dispatchPending});}
+ items.push({identity:identity(r),workNo:r.workNo,party:r.party,poNo:r.poNo||'',poDate:r.poDate||r.purchaseOrderDate||'',code:productCode(r),description:r.description,specification:r.description2||'',orderQty:s.order,qty,requestBalance:s.remaining-qty,previousBill:s.bill,previousChallan:s.challan,actualDispatch:s.actual,dispatchPending:s.dispatchPending,packingSlipNos:s.packingRefs});}
  if(!items.length)throw Error('Select at least one Work Order');return {id:ID(),type:kind(),actor:T($('abrActor').value),remark:T($('abrRemark').value),items};}
 const requestText=v=>T(v).replace(/\s+/g,' ');
 const requestDate=v=>{
@@ -149,16 +168,31 @@ function simpleItems(p,rows,type,qtyFor){
   seen.add(id);const r=matches[0];
   if(identity(r)!==identity(local)||r.archived||['ARCHIVED','CANCELLED','CANCELED'].includes(N(r.status)))throw Error(r.workNo+' changed. Refresh ERP.');
   const s=summary(p,r,type),raw=T(qtyFor(local)),q=Number(raw);
-  if(s.legacy)throw Error(r.workNo+' has older request history without a recorded quantity. Review before sending a new request.');
+  if(!s.packed)throw Error(r.workNo+' needs a saved Packing Slip before Bill/Challan Request.');
+   if(s.legacy)throw Error(r.workNo+' has older request history without a recorded quantity. Review before sending a new request.');
   if(!raw||!Number.isSafeInteger(q)||q<1||q>s.remaining)throw Error(r.workNo+' request balance '+s.remaining+' Nos. Enter valid quantity.');
-  return {identity:identity(r),workNo:r.workNo,party:r.party,poNo:r.poNo||'',poDate:r.poDate||r.purchaseOrderDate||'',code:productCode(r),description:r.description,specification:r.description2||r.specification||'',orderQty:s.order,qty:q,requestBalance:s.remaining-q,previousBill:s.bill,previousChallan:s.challan,actualDispatch:s.actual,dispatchPending:s.dispatchPending};
+  return {identity:identity(r),workNo:r.workNo,party:r.party,poNo:r.poNo||'',poDate:r.poDate||r.purchaseOrderDate||'',code:productCode(r),description:r.description,specification:r.description2||r.specification||'',orderQty:s.order,qty:q,requestBalance:s.remaining-q,previousBill:s.bill,previousChallan:s.challan,actualDispatch:s.actual,dispatchPending:s.dispatchPending,packingSlipNos:s.packingRefs};
  });
 }
 function simpleFormat(req){return format(req)}
 const simpleStatus=t=>{$('abrStatus').textContent=t};
 async function simpleShare(req,mode){
- const text=simpleFormat(req);
  if(mode==='save')return;
+ try{
+  const live=await cloudFetch(),p=live?.payload;
+  const requests=A(p?.accountsQtyRequests),idx=requests.findIndex(x=>x.id===req.id);
+  if(idx<0)throw Error('Saved request not found on Cloud. Refresh before sharing.');
+  for(const item of A(req.items)){
+   const rows=A(p.pending).filter(w=>packingKey(w.workNo)===packingKey(item.workNo));
+   if(rows.length!==1)throw Error(item.workNo+' · verify Work Order before sharing.');
+   const proof=packingProof(p,rows[0]);
+   for(const kind of types(req.type)){
+    const used=requests.slice(0,idx+1).filter(x=>types(x.type).includes(kind)).flatMap(x=>A(x.items)).filter(x=>packingKey(x.workNo)===packingKey(item.workNo)).reduce((sum,x)=>sum+Number(x.qty),0);
+    if(!proof.qty||!Number.isSafeInteger(used)||used>proof.qty)throw Error(item.workNo+' · save a Packing Slip covering this request before copying or sharing.');
+   }
+  }
+ }catch(e){simpleStatus(e.message);return;}
+ const text=simpleFormat(req);
  if(mode==='share'){
   try{if(navigator.share){await navigator.share({text});return}}catch(e){if(e.name==='AbortError'){simpleStatus('Request saved. Share cancelled; use saved history to send again.');return}}
  }
@@ -172,7 +206,7 @@ async function simpleAction(mode){
  if(simpleBusy)return;
  const actor=T($('abrActor').value),rows=selectedBillRequests(),type=$('billRequestType')?.value||'BILL',remark=T($('billRequestRemark')?.value);
  const sig=JSON.stringify([type,remark,rows.map(r=>[identity(r),T(cfmBillQtyValue442(r))])]);
- if(lastSimple?.sig===sig&&!simpleAttempt){await simpleShare(lastSimple.record,mode);simpleStatus('Already saved · '+lastSimple.record.requestNo+' · use New Request for another quantity.');return}
+ if(lastSimple?.sig===sig&&!simpleAttempt){simpleStatus('Already saved · '+lastSimple.record.requestNo+' · use New Request for another quantity.');await simpleShare(lastSimple.record,mode);return}
  if(!simpleAttempt&&(!actor||!rows.length)){simpleStatus(!actor?'Enter Requested By.':'Select Company and Work Order.');if(!actor)$('abrActor').focus();return}
  simpleBusy=true;
  try{
@@ -206,7 +240,7 @@ function installBillQuick(anchor){
  saveBtn.textContent='Save Bill Request';copyBtn.textContent='Save & Copy';shareBtn.textContent='Save & Share';
  buttons.prepend(saveBtn);
  const actor=$('abrActor')?.closest('label');if(actor)$('billQuickActor').append(actor);
- const subtitle=grid.closest('.bill-request-panel')?.querySelector('.section-head p');if(subtitle)subtitle.textContent='Find Work Order → Check qty → Save request';
+ const subtitle=grid.closest('.bill-request-panel')?.querySelector('.section-head p');if(subtitle)subtitle.textContent='Packing Slip first → Check remaining qty → Save request';
  const title=anchor.parentElement?.querySelector('label');if(title)title.textContent='3. Check the request';
  const style=document.createElement('style');style.textContent='#billQuickEntry{display:grid;gap:6px;min-width:0}#billQuickEntry .billQuickSearchLine{display:flex;gap:5px;align-items:center}#billQuickEntry .billQuickSearchLine input{flex:1;min-width:0;width:auto}#billQuickResults{display:grid;gap:4px;max-height:222px;overflow:auto}#billQuickResults button{width:100%;text-align:left;white-space:normal;padding:8px;color:#1a456b;background:#f4f8fc;border:1px solid #cbdce9;border-radius:6px;cursor:pointer}#billQuickResults button strong,#billQuickResults button small{display:block;overflow-wrap:anywhere}#billQuickResults button[aria-pressed=true]{background:#e4f2ed;border-color:#81b2a3}#billQuickEntry #billQuickSelected,#billQuickEntry #billQuickBalance{margin:0;font-size:12px;color:#3a5871}#billQuickOptions{margin:4px 0;padding:6px;border:1px solid #d5e2ec;border-radius:7px}#billQuickOptions summary{cursor:pointer;font-weight:600}#billQuickEntry #billQuickActor label{display:block}#billQuickEntry .bill-request-actions{display:flex;flex-wrap:wrap;gap:6px}';document.head.append(style);
  let serial=0,lastSelection='',listOpen=false;const edited=new Set(),suggested=new Map();
@@ -238,7 +272,7 @@ function installBillQuick(anchor){
   for(const [i,input] of [...panel.querySelectorAll('input[type=number]')].entries()){
    const row=selectedBillRequests()[i],data=row&&suggested.get(cfmBillKey442(row));
    if(!row||!data)continue;
-   const caption=input.parentElement?.querySelector('span');if(caption)caption.textContent=row.workNo+' · '+(data.blocked?'Needs review':data.remaining+' left to request');
+   const caption=input.parentElement?.querySelector('span');if(caption)caption.textContent=row.workNo+' · '+(data.blocked?(data.reason||'Needs review'):data.remaining+' left to request');
    if(!data.blocked)input.max=String(data.remaining);
    if(!edited.has(cfmBillKey442(row)))input.value=cfmBillQtyValue442(row);
   }
@@ -253,7 +287,7 @@ function installBillQuick(anchor){
    let review=0;
    for(const r of rows){
     const key=cfmBillKey442(r),live=A(s.payload.pending).filter(x=>N(x.workNo)===N(r.workNo));let d;
-    try{if(live.length!==1||identity(live[0])!==identity(r))throw Error('Changed');const v=summary(s.payload,live[0],requestType);d={blocked:v.legacy||v.remaining<=0,remaining:v.remaining};}catch(_){d={blocked:true};}
+    try{if(live.length!==1||identity(live[0])!==identity(r))throw Error('Changed');const v=summary(s.payload,live[0],requestType);d={blocked:v.legacy||v.remaining<=0,remaining:v.remaining,reason:!v.packed?'Save Packing Slip first':v.remaining<=0?'No Packing Slip qty left to request':'Needs review'};}catch(_){d={blocked:true};}
     suggested.set(key,d);if(d.blocked)review++;
     if(!edited.has(key))cfmBillQty442.set(key,d.blocked?'':String(d.remaining));
    }
@@ -312,6 +346,6 @@ function mount(){
  window.CFM_ADV_BILL_V444.simpleAction=simpleAction;
  try{window.updateBillRequestPreview?.()}catch(_){}
 }
-window.CFM_ADV_BILL_V444={summary,transition,format,mount,simpleItems,simpleFormat};
+window.CFM_ADV_BILL_V444={summary,transition,format,mount,simpleItems,simpleFormat,packingProof};
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount);else mount();let n=0;const timer=setInterval(()=>{mount();if($('abrStatus')||++n>120)clearInterval(timer)},500);
 })();
