@@ -66,20 +66,67 @@ function packingWOFields(row){
  };
 }
 window.CFM_PACKING_WO_FIELDS_V405=packingWOFields;
-const partyShipAddress=row=>{
- const direct=field(row,['shipToAddress','deliveryAddress','dispatchAddress','partyAddress','customerAddress','shipTo','consigneeAddress','address']);
- if(direct)return direct;
- const matches=slips().filter(x=>up(x.party)===up(row?.party)&&up(x.poNo)===up(row?.poNo)&&String(x.partyAddress||'').trim());
- const distinct=[...new Set(matches.map(x=>String(x.partyAddress).trim()))];
- return distinct.length===1?distinct[0]:'';
+const addressText=v=>typeof v==='string'?v.replace(/\\r\\n|\\n|\\r/g,'\n').trim():'';
+const addressKey=v=>up(addressText(v)).replace(/[\s,.;]+/g,' ').trim();
+const partyKey=v=>up(v).replace(/\s+/g,' ');
+const woKey=v=>up(v).replace(/^CFM[ /-]*(?=\d)/,'').replace(/^0+(?=\d+$)/,'');
+const realPO=v=>{const t=up(v);return t&&!/^(?:VERY|VERBAL|VERBLE|VERBEL|ORAL)(?:\s*PO)?$|^PENDING$|^NA$|^N\/A$|^[-—]+$/.test(t)?t.replace(/\s+/g,''):'';};
+const isRealAddress=v=>{const a=addressText(v);return a.length>=12&&/[a-zA-Z\u0900-\u0d7f]/.test(a)&&!/\b(?:no address|not available|not recorded|verify address|address pending|unknown|same as above)\b/i.test(a);};
+const isSpecificParty=k=>k.length>=3&&!/^(?:PURCHASE(?: DEPT)?|\(?BILL TO\)?|\(?SHIP TO\)?|CUSTOMER|UNKNOWN|NA|N\/A|VERBAL|PARTY)$/i.test(k);
+const sourceSet=new Set(['MANUAL CONFIRMED SHIPMENT','MANUAL CONFIRMED COMBINED SHIPMENT','MANUAL CONFIRMED NO-WO SHIPMENT']);
+const isFinalSlip=s=>s&&sourceSet.has(up(s.source))&&!['1','TRUE'].includes(up(s.draft))&&String(s.slipNo||'').trim()&&isRealAddress(s.partyAddress);
+const directShip=row=>addressText(field(row,['shipToAddress','deliveryAddress','dispatchAddress','consigneeAddress','shipTo','partyAddress','customerAddress','address']));
+function uniqueShip(list){
+ const uniq=new Map();
+ for(const item of list)if(isRealAddress(item.address)&&!uniq.has(addressKey(item.address)))uniq.set(addressKey(item.address),{...item,address:addressText(item.address)});
+ return [...uniq.values()];
+}
+function pickShip(row,payload,companyFallback=true){
+ if(!row)return {source:'',options:[]};
+ const direct=directShip(row);
+ if(isRealAddress(direct))return {source:'Work Order address',options:[{address:direct,ref:''}]};
+ const party=partyKey(row.party||row.companyName),wo=woKey(row.workNo),po=realPO(row.poNo||row.customerPoNo);
+ if(!party)return {source:'',options:[]};
+ const history=[];
+ for(const slip of (Array.isArray(payload?.packingSlips)?payload.packingSlips:[])){
+  if(!isFinalSlip(slip)||partyKey(slip.party)!==party)continue;
+  const lines=Array.isArray(slip.items)&&slip.items.length?slip.items:[slip];
+  const exact=wo&&lines.some(i=>woKey(i.workNo)===wo&&(!po||!realPO(i.poNo)||realPO(i.poNo)===po));
+  const samePO=po&&lines.some(i=>realPO(i.poNo)===po);
+  history.push({address:slip.partyAddress,ref:slip.slipNo,exact,samePO});
+ }
+ const exact=uniqueShip(history.filter(x=>x.exact));
+ if(exact.length)return {source:'saved Packing Slip for this Work Order',options:exact};
+ const samePO=uniqueShip(history.filter(x=>x.samePO));
+ if(samePO.length)return {source:'saved Packing Slip for this PO',options:samePO};
+ if(!companyFallback||!isSpecificParty(party))return {source:'',options:[]};
+ const candidates=uniqueShip(history);
+ return {source:'previously saved address for this company / unit',options:candidates};
+}
+function showShipChoices(el,result,{keep=false,selected=true}={}){
+ const picker=$(el.id+'Choices'),note=$(el.id+'Source'),options=result.options;
+ if(!keep)el.value=options.length===1?options[0].address:'';
+ if(picker){
+  picker.replaceChildren(new Option('Select saved Ship-to Address',''));
+  for(const x of options)picker.add(new Option((x.ref?x.ref+' · ':'')+x.address.replace(/\s+/g,' '),x.address));
+  picker.hidden=options.length<2;
+  picker.value='';
+  picker.onchange=()=>{if(!picker.value)return;el.value=picker.value;el.dataset.addressEdited='1';el.dispatchEvent(new Event('input',{bubbles:true}));if(note)note.textContent='Saved address selected. Verify against the customer PO.';};
+ }
+ if(note)note.textContent=!selected?'':options.length>1?'Multiple saved addresses. Select the correct destination.':options.length===1?'From '+result.source+'. Verify Ship-to against the PO.':'No saved address for this selection. Copy the PO Ship-to address and tap Paste Address.';
+}
+window.CFM_PACK_SHIP_ADDRESS={resolve:pickShip,unique:uniqueShip,key:addressKey,show:showShipChoices};
+const partyShipAddress=(row,companyFallback=false)=>{
+ const result=pickShip(row,remote?.payload,companyFallback);return result.options.length===1?result.options[0].address:'';
 };
 function setOrderAddress(){
  const row=current(),el=$('packSlipPartyAddress');
  if(!el)return;
  const scope=JSON.stringify([row?.workNo||'',row?.party||'',row?.poNo||'']);
- if(el.dataset.addressScope===scope&&el.dataset.addressEdited==='1')return;
- el.dataset.addressScope=scope;el.dataset.addressEdited='0';
- el.value=row?partyShipAddress(row):'';
+ const same=el.dataset.addressScope===scope,keep=same&&el.dataset.addressEdited==='1';
+ if(!same)el.dataset.addressEdited='0';
+ el.dataset.addressScope=scope;
+ if(!keep)showShipChoices(el,pickShip(row,remote?.payload),{selected:!!row});
 }
 // Native text selection plus explicit clipboard read on a user tap.
 function installAddressPaste(id,scope){
@@ -560,7 +607,7 @@ function build(){
  const d=document.createElement('dialog');d.id='packSlipDialog';
  d.innerHTML='<div class="phead"><div><strong>Packing Slip</strong><div class="cfmPackingSub">Eagle Filtration · Packing & Dispatch</div></div><button id="packSlipClose">✕ Close</button></div>'+
  '<div class="pbody"><div><h3 class="cfmPackingSection">1. Order &amp; Packing</h3><label>Work Order<select id="packSlipWO"><option value="">Select Work Order</option></select></label><button id="packSlipReload">↻ Refresh Cloud</button>'+
- '<label>Ship-to / Party Address *<textarea id="packSlipPartyAddress" rows="3" placeholder="Auto from Work Order; otherwise exact customer PO shipping address" spellcheck="false"></textarea></label>'+
+ '<label>Ship-to / Party Address *<textarea id="packSlipPartyAddress" rows="3" placeholder="Auto from Work Order; otherwise exact customer PO shipping address" spellcheck="false"></textarea></label><select id="packSlipPartyAddressChoices" hidden aria-label="Saved ship-to addresses"></select><small id="packSlipPartyAddressSource" role="status"></small>'+
  '<label>THIS Dispatch Qty (actual nos)<input id="packSlipThis" type="number" min="1" step="1" placeholder="Qty sent today"></label>'+
  '<div id="packSlipBaselineWrap" hidden><label>Earlier Dispatched Qty (verify old dispatch)<input id="packSlipPrior" type="number" min="0" step="1" placeholder="Enter from old challan; 0 only if none"></label></div>'+
  '<label>Dispatch Remark / LR (optional)<input id="packSlipRemarks" placeholder="Courier / LR / dispatch notes"></label>'+
