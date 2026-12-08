@@ -67,7 +67,7 @@ function wrap(ctx,s,max,font){
  }
  return lines;
 }
-// V382: user-approved single-column 6-field label, printed natively at 85 × 45 mm.
+// Four-field Eagle label, printed natively at 85 × 45 mm.
 function label45Layout(){
  const ctx=$('woLabelCanvas')?.getContext('2d');if(!ctx)return null;
  const v={wo:onlyNumber(val('woLabelNo')),code:val('woLabelCode'),product:val('woLabelHeading'),
@@ -76,25 +76,27 @@ function label45Layout(){
  // Geometry measured in 0.1 mm, matching the printed SVG. One large value
  // column gives long codes and product details the full width of the label.
  const fields=[
-  {key:'wo',label:'WO NO.',max:42,min:12},
-  {key:'code',label:'ITEM CODE',max:36,min:12},
-  {key:'product',label:'PRODUCT',max:37,min:12},
-  {key:'micron',label:'MICRON',max:42,min:11}
+  {key:'wo',label:'WO NO.',max:42,min:12,height:48},
+  {key:'code',label:'ITEM CODE',max:36,min:12,height:48},
+  {key:'product',label:'PRODUCT',max:37,min:12,height:78},
+  {key:'micron',label:'MICRON',max:42,min:11,height:48}
  ];
  function fit(raw,info){
   const value=String(raw||'').trim()||'—',width=550;
   for(let size=info.max;size>=info.min;size-=.5){
-   // Single line can be prominent; 2 lines stay within 37-unit row height.
+   // Give the taller Product row room for a readable second or third line.
    const font='600 '+size+'px Arial,Helvetica,sans-serif';
    const lines=wrap(ctx,value,width,font);
-   if(lines.length>2||(lines.length>1&&size>20))continue;
+   const step=Math.ceil(size*1.1);
+   const isProduct=info.key==='product';
+   if(lines.length>(isProduct?3:2)||size+(lines.length-1)*step>info.height-6)continue;
    ctx.font=font;
    const widths=lines.map(line=>{
     const m=ctx.measureText(line);
     return Math.max(m.width,Number.isFinite(m.actualBoundingBoxLeft)&&Number.isFinite(m.actualBoundingBoxRight)?
      m.actualBoundingBoxLeft+m.actualBoundingBoxRight:0);
    });
-   if(widths.every(x=>x<=width-2))return{lines,size,step:Math.ceil(size*1.1),widths,innerWidth:width};
+   if(widths.every(x=>x<=width-2))return{lines,size,step,widths,innerWidth:width};
   }
   return null;
  }
@@ -150,22 +152,23 @@ function vectorLabel(){
  a.push('<path d="M157 169L119 204" stroke="#000" stroke-width="2"/>');
  a.push(t(174,194,'Mfg. of All Types of Industrial Filters, Bag Filters, & Automobile Filters.',
   24,'#fff',600,'textLength="635" lengthAdjust="spacingAndGlyphs"'));
- // Six full-width content rows: white non-bold headings, medium-weight auto-fitted values.
- const ty=214, left=21, edge=829, split=252, rh=55.5;
- a.push('<rect x="'+left+'" y="'+ty+'" width="'+(edge-left)+'" height="'+(rh*4)+
+ // Keep the frame and print size unchanged; redistribute height inside the table.
+ const ty=214, left=21, edge=829, split=252;
+ const rows=L.fields.map((f,i)=>({ ...f,y:ty+L.fields.slice(0,i).reduce((sum,r)=>sum+r.height,0) }));
+ const tableHeight=L.fields.reduce((sum,r)=>sum+r.height,0);
+ a.push('<rect x="'+left+'" y="'+ty+'" width="'+(edge-left)+'" height="'+tableHeight+
   '" rx="6" fill="#fff" stroke="#19398e" stroke-width="3"/>');
  a.push('<rect x="'+(left+2)+'" y="'+(ty+2)+'" width="'+(split-left-2)+
-  '" height="'+(rh*4-4)+'" fill="#fff"/>');
- a.push('<path d="M'+split+' '+ty+'V'+(ty+rh*4)+'" stroke="#19398e" stroke-width="3"/>');
- for(let i=1;i<4;i++){
-  const y=ty+i*rh;
+  '" height="'+(tableHeight-4)+'" fill="#fff"/>');
+ a.push('<path d="M'+split+' '+ty+'V'+(ty+tableHeight)+'" stroke="#19398e" stroke-width="3"/>');
+ for(const {y} of rows.slice(1)){
   a.push('<path d="M'+split+' '+y+'H'+edge+'" stroke="#19398e" stroke-width="2.3"/>');
   a.push('<path d="M'+(left+2)+' '+y+'H'+split+'" stroke="#19398e" stroke-width="2.3"/>');
  }
- L.fields.forEach((f,i)=>{
-  const y=ty+i*rh,fit=L[f.key],txt=f.label;
-  a.push(t(36,y+36,txt,30,'#000',600));
-  const start=fit.lines.length===1?y+37:y+22;
+ rows.forEach(f=>{
+  const {y,height}=f,fit=L[f.key],txt=f.label;
+  a.push(t(36,y+height/2+10,txt,30,'#000',600));
+  const start=y+height/2+fit.size*.32-(fit.lines.length-1)*fit.step/2;
   fit.lines.forEach((line,k)=>{
    const length=Math.min(fit.widths[k],fit.innerWidth-1);
    a.push(t(267,start+k*fit.step,line,fit.size,'#000',600,
