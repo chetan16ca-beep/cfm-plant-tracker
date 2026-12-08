@@ -376,27 +376,31 @@ function mountPackingRequest(host,receipt){
  host.replaceChildren();host.hidden=!receipt;
  if(!receipt)return;
  host.style.cssText='margin:8px 12px;padding:10px;border:1px solid #abc7d4;border-radius:8px;background:#eff8fa';
- host.innerHTML='<details><summary style="cursor:pointer;font-weight:700">Bill / Challan Request for this Slip</summary><p data-slip-status role="status"></p><label>Request Type <select data-slip-kind><option value="BILL">Bill</option><option value="CHALLAN">Challan</option><option value="BOTH">Bill + Challan</option></select></label><label>Requested By <input data-slip-actor autocomplete="name" maxlength="100"></label><button type="button" data-slip-prepare>Preview Request</button> <button type="button" data-slip-save hidden>Save Request</button> <button type="button" data-slip-share hidden>Copy / Share Saved Request</button><pre data-slip-preview hidden style="white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.4 system-ui"></pre></details>';
+ host.innerHTML='<details open><summary style="cursor:pointer;font-weight:700">Bill / Challan Request for this Slip</summary><p data-slip-status role="status"></p><label>Request Type <select data-slip-kind><option value="BILL">Bill</option><option value="CHALLAN">Challan</option><option value="BOTH">Bill + Challan</option></select></label><label>Requested By <input data-slip-actor autocomplete="name" maxlength="100"></label><button type="button" data-slip-prepare hidden>Retry Preview</button> <button type="button" data-slip-save hidden>Save &amp; Copy Request</button> <button type="button" data-slip-share hidden>Copy / Share Saved Request</button><pre data-slip-preview hidden style="white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.4 system-ui;max-height:190px;overflow:auto"></pre></details>';
  const get=k=>host.querySelector('[data-slip-'+k+']'), type=get('kind'),actor=get('actor'),prep=get('prepare'),save=get('save'),share=get('share'),status=get('status'),preview=get('preview');
  const livePanel=()=>host.contains(status);
  actor.value=T($('abrActor')?.value||receipt.operator);
- status.textContent='Packing Slip '+receipt.slipNo+' · quantities load from this saved slip. Nothing is sent automatically.';
+ status.textContent='Packing Slip '+receipt.slipNo+' · request preview prepares automatically. Nothing is sent automatically.';
  let draft=null,record=null,busy=false,attempted=false;
  const result=v=>{if(livePanel()) status.textContent=v;};
  const lock=v=>{busy=v;type.disabled=actor.disabled=prep.disabled=save.disabled=share.disabled=v;};
  function clear(){if(attempted)return;draft=null;record=null;save.hidden=share.hidden=preview.hidden=true;}
- type.onchange=actor.oninput=clear;
- prep.onclick=async()=>{
-  if(busy||attempted)return;
-  clear();lock(true);result('Checking saved slip and request balance…');
+ actor.oninput=clear;
+ async function prepare(){
+  if(busy||attempted||!livePanel())return;
+  clear();prep.hidden=true;
+  if(!T(actor.value)){result('Enter Requested By to prepare the preview.');return;}
+  lock(true);result('Checking saved slip and request balance…');
   try{
    const live=await cloudFetch();if(!validState(live?.payload))throw Error('Cloud unavailable. Try again.');
    const made=buildPackingRequest(live.payload,receipt,type.value,actor.value);
    if(!livePanel())return;
    draft=made.req;preview.textContent=format(draft);preview.hidden=false;save.hidden=false;
-   result('Review the quantity, then press Save Request.'+(made.skipped.length?' Already covered: '+made.skipped.join(', ')+'.':''));
-  }catch(e){result(e.message)}finally{lock(false)}
- };
+   result('Review the quantity, then tap Save & Copy Request.'+(made.skipped.length?' Already covered: '+made.skipped.join(', ')+'.':''));
+  }catch(e){result(e.message);prep.hidden=false;}finally{lock(false)}
+ }
+ prep.onclick=prepare;
+ type.onchange=actor.onchange=()=>{void prepare();};
  save.onclick=async()=>{
   if(busy||!draft||record)return;
   lock(true);attempted=true;result('Saving and checking the request…');
@@ -406,8 +410,10 @@ function mountPackingRequest(host,receipt){
    if(!livePanel())return;
    snap=live;if($('abrHistory'))showHistory(live.payload);
    record=hit;attempted=false;preview.textContent=format(hit);save.hidden=true;share.hidden=false;
-   result('Saved '+hit.requestNo+'. Tap Copy / Share if you want to send it.');
-  }catch(e){result(e.message);if(!/^Save not confirmed|receipt not verified|Concurrent database/i.test(e.message)){attempted=false;save.hidden=true;}}
+   try{
+    await navigator.clipboard.writeText(format(hit));result('Saved and copied '+hit.requestNo+'. Paste into Accounts when ready.');
+   }catch(_){result('Saved '+hit.requestNo+'. If you want to send it, tap Copy / Share Saved Request.');}
+  }catch(e){result(e.message);if(!/^Save not confirmed|receipt not verified|Concurrent database/i.test(e.message)){attempted=false;save.hidden=true;prep.hidden=false;}}
   finally{lock(false);if(attempted){type.disabled=actor.disabled=prep.disabled=true;}}
  };
  share.onclick=async()=>{
@@ -415,6 +421,7 @@ function mountPackingRequest(host,receipt){
   try{if(navigator.share){await navigator.share({text});return;}}catch(e){if(e.name==='AbortError')return;}
   try{await navigator.clipboard.writeText(text);result('Copied '+record.requestNo+' for Accounts.');}catch(_){preview.focus();result('Copy the saved request text shown below.');}
  };
+ void prepare();
 }
 function mount(){
  // The existing plain form uses this global formatter for its live preview.
