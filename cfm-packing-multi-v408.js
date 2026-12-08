@@ -30,8 +30,24 @@ function mapped(row){return window.CFM_PACKING_WO_FIELDS_V405?.(row)||{}}
 function allOrders(){return Array.isArray(snap?.payload?.pending)?snap.payload.pending:[]}
 function company(){return key($('cfm408Company')?.value)}
 function companyOrders(){return allOrders().filter(r=>key(r.party)===company())}
-function addresses(rows){
- return [...new Set(rows.map(r=>field(r,['shipToAddress','deliveryAddress','dispatchAddress','partyAddress','customerAddress','consigneeAddress','address'])).filter(Boolean).map(str))];
+function shipResults(rows,allowCompany){
+ const service=window.CFM_PACK_SHIP_ADDRESS;
+ if(!service)return {source:'',options:[]};
+ const results=rows.map(r=>service.resolve(r,snap?.payload,allowCompany));
+ const options=service.unique(results.flatMap(r=>r.options));
+ return {source:results.find(r=>r.options.length)?.source||'',options};
+}
+function updateShipTo(){
+ const el=$('cfm408Address'),service=window.CFM_PACK_SHIP_ADDRESS;if(!el||!service)return;
+ const selected=[...$('cfm408Orders').querySelectorAll('tr[data-work-no]')].filter(tr=>tr.querySelector('[data-select]').checked);
+ const chosen=selected.map(tr=>allOrders().find(r=>str(r.workNo)===tr.dataset.workNo)).filter(Boolean);
+ const scope=company(),same=el.dataset.addressScope===scope,keep=same&&el.dataset.addressEdited==='1';
+ if(!same)el.dataset.addressEdited='0';
+ el.dataset.addressScope=scope;
+ const firm=companyOrders()[0]?.party;
+ const specific=shipResults(chosen,false);
+ const result=specific.options.length?specific:shipResults(firm?[{party:firm}]:[],true);
+ if(!keep)service.show(el,result,{selected:!!scope});
 }
 function trOf(wo){return [...document.querySelectorAll('#cfm408Orders tr[data-work-no]')].find(x=>x.dataset.workNo===wo)}
 function bundleInput(tr){
@@ -53,12 +69,6 @@ function render(){
 }
 function renderOrders(){
  const rows=companyOrders();
- const addrs=addresses(rows);
- const addressBox=$('cfm408Address'),addressScope=company();
- if(addressBox.dataset.addressScope!==addressScope||addressBox.dataset.addressEdited!=='1'){
-  addressBox.dataset.addressScope=addressScope;addressBox.dataset.addressEdited='0';
-  addressBox.value=addrs.length===1?addrs[0]:'';
- }
  $('cfm408Orders').innerHTML=rows.map(r=>{
   const m=mapped(r),ordered=pos(r.orderQty),previous=sent(r.workNo),baseline=legacy(r)&&!linesFor(r.workNo).length&&!manualFor(r).verified;
   const rest=Math.max(0,ordered-previous);
@@ -72,6 +82,7 @@ function renderOrders(){
   '<div class="cfm408-bundles" data-bundles></div><label data-verify-wrap hidden><input type="checkbox" data-verified> Checked physically</label></td></tr>';
  }).join('')||'<tr><td colspan="7">Choose a company to see its Work Orders.</td></tr>';
  [...$('cfm408Orders').querySelectorAll('tr[data-work-no]')].forEach(bundleInput);
+ updateShipTo();
  refreshTotals();
 }
 function refreshTotals(){
@@ -100,9 +111,12 @@ function collect(){
  const chosen=selected.map(tr=>all.find(r=>str(r.workNo)===tr.dataset.workNo));
  if(chosen.some(r=>!r||key(r.party)!==company()))throw Error('Selected Work Orders are not from the same company.');
  if(chosen.some(r=>all.filter(x=>key(x.workNo)===key(r.workNo)).length!==1))throw Error('Duplicate Work Order number found in Cloud. Correct duplicate records before combined dispatch.');
- const known=addresses(chosen);
- if(known.length>1)throw Error('These Work Orders have different delivery addresses. Create separate slips per destination.');
- if(known.length===1&&key(known[0])!==key(address))throw Error('Ship-to differs from Work Orders. Verify the delivery address before combining.');
+ const service=window.CFM_PACK_SHIP_ADDRESS;
+ if(service){
+  const fixed=chosen.map(r=>service.resolve(r,snap?.payload,false).options).filter(x=>x.length);
+  const addressMatches=options=>options.some(o=>service.key(o.address)===service.key(address));
+  if(fixed.some(options=>!addressMatches(options)))throw Error('Ship-to differs from a selected Work Order or PO. Verify address or use separate slips.');
+ }
  let bundleDetails=[],items=[];
  for(let idx=0;idx<selected.length;idx++){
   const tr=selected[idx],r=chosen[idx],wo=str(r.workNo),prev=sent(wo),ordered=pos(r.orderQty),n=pos(tr.querySelector('[data-send]').value);
@@ -208,6 +222,7 @@ async function load(){
     const tr=trOf(str(selectedWO.workNo));
     if(tr){
      tr.querySelector('[data-select]').checked=true;
+     updateShipTo();
      const amount=pos(incoming.qty);
      if(amount)tr.querySelector('[data-send]').value=String(amount);
      if(str(incoming.address)&&!$('cfm408Address').value)$('cfm408Address').value=str(incoming.address);
@@ -239,7 +254,7 @@ function mount(){
  d.innerHTML='<div class="cfm408-head"><b>COMBINED PACKING SLIP · SAME COMPANY</b><button id="cfm408Close" type="button">✕ Close</button></div>'+
  '<div class="cfm408-body"><p>Multiple PO numbers & Work Orders, each with separate previous dispatch, today dispatch, pending balance and physical bundle labels. No mixing different companies.</p>'+
  '<label>Company <select id="cfm408Company"><option value="">Select company</option></select></label>'+
- '<label>Ship-to / Delivery Address *<textarea id="cfm408Address" rows="2" placeholder="Verified destination from Work Order / PO"></textarea></label>'+
+ '<label>Ship-to / Delivery Address *<textarea id="cfm408Address" rows="2" placeholder="Verified destination from Work Order / PO"></textarea></label><select id="cfm408AddressChoices" hidden aria-label="Saved ship-to addresses"></select><small id="cfm408AddressSource" role="status"></small>'+
  '<section id="cfm408MixedPanel" class="cfm408-mixed-panel"><label><input type="checkbox" id="cfm408OneMixed"> ONE PHYSICAL BUNDLE — same company, multiple PO / Work Orders, ONE packing slip + ONE label</label>'+
  '<p>Enter This Dispatch Qty separately against each WO. Bundle Qty = sum of those PO/WO quantities; no second bundle or label will be created.</p>'+
  '<label id="cfm408MixedVerifiedRow"><input type="checkbox" id="cfm408OneMixedVerified"> Physically checked: all selected PO/WO materials are together in this ONE bundle</label></section>'+
@@ -285,7 +300,7 @@ function mount(){
   if(mixed())$('cfm408OneMixedVerified').checked=false;
   refreshTotals();
  });
- $('cfm408Orders').addEventListener('change',e=>{if(mixed()&&e.target.matches('[data-select],[data-baseline]'))$('cfm408OneMixedVerified').checked=false;refreshTotals()});
+ $('cfm408Orders').addEventListener('change',e=>{if(e.target.matches('[data-select]'))updateShipTo();if(mixed()&&e.target.matches('[data-select],[data-baseline]'))$('cfm408OneMixedVerified').checked=false;refreshTotals()});
  $('cfm408Refresh').onclick=load;$('cfm408Preview').onclick=preview;$('cfm408Save').onclick=saveCombined;
  $('cfm408Last').onclick=()=>{
   if(!lastSaved){msg('Save a combined Packing Slip first, or use normal Packing Slip history for older slips.',true);return}
