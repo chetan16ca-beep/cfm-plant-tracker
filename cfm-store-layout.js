@@ -398,7 +398,7 @@ function registerRows(payload){
   return {...d,status,unused,reason:d.status,party:S(r.party||r.supplier||r.vendor),used,
     shortage:used===null?null:Math.max(0,used-physicalStockBaseline(r)),
     openDate:registerDate(r.entryDate||r.openingDate),closeDate:status==='Closed'?(closeDate||(validArchiveClose?old.closeDate:'')):'',
-    clothCode:S(r.quality||d.cloth),efpplCode:S(r.efpplCode||r.clothRateCode),description:S(r.description),
+    planningCode:clothRateLabelCode(r),clothCode:S(r.quality||d.cloth),efpplCode:S(r.efpplCode||r.clothRateCode),description:S(r.description),
     openWork:S(r.openWorkNo||r.openingWorkNo||r.assignedWorkNo||old?.openWork||firstCut.get(norm(d.serial))?.wo),
     closeWork:status==='Closed'?S(r.closeWorkNo||r.closingWorkNo||(validArchiveClose?old.closeWork:'')):'',
     manual:Array.isArray(r._stockManualLedger)?r._stockManualLedger:[]};
@@ -482,6 +482,154 @@ function buildStockMatrix(rows){
  }
  const sort=(a,b)=>a.localeCompare(b,undefined,{numeric:true});
  return {groups:[...map.values()].sort((a,b)=>sort(a.q,b.q)),widths:[...widths].sort(sort),grand,col};
+}
+
+
+/* Planning only: stock and cut progress are live; confirmed demand and minimums are separate. */
+const purchaseKey='cfm-next-purchase-plan-v1';
+const purchaseWO=x=>{const m=norm(x).match(/^(?:CFM[- ]?)?0*([1-9]\d{0,7})$/);return m?m[1]:'';};
+const purchaseQuality=x=>{
+ const c=norm(x);if(!c||c==='—'||c==='UNKNOWN CLOTH')return '';
+ const clean=c.replace(/^EFPPL[- ]/,'').replace(/[^A-Z0-9]/g,'');
+ for(const known of knownRateCodes){if(known.slice(6).replace(/-/g,'')===clean)return known;}
+ return rateAliases[c]||c;
+};
+function purchasePair(quality,width){
+ const q=purchaseQuality(quality),w=stockMatrixWidth({width}),n=Number(w);
+ return q&&q.length<=80&&Number.isFinite(n)&&n>0&&n<=300?{q,w,id:JSON.stringify([q,w])}:null;
+}
+const purchaseNum=x=>{const s=S(x);return /^\d{1,7}(?:\.\d{1,2})?$/.test(s)?Number(s):null;};
+function purchaseOrders(rows){
+ const found=new Map(),dups=new Set(),bad=[];
+ for(const r of rows){
+  const k=purchaseWO(r?.workNo);if(!k)continue;
+  if(found.has(k))dups.add(k);
+  found.set(k,r);
+ }
+ const active=[];
+ for(const [k,r] of found){
+  const status=norm(r.status);
+  if(dups.has(k)){bad.push(k+' duplicate');continue;}
+  if(r.archived===true||r.cancelled===true||/^(ARCHIVED|CANCELLED|CANCELED|DISPATCHED|CLOSED)$/.test(status)||r.dispatchDoneAt)continue;
+  const total=Number(r.orderQty),done=Number(r.cutQty??0);
+  if(!Number.isSafeInteger(total)||total<=0||!Number.isSafeInteger(done)||done<0||done>total){bad.push(k+' quantity review');continue;}
+  if(total>done)active.push({k,n:total-done,label:'CFM-'+k+' · '+S(r.party)+' · '+(total-done)+' pcs to cut', sig:JSON.stringify([total,done,norm(r.itemCode||r.eagleCode),norm(r.cloth||r.quality),norm(r.description),norm(r.description2)])});
+ }
+ return {active:active.sort((a,b)=>Number(b.k)-Number(a.k)),bad};
+}
+function purchaseModel(rows,orders,saved){
+ const groups=new Map();
+ const make=p=>{if(!groups.has(p.id))groups.set(p.id,{...p,avail:0,estimated:0,verify:0,need:0,wo:[],min:null,incoming:0,ref:''});return groups.get(p.id);};
+ let unclassified=0;
+ for(const r of rows){
+  const p=purchasePair(r.planningCode||r.clothCode||r.cloth||r.code,r.width);
+  if(!p){if(['Open','Low'].includes(r.status))unclassified++;continue;}
+  const g=make(p);
+  if(r.status==='Verify')g.verify++;
+  if(!['Open','Low'].includes(r.status)||!Number.isFinite(r.qty)||r.qty<=0)continue;
+  g.avail+=r.qty;
+  if(r.badge!=='measured')g.estimated+=r.qty;
+ }
+ for(const cfg of Object.values(saved.cfg)){
+  const p=purchasePair(cfg.q,cfg.w);if(!p)continue;
+  const g=make(p);g.min=purchaseNum(cfg.min);g.incoming=purchaseNum(cfg.incoming)??0;g.ref=S(cfg.ref);
+ }
+ const missing=[];
+ for(const o of orders.active){
+  const r=saved.wo[o.k],fresh=r?.sig===o.sig;
+  if(!fresh||!r.complete)missing.push({k:o.k,stale:!!r&&!fresh});
+  if(!fresh)continue;
+  for(const item of Object.values(r.lines||{})){
+   const p=purchasePair(item.q,item.w),m=purchaseNum(item.m);
+   if(!p||!m)continue;
+   const g=make(p);g.need+=m;g.wo.push(o.k);
+  }
+ }
+ const globalReview=missing.length>0||orders.bad.length>0||unclassified>0;
+ for(const g of groups.values()){
+  g.buy=g.min===null?null:Math.max(0,Math.ceil((g.need+g.min-g.avail-g.incoming)*100-1e-8)/100);
+  g.review=globalReview||g.verify>0||g.estimated>0||g.incoming>0;
+ }
+ return {rows:[...groups.values()].sort((a,b)=>(b.buy??-1)-(a.buy??-1)||a.q.localeCompare(b.q,undefined,{numeric:true})||Number(a.w)-Number(b.w)),missing,unclassified};
+}
+function openPurchasePlan(){
+ let dlg=$('cfmNextPurchasePlan');
+ if(dlg){if(!dlg.open)dlg.showModal();void dlg.refreshPlan();return;}
+ dlg=document.createElement('dialog');dlg.id='cfmNextPurchasePlan';dlg.setAttribute('aria-label','Next Purchase Plan');
+ dlg.style.cssText='width:min(96vw,1040px);box-sizing:border-box;max-height:90dvh;overflow:auto;border:1px solid #bfccd8;border-radius:14px;padding:14px;color:#15334b;background:#fff';
+ dlg.innerHTML='<style>#cfmNextPurchasePlan .cpp-form{display:flex;flex-wrap:wrap;align-items:end;gap:8px;padding:8px}#cfmNextPurchasePlan label{display:grid;gap:3px;font-size:12px;font-weight:600}#cfmNextPurchasePlan input,#cfmNextPurchasePlan select{box-sizing:border-box;max-width:min(260px,79vw);min-height:34px}#cfmNextPurchasePlan td,#cfmNextPurchasePlan th{padding:6px;border-bottom:1px solid #d4e0ea;text-align:left}#cfmNextPurchasePlan small{display:block;color:#52637a}#cfmNextPurchasePlan summary{cursor:pointer;padding:8px;font-weight:700}</style>'+
+ '<div style="display:flex;gap:8px;align-items:center;justify-content:space-between"><h2 style="margin:0">Next Purchase Plan</h2><button type="button" class="btn" data-pp="close">Close</button></div>'+
+ '<p>Suggest purchase by cloth quality + roll width: pending cutting need + minimum stock − usable stock − confirmed incoming (minimum 0).</p>'+
+ '<p><small>Only stock and pending Work Orders come from Cloud. Planning entries stay on this browser. No stock changes and no order is placed. Verify roll balance, exact cloth grade and supplier delivery before ordering.</small></p>'+
+ '<button type="button" class="btn" data-pp="refresh">Refresh Cloud Stock &amp; WO</button> <span data-pp="cloud" role="status"></span><p data-pp="review" role="status"></p><p data-pp="message" role="status"></p>'+
+ '<details><summary>1. Pending WO: enter remaining cloth need</summary><form class="cpp-form" data-pp="demand"><label>Work Order<select data-pp="wo" required><option value="">Select WO</option></select></label><label>Quality / Cloth Code<input required maxlength="80" list="cfmPurchaseQualities" data-pp="dq"></label><label>Roll width (in)<input required type="number" min="0.01" max="300" step="0.01" data-pp="dw"></label><label>Remaining running m<input required type="number" min="0" max="9999999" step="0.01" data-pp="dm"></label><button class="btn">Save WO line</button></form>'+
+ '<small>Enter remaining running metres only, not piece count or total order fabric. Enter 0 to remove a line. Add all qualities/widths separately, then confirm this WO is fully reviewed. Cutting progress changes require rechecking its saved metres.</small><p data-pp="wo-lines"></p><button class="btn" type="button" data-pp="confirmed">Confirm all cloth lines for this WO</button></details>'+
+ '<details><summary>2. Minimum stock &amp; incoming supplier order</summary><form class="cpp-form" data-pp="settings"><label>Quality / Cloth Code<input required maxlength="80" list="cfmPurchaseQualities" data-pp="sq"></label><label>Roll width (in)<input required type="number" min="0.01" max="300" step="0.01" data-pp="sw"></label><label>Minimum (m)<input required type="number" min="0" max="9999999" step="0.01" data-pp="sm"></label><label>Confirmed to arrive in time (m)<input required type="number" min="0" max="9999999" step="0.01" value="0" data-pp="si"></label><label>Pending PO reference(s)<input maxlength="120" data-pp="sr"></label><button class="btn">Save plan row</button></form><small>Enter 0 only if no minimum or confirmed incoming applies. Count open, unreceived metres only; reduce this amount when a roll is received or delivery slips. Tap Edit on a row to update it.</small></details>'+
+ '<datalist id="cfmPurchaseQualities" data-pp="qualities"></datalist><label style="margin:10px 0">Search quality or width<input type="search" data-pp="query"></label>'+
+ '<div style="overflow:auto"><table style="border-collapse:collapse;min-width:690px;width:100%;font-size:13px"><thead><tr><th>Quality / Width</th><th>Usable m</th><th>Pending WO m</th><th>Min m</th><th>Incoming m</th><th>Suggested order m</th><th>Settings</th></tr></thead><tbody data-pp="rows"></tbody></table></div>';
+ document.body.append(dlg);
+ const get=k=>dlg.querySelector('[data-pp="'+k+'"]'), val=k=>get(k).value;
+ const blank=()=>({cfg:{},wo:{}});
+ let saved,storageOK=true,rows=[],orders={active:[],bad:[]},model,ready=false,busy=false;
+ try {saved=JSON.parse(localStorage.getItem(purchaseKey)||'null')||blank();if(!saved.cfg||!saved.wo)throw Error();}catch(_){saved=blank();storageOK=false;}
+ const f=n=>stockFmt.format(n), msg=s=>{get('message').textContent=s;}, ord=()=>orders.active.find(o=>o.k===val('wo'));
+ function persist(next){
+  if(!storageOK){msg('Planning storage unavailable. No entries were saved.');return false;}
+  try{localStorage.setItem(purchaseKey,JSON.stringify(next));saved=next;return true;}
+  catch(_){msg('Could not save planning entries on this browser.');return false;}
+ }
+ function paintWO(){
+  const o=ord(),r=o&&saved.wo[o.k],fresh=o&&r?.sig===o.sig;
+  get('confirmed').disabled=!ready||!o||!fresh||!Object.keys(r.lines||{}).length||r.complete;
+  get('wo-lines').textContent= !r?'No cloth lines saved for selected WO.':(!fresh?'Cutting or WO changed. Previous lines are shown for reference only. Re-enter remaining metres. ':r.complete?'Reviewed · ':'Not yet fully reviewed · ')+Object.values(r.lines||{}).map(i=>i.q+' '+i.w+'″: '+f(Number(i.m))+' m').join(' · ');
+ }
+ function paint(){
+  if(!ready){get('rows').innerHTML='';get('review').textContent='No purchase suggestion without fresh Cloud data.';paintWO();return;}
+  model=purchaseModel(rows,orders,saved);
+  const {missing,unclassified}=model;
+  get('review').textContent=(missing.length?missing.length+' pending WO need review: '+missing.slice(0,12).map(x=>'CFM-'+x.k+(x.stale?' (changed)':'')).join(', ')+(missing.length>12?' …':'')+'. Suggestions cover known metres only. ':'All listed pending WO cloth lines reviewed on this browser. ')+(orders.bad.length?orders.bad.length+' WO records excluded for review. ':'')+(unclassified?unclassified+' available rolls missing cloth or width. ':'')+'Estimated stock and confirmed incoming can make suggestions provisional.';
+  const q=norm(val('query'));const matches=model.rows.filter(x=>norm(x.q+' '+x.w).includes(q));
+  get('rows').innerHTML=matches.map(x=>'<tr><td><b>'+esc(x.q)+'</b><small>'+esc(x.w)+'″</small></td><td>'+f(x.avail)+(x.estimated?'<small>'+f(x.estimated)+' estimated</small>':'')+(x.verify?'<small>'+x.verify+' roll(s) excluded</small>':'')+'</td><td>'+f(x.need)+(x.wo.length?'<small>WO '+esc(x.wo.join(', '))+'</small>':'')+'</td><td>'+(x.min===null?'Not set':f(x.min))+'</td><td>'+f(x.incoming)+(x.ref?'<small>'+esc(x.ref)+'</small>':'')+'</td><td>'+(x.buy===null?'Set minimum':'<b>'+f(x.buy)+'</b>'+(x.review?'<small>Provisional</small>':''))+'</td><td><button type="button" class="btn btn-sm" data-pp-i="'+model.rows.indexOf(x)+'">Edit</button></td></tr>').join('')||'<tr><td colspan="7">No matching plan rows.</td></tr>';
+  get('qualities').replaceChildren(...[...new Set(model.rows.map(x=>x.q))].map(q=>new Option(q,q)));
+  paintWO();
+ }
+ dlg.refreshPlan=async()=>{
+  if(busy)return;
+  busy=true;ready=false;get('refresh').disabled=true;get('cloud').textContent='Reading Cloud…';paint();
+  try{
+   const result=await cloudFetch(AbortSignal.timeout(10000)),p=result?.payload;
+   if(!Array.isArray(p?.pending)||!Array.isArray(p.store)||!Array.isArray(p.cutting))throw Error();
+   rows=registerRows(p);orders=purchaseOrders(p.pending);
+   const old=val('wo');get('wo').replaceChildren(new Option('Select pending WO ('+orders.active.length+')',''),...orders.active.map(o=>new Option(o.label,o.k)));
+   if(orders.active.some(o=>o.k===old))get('wo').value=old;
+   ready=true;get('cloud').textContent='Live Cloud · '+new Date().toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata'})+' IST';
+  }catch(_){get('cloud').textContent='Cloud unavailable. Refresh to try again.';}
+  finally{busy=false;get('refresh').disabled=false;paint();}
+ };
+ get('close').onclick=()=>dlg.close();get('refresh').onclick=dlg.refreshPlan;get('query').oninput=paint;get('wo').onchange=paintWO;
+ get('demand').onsubmit=e=>{
+  e.preventDefault();const o=ord(),p=purchasePair(val('dq'),val('dw')),m=purchaseNum(val('dm'));
+  if(!ready||!o||!p||m===null){msg('Select a live pending WO and enter valid quality, width and metres.');return;}
+  const old=saved.wo[o.k],lines={...(old?.sig===o.sig?old.lines:{})};
+  if(m===0)delete lines[p.id];else lines[p.id]={q:p.q,w:p.w,m};
+  if(persist({...saved,wo:{...saved.wo,[o.k]:{sig:o.sig,lines,complete:false}}})){msg('WO line saved on this browser. Confirm after adding all required cloth.');paint();}
+ };
+ get('confirmed').onclick=()=>{
+  const o=ord(),r=o&&saved.wo[o.k];if(!ready||!o||r?.sig!==o.sig||!Object.keys(r.lines||{}).length)return;
+  if(persist({...saved,wo:{...saved.wo,[o.k]:{...r,complete:true}}})){msg('WO cloth review confirmed.');paint();}
+ };
+ get('settings').onsubmit=e=>{
+  e.preventDefault();const p=purchasePair(val('sq'),val('sw')),min=purchaseNum(val('sm')),incoming=purchaseNum(val('si')),ref=S(val('sr'));
+  if(!p||min===null||incoming===null||(incoming>0&&!ref)){msg('Enter width, minimum and incoming metres. Positive incoming needs a PO reference.');return;}
+  if(persist({...saved,cfg:{...saved.cfg,[p.id]:{q:p.q,w:p.w,min,incoming,ref}}})){msg('Minimum and incoming saved on this browser.');paint();}
+ };
+ get('rows').onclick=e=>{
+  const target=e.target.closest('[data-pp-i]'),x=target&&model?.rows[Number(target.dataset.ppI)];if(!x)return;
+  get('settings').closest('details').open=true;
+  for(const [k,v] of Object.entries({sq:x.q,sw:x.w,sm:x.min??'',si:x.incoming,sr:x.ref}))get(k).value=v;
+  get('sq').focus();
+ };
+ dlg.showModal();void dlg.refreshPlan();
 }
 
 function openFullStockRegister(){
@@ -712,7 +860,7 @@ function setup(){
   const panel=document.createElement('div');panel.className='cfmSrlSheetBar';
   panel.innerHTML='<div><strong>A4 Label Sheet</strong> <span class="cfmSrlSelectedCount" aria-live="polite"></span><small class="cfmSrlSelectedNames"></small></div>';
   panel.append(button('Print A4 Labels','btn btn-primary',()=>{if(selected.size)showLabel([...selected.values()]);}),button('Clear selection','btn',()=>{selected.clear();updateSelection();}));
-  if(key==='store'){bar.append(button('Stock Register / Print','btn btn-primary',openFullStockRegister));mountStockRegister(v,bar);mountAllSRL(v,list);}else bar.after(panel);
+  if(key==='store'){bar.append(button('Stock Register / Print','btn btn-primary',openFullStockRegister));bar.append(button('Next Purchase Plan','btn btn-primary',openPurchasePlan));mountStockRegister(v,bar);mountAllSRL(v,list);}else bar.after(panel);
   if(key==='srltracker'){
    const nav=document.createElement('div');nav.className='card-actions';
    nav.append(button('Back to Store','btn',()=>showView('store')));head.append(nav);
