@@ -486,7 +486,7 @@ function buildStockMatrix(rows){
 
 
 /* Planning only: stock and cut progress are live; confirmed demand and minimums are separate. */
-const purchaseKey='cfm-next-purchase-plan-v1';
+const purchaseKey='cfm-next-purchase-plan-v1', purchaseMinimum=50;
 const purchaseWO=x=>{const m=norm(x).match(/^(?:CFM[- ]?)?0*([1-9]\d{0,7})$/);return m?m[1]:'';};
 const purchaseQuality=x=>{
  const c=norm(x);if(!c||c==='—'||c==='UNKNOWN CLOTH')return '';
@@ -519,7 +519,7 @@ function purchaseOrders(rows){
 }
 function purchaseModel(rows,orders,saved){
  const groups=new Map();
- const make=p=>{if(!groups.has(p.id))groups.set(p.id,{...p,avail:0,estimated:0,verify:0,need:0,wo:[],min:null,incoming:0,ref:''});return groups.get(p.id);};
+ const make=p=>{if(!groups.has(p.id))groups.set(p.id,{...p,avail:0,estimated:0,verify:0,need:0,wo:[],min:purchaseMinimum,incoming:0,ref:''});return groups.get(p.id);};
  let unclassified=0;
  for(const r of rows){
   const p=purchasePair(r.planningCode||r.clothCode||r.cloth||r.code,r.width);
@@ -532,7 +532,7 @@ function purchaseModel(rows,orders,saved){
  }
  for(const cfg of Object.values(saved.cfg)){
   const p=purchasePair(cfg.q,cfg.w);if(!p)continue;
-  const g=make(p);g.min=purchaseNum(cfg.min);g.incoming=purchaseNum(cfg.incoming)??0;g.ref=S(cfg.ref);
+  const g=make(p);g.incoming=purchaseNum(cfg.incoming)??0;g.ref=S(cfg.ref);
  }
  const missing=[];
  for(const o of orders.active){
@@ -547,7 +547,7 @@ function purchaseModel(rows,orders,saved){
  }
  const globalReview=missing.length>0||orders.bad.length>0||unclassified>0;
  for(const g of groups.values()){
-  g.buy=g.min===null?null:Math.max(0,Math.ceil((g.need+g.min-g.avail-g.incoming)*100-1e-8)/100);
+  g.buy=Math.max(0,Math.ceil((g.need+g.min-g.avail-g.incoming)*100-1e-8)/100);
   g.review=globalReview||g.verify>0||g.estimated>0||g.incoming>0;
  }
  return {rows:[...groups.values()].sort((a,b)=>(b.buy??-1)-(a.buy??-1)||a.q.localeCompare(b.q,undefined,{numeric:true})||Number(a.w)-Number(b.w)),missing,unclassified};
@@ -559,14 +559,14 @@ function openPurchasePlan(){
  dlg.style.cssText='width:min(96vw,1040px);box-sizing:border-box;max-height:90dvh;overflow:auto;border:1px solid #bfccd8;border-radius:14px;padding:14px;color:#15334b;background:#fff';
  dlg.innerHTML='<style>#cfmNextPurchasePlan .cpp-form{display:flex;flex-wrap:wrap;align-items:end;gap:8px;padding:8px}#cfmNextPurchasePlan label{display:grid;gap:3px;font-size:12px;font-weight:600}#cfmNextPurchasePlan input,#cfmNextPurchasePlan select{box-sizing:border-box;max-width:min(260px,79vw);min-height:34px}#cfmNextPurchasePlan td,#cfmNextPurchasePlan th{padding:6px;border-bottom:1px solid #d4e0ea;text-align:left}#cfmNextPurchasePlan small{display:block;color:#52637a}#cfmNextPurchasePlan summary{cursor:pointer;padding:8px;font-weight:700}</style>'+
  '<div style="display:flex;gap:8px;align-items:center;justify-content:space-between"><h2 style="margin:0">Next Purchase Plan</h2><button type="button" class="btn" data-pp="close">Close</button></div>'+
- '<p>Suggest purchase by cloth quality + roll width: pending cutting need + minimum stock − usable stock − confirmed incoming (minimum 0).</p>'+
+ '<p>Suggest purchase by cloth quality + roll width: pending cutting need + 50 m minimum stock − usable stock − confirmed incoming (minimum 0).</p>'+
  '<p><small>Only stock and pending Work Orders come from Cloud. Planning entries stay on this browser. No stock changes and no order is placed. Verify roll balance, exact cloth grade and supplier delivery before ordering.</small></p>'+
  '<button type="button" class="btn" data-pp="refresh">Refresh Cloud Stock &amp; WO</button> <span data-pp="cloud" role="status"></span><p data-pp="review" role="status"></p><p data-pp="message" role="status"></p>'+
  '<details><summary>1. Pending WO: enter remaining cloth need</summary><form class="cpp-form" data-pp="demand"><label>Work Order<select data-pp="wo" required><option value="">Select WO</option></select></label><label>Quality / Cloth Code<input required maxlength="80" list="cfmPurchaseQualities" data-pp="dq"></label><label>Roll width (in)<input required type="number" min="0.01" max="300" step="0.01" data-pp="dw"></label><label>Remaining running m<input required type="number" min="0" max="9999999" step="0.01" data-pp="dm"></label><button class="btn">Save WO line</button></form>'+
  '<small>Enter remaining running metres only, not piece count or total order fabric. Enter 0 to remove a line. Add all qualities/widths separately, then confirm this WO is fully reviewed. Cutting progress changes require rechecking its saved metres.</small><p data-pp="wo-lines"></p><button class="btn" type="button" data-pp="confirmed">Confirm all cloth lines for this WO</button></details>'+
- '<details><summary>2. Minimum stock &amp; incoming supplier order</summary><form class="cpp-form" data-pp="settings"><label>Quality / Cloth Code<input required maxlength="80" list="cfmPurchaseQualities" data-pp="sq"></label><label>Roll width (in)<input required type="number" min="0.01" max="300" step="0.01" data-pp="sw"></label><label>Minimum (m)<input required type="number" min="0" max="9999999" step="0.01" data-pp="sm"></label><label>Confirmed to arrive in time (m)<input required type="number" min="0" max="9999999" step="0.01" value="0" data-pp="si"></label><label>Pending PO reference(s)<input maxlength="120" data-pp="sr"></label><button class="btn">Save plan row</button></form><small>Enter 0 only if no minimum or confirmed incoming applies. Count open, unreceived metres only; reduce this amount when a roll is received or delivery slips. Tap Edit on a row to update it.</small></details>'+
+ '<details><summary>2. Incoming supplier order</summary><form class="cpp-form" data-pp="settings"><label>Quality / Cloth Code<input required maxlength="80" list="cfmPurchaseQualities" data-pp="sq"></label><label>Roll width (in)<input required type="number" min="0.01" max="300" step="0.01" data-pp="sw"></label><label>Minimum per quality + width (m)<input type="number" value="50" readonly aria-label="Fixed minimum stock in metres"></label><label>Confirmed to arrive in time (m)<input required type="number" min="0" max="9999999" step="0.01" value="0" data-pp="si"></label><label>Pending PO reference(s)<input maxlength="120" data-pp="sr"></label><button class="btn">Save plan row</button></form><small>Minimum is 50 m for every quality + width. Enter 0 if no confirmed incoming applies. Count open, unreceived metres only; reduce this amount when a roll is received or delivery slips. Tap Edit on a row to update it.</small></details>'+
  '<datalist id="cfmPurchaseQualities" data-pp="qualities"></datalist><label style="margin:10px 0">Search quality or width<input type="search" data-pp="query"></label>'+
- '<div style="overflow:auto"><table style="border-collapse:collapse;min-width:690px;width:100%;font-size:13px"><thead><tr><th>Quality / Width</th><th>Usable m</th><th>Pending WO m</th><th>Min m</th><th>Incoming m</th><th>Suggested order m</th><th>Settings</th></tr></thead><tbody data-pp="rows"></tbody></table></div>';
+ '<div style="overflow:auto"><table style="border-collapse:collapse;min-width:690px;width:100%;font-size:13px"><thead><tr><th>Quality / Width</th><th>Usable m</th><th>Pending WO m</th><th>Min m</th><th>Incoming m</th><th>Suggested order m</th><th>Incoming settings</th></tr></thead><tbody data-pp="rows"></tbody></table></div>';
  document.body.append(dlg);
  const get=k=>dlg.querySelector('[data-pp="'+k+'"]'), val=k=>get(k).value;
  const blank=()=>({cfg:{},wo:{}});
@@ -589,7 +589,7 @@ function openPurchasePlan(){
   const {missing,unclassified}=model;
   get('review').textContent=(missing.length?missing.length+' pending WO need review: '+missing.slice(0,12).map(x=>'CFM-'+x.k+(x.stale?' (changed)':'')).join(', ')+(missing.length>12?' …':'')+'. Suggestions cover known metres only. ':'All listed pending WO cloth lines reviewed on this browser. ')+(orders.bad.length?orders.bad.length+' WO records excluded for review. ':'')+(unclassified?unclassified+' available rolls missing cloth or width. ':'')+'Estimated stock and confirmed incoming can make suggestions provisional.';
   const q=norm(val('query'));const matches=model.rows.filter(x=>norm(x.q+' '+x.w).includes(q));
-  get('rows').innerHTML=matches.map(x=>'<tr><td><b>'+esc(x.q)+'</b><small>'+esc(x.w)+'″</small></td><td>'+f(x.avail)+(x.estimated?'<small>'+f(x.estimated)+' estimated</small>':'')+(x.verify?'<small>'+x.verify+' roll(s) excluded</small>':'')+'</td><td>'+f(x.need)+(x.wo.length?'<small>WO '+esc(x.wo.join(', '))+'</small>':'')+'</td><td>'+(x.min===null?'Not set':f(x.min))+'</td><td>'+f(x.incoming)+(x.ref?'<small>'+esc(x.ref)+'</small>':'')+'</td><td>'+(x.buy===null?'Set minimum':'<b>'+f(x.buy)+'</b>'+(x.review?'<small>Provisional</small>':''))+'</td><td><button type="button" class="btn btn-sm" data-pp-i="'+model.rows.indexOf(x)+'">Edit</button></td></tr>').join('')||'<tr><td colspan="7">No matching plan rows.</td></tr>';
+  get('rows').innerHTML=matches.map(x=>'<tr><td><b>'+esc(x.q)+'</b><small>'+esc(x.w)+'″</small></td><td>'+f(x.avail)+(x.estimated?'<small>'+f(x.estimated)+' estimated</small>':'')+(x.verify?'<small>'+x.verify+' roll(s) excluded</small>':'')+'</td><td>'+f(x.need)+(x.wo.length?'<small>WO '+esc(x.wo.join(', '))+'</small>':'')+'</td><td>'+f(x.min)+'</td><td>'+f(x.incoming)+(x.ref?'<small>'+esc(x.ref)+'</small>':'')+'</td><td>'+'<b>'+f(x.buy)+'</b>'+(x.review?'<small>Provisional</small>':'')+'</td><td><button type="button" class="btn btn-sm" data-pp-i="'+model.rows.indexOf(x)+'">Edit</button></td></tr>').join('')||'<tr><td colspan="7">No matching plan rows.</td></tr>';
   get('qualities').replaceChildren(...[...new Set(model.rows.map(x=>x.q))].map(q=>new Option(q,q)));
   paintWO();
  }
@@ -619,14 +619,14 @@ function openPurchasePlan(){
   if(persist({...saved,wo:{...saved.wo,[o.k]:{...r,complete:true}}})){msg('WO cloth review confirmed.');paint();}
  };
  get('settings').onsubmit=e=>{
-  e.preventDefault();const p=purchasePair(val('sq'),val('sw')),min=purchaseNum(val('sm')),incoming=purchaseNum(val('si')),ref=S(val('sr'));
-  if(!p||min===null||incoming===null||(incoming>0&&!ref)){msg('Enter width, minimum and incoming metres. Positive incoming needs a PO reference.');return;}
-  if(persist({...saved,cfg:{...saved.cfg,[p.id]:{q:p.q,w:p.w,min,incoming,ref}}})){msg('Minimum and incoming saved on this browser.');paint();}
+  e.preventDefault();const p=purchasePair(val('sq'),val('sw')),incoming=purchaseNum(val('si')),ref=S(val('sr'));
+  if(!p||incoming===null||(incoming>0&&!ref)){msg('Enter cloth quality, width and incoming metres. Positive incoming needs a PO reference.');return;}
+  if(persist({...saved,cfg:{...saved.cfg,[p.id]:{...saved.cfg[p.id],q:p.q,w:p.w,incoming,ref}}})){msg('Incoming saved on this browser. Minimum stays 50 m.');paint();}
  };
  get('rows').onclick=e=>{
   const target=e.target.closest('[data-pp-i]'),x=target&&model?.rows[Number(target.dataset.ppI)];if(!x)return;
   get('settings').closest('details').open=true;
-  for(const [k,v] of Object.entries({sq:x.q,sw:x.w,sm:x.min??'',si:x.incoming,sr:x.ref}))get(k).value=v;
+  for(const [k,v] of Object.entries({sq:x.q,sw:x.w,si:x.incoming,sr:x.ref}))get(k).value=v;
   get('sq').focus();
  };
  dlg.showModal();void dlg.refreshPlan();
