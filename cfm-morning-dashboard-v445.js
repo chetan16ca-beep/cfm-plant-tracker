@@ -70,9 +70,11 @@ function collectDailyWork(records,orders,date){
 }
 
 const dashStages=[['Cutting','CUTTING'],['Stitching','STITCHING'],['Thread Cutting','THREAD CUTTING'],['Gun Finish','GUN'],['Packing','PACKING']];
-const noPersonWO='__PERSON_ONLY__', manualProcess='GENERAL WORK';
+const noPersonWO='__PERSON_ONLY__', manualProcess='GENERAL WORK',materialStage='MATERIAL CHECK';
+const personStages=[...dashStages,['Material Check',materialStage]];
+const remarkMax=200;
 function personStage(p){
- const v=N(p);if(v.includes('THREAD'))return 'Thread Cutting';
+ const v=N(p);if(v===materialStage)return 'Material Check';if(v.includes('THREAD'))return 'Thread Cutting';
  if(v.includes('GUN')||v==='FINISHING')return 'Gun Finish';
  if(v==='PACKING'||v==='FINAL PACKING')return 'Packing';
  if(v==='CUTTING')return 'Cutting';if(v==='STITCHING')return 'Stitching';
@@ -112,19 +114,23 @@ function canCountHandoff(w,stage,op,ops){
 const employeeRecordKey=r=>N(r.process)+'|'+N(r.subDepartment);
 function verifyDashboardPerson(record,payload){
  const reject=msg=>{const e=new Error(msg);e.code='CFM_ENTRY_CHECK';throw e};
+ const material=record.process===materialStage, hasQty=record.doneQty!=='';
+ if(T(record.remark).length>remarkMax)reject('Remark must be 200 characters or fewer.');
+ if(material&&record.cfmPlanCountV1===true)reject('Material Check is a separate log, not Auto Plan.');
+ if(material&&!hasQty&&!T(record.remark))reject('Enter checked quantity or a remark for Material Check.');
  if(!employeeChoices(payload).includes(record.person))reject('Employee list changed. Refresh Dashboard.');
  if(!/^\d{4}-\d{2}-\d{2}$/.test(record.date)||record.date>plantWorkDay())reject('Select a valid work date.');
  if(!record.workNo){
   if(record.cfmPlanCountV1===true||record.manualPersonWork!==true||T(record.poNo)||record.givenQty!==''||record.pendingQty!==''||T(record.subDepartment))reject('Check the No Work Order entry.');
-  if(record.process!==manualProcess&&!dashStages.some(x=>x[1]===record.process))reject('Select a valid stage.');
+  if(record.process!==manualProcess&&!personStages.some(x=>x[1]===record.process))reject('Select a valid stage.');
   if(!T(record.description)||T(record.description).length>160)reject('Enter the work done, up to 160 characters.');
-  if(!Number.isSafeInteger(record.doneQty)||record.doneQty<1)reject('Enter a whole Done Qty of 1 or more.');
+  if((!material||hasQty)&&(!Number.isSafeInteger(record.doneQty)||record.doneQty<1))reject('Enter a whole Done Qty of 1 or more.');
   return;
  }
  const w=employeeOrders(payload).find(x=>T(x.workNo)===record.workNo);
  if(!w)reject('Work Order is closed, duplicated or no longer available. Refresh Dashboard.');
  if(Number(w.orderQty)!==record.givenQty||savedPO(w)!==record.poNo)reject('Order Qty or PO changed. Refresh Dashboard and check the Work Order.');
- if(!dashStages.some(x=>x[1]===record.process))reject('Select a valid stage.');
+ if(!personStages.some(x=>x[1]===record.process))reject('Select a valid stage.');
  if(record.process==='STITCHING'){
   const ops=dashboardStitchOptions(w);
   if(record.cfmManualStitchV1===true){
@@ -133,7 +139,8 @@ function verifyDashboardPerson(record,payload){
  }else if(record.subDepartment)reject('Select the correct stage.');
  if(record.cfmPlanCountV1===true&&!canCountHandoff(w,record.process,record.subDepartment,dashboardStitchOptions(w)))reject('Only complete pieces at this stage can enter Auto Plan.');
  const q=record.doneQty;
- if(!Number.isSafeInteger(q)||q<1||q>Number(w.orderQty))reject('Done Qty must be between 1 and '+w.orderQty+'.');
+ if((!material||hasQty)&&(!Number.isSafeInteger(q)||q<1||q>Number(w.orderQty)))reject('Done Qty must be between 1 and '+w.orderQty+'.');
+ if(material)return; // Rechecks are allowed; they cannot count toward production.
  // Avoid inflating totals: compare verified person logs for this WO and exact
  // operation. Never add separate stage handovers or inferred plan amounts.
  const prev=A(payload.departmentWork).filter(r=>r?.reportOnly===true&&key(r.workNo)===key(record.workNo)&&employeeRecordKey(r)===employeeRecordKey(record))
@@ -148,7 +155,7 @@ function dashboardPersonRows(recs,orders,date){
   if(r.cfmDailyEntryId){if(ids.has(r.cfmDailyEntryId))continue;ids.add(r.cfmDailyEntryId)}
   const k=key(r.workNo),w=byWO.get(k),validQty=r.doneQty!==null&&r.doneQty!==undefined&&T(r.doneQty)!==''&&Number.isSafeInteger(Number(r.doneQty))&&Number(r.doneQty)>=0;
   out.push({wo:T(w?.workNo)||T(r.workNo),po:T(r.poNo)||savedPO(w),poConflict:byWO.has(k)&&!w,loggedAt:T(r.updatedAt),
-   worker:T(r.person),department:personStage(r.process||r.department),task:[T(r.subDepartment),T(r.description)].filter(Boolean).join(' · '),qty:validQty?Number(r.doneQty):'—'});
+   remark:T(r.remark),worker:T(r.person),department:personStage(r.process||r.department),task:[T(r.subDepartment),T(r.description)].filter(Boolean).join(' · '),qty:validQty?Number(r.doneQty):'—'});
  }
  return out.sort((a,b)=>b.loggedAt.localeCompare(a.loggedAt));
 }
@@ -201,6 +208,10 @@ function syncEmployeeForm(){
  op.disabled=locked||!ops.length;
  const manualSelected=press&&op.value===manualStitchChoice;
  $('cfmEmpManualWrap').hidden=!manualSelected;custom.disabled=locked||!manualSelected;
+ const remark=$('cfmEmpRemark'),isCheck=proc===materialStage;
+ remark.disabled=locked||!proc;qty.required=!isCheck;
+ $('cfmEmpQtyLabel').textContent=isCheck?'4. Checked Qty (optional)':'4. Done Qty';
+ $('cfmEmpCheckHelp').hidden=!isCheck;
  const handoff=$('cfmEmpHandoff'),canCount=canCountHandoff(w,proc,op.value,ops);
  $('cfmEmpHandoffWrap').hidden=!canCount;handoff.disabled=locked||!canCount;if(!canCount)handoff.checked=false;
  $('cfmEmpActivityWrap').hidden=!manual;
@@ -223,6 +234,7 @@ function mountEmployeeEntry(section){
  #cfmEmpEntry .cfmEmpFields{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
  #cfmEmpEntry .cfmEmpFields select,#cfmEmpEntry .cfmEmpFields input{width:100%;min-width:0}#cfmEmpEntry #cfmEmpActivityWrap{grid-column:span 2}
  #cfmEmpEntry #cfmEmpWoWrap{grid-column:span 2}
+ #cfmEmpEntry #cfmEmpRemarkWrap,#cfmEmpEntry #cfmEmpCheckHelp{grid-column:1/-1}
  #cfmEmpEntry #cfmEmpOrder{grid-column:1/-1;margin:0;padding:9px 11px;border:1px solid #c9ddd2;border-radius:8px;background:#fff;color:#183f34;font:600 12px/1.55 system-ui;white-space:pre-wrap;overflow-wrap:anywhere}
  #cfmEmpEntry #cfmEmpOrder[hidden]{display:none}
  #cfmEmpEntry #cfmEmpOrder::first-line{font-weight:750}
@@ -233,11 +245,13 @@ function mountEmployeeEntry(section){
  <label id="cfmEmpPersonWrap">1. Employee<select id="cfmEmpPerson" required><option value="">Select employee</option></select></label>
  <label id="cfmEmpWoWrap">2. Work Order<select id="cfmEmpWO" required><option value="">Select Work Order</option></select></label>
  <p id="cfmEmpOrder" role="status" aria-live="polite" hidden></p>
- <label>3. Stage<select id="cfmEmpStage" required><option value="">Select stage</option><option value="CUTTING">Cutting</option><option value="STITCHING">Stitching</option><optgroup label="Packing • 3 stages"><option value="THREAD CUTTING">Thread Cutting</option><option value="GUN">Gun Finish</option><option value="PACKING">Packing</option></optgroup><option id="cfmEmpGeneral" value="GENERAL WORK" disabled>General Work</option></select></label>
+ <label>3. Stage<select id="cfmEmpStage" required><option value="">Select stage</option><option value="CUTTING">Cutting</option><option value="STITCHING">Stitching</option><option value="MATERIAL CHECK">Material Check</option><optgroup label="Packing • 3 stages"><option value="THREAD CUTTING">Thread Cutting</option><option value="GUN">Gun Finish</option><option value="PACKING">Packing</option></optgroup><option id="cfmEmpGeneral" value="GENERAL WORK" disabled>General Work</option></select></label>
  <label id="cfmEmpSubWrap" hidden>Stitching step<select id="cfmEmpSub" required></select></label>
  <label id="cfmEmpManualWrap" hidden>Manual Filter Press step<input id="cfmEmpManualStep" placeholder="Enter stitching step" maxlength="64" required disabled></label>
  <label id="cfmEmpActivityWrap" hidden>Work done<input id="cfmEmpActivity" placeholder="e.g. packing cartons prepared" maxlength="160" required disabled></label>
- <label>4. Done Qty<input id="cfmEmpQty" type="number" inputmode="numeric" min="1" step="1" required></label>
+ <label><span id="cfmEmpQtyLabel">4. Done Qty</span><input id="cfmEmpQty" type="number" inputmode="numeric" min="1" step="1" required></label>
+ <label id="cfmEmpRemarkWrap">5. Remark (optional)<input id="cfmEmpRemark" maxlength="200" placeholder="e.g. Cloth checked, width mismatch"></label>
+ <p id="cfmEmpCheckHelp" hidden>Enter checked quantity or a remark. Material Check does not update production totals.</p>
  </div>
  <label id="cfmEmpHandoffWrap" hidden><input type="checkbox" id="cfmEmpHandoff" disabled> Count in Auto Plan (full pieces completed, not parts or a repeat entry)</label><p>Uses the selected work date. This does not change stock or dispatch.</p>
  <button id="cfmEmpSave" type="submit" disabled>Save Person Work</button><div id="cfmEmpResult" role="status" aria-live="polite"></div>
@@ -246,24 +260,24 @@ function mountEmployeeEntry(section){
  const person=$('cfmEmpPerson'),wo=$('cfmEmpWO'),stage=$('cfmEmpStage'),op=$('cfmEmpSub'),qty=$('cfmEmpQty'),date=$('cfmPersonDashboardDate');
  const result=$('cfmEmpResult');
  const clearQty=()=>{qty.value='';$('cfmEmpHandoff').checked=false;result.textContent='';syncEmployeeForm()};
- const activity=$('cfmEmpActivity');
- person.onchange=()=>{wo.value='';stage.value='';activity.value='';clearQty()};
- wo.onchange=()=>{stage.value='';activity.value='';clearQty()};
+ const activity=$('cfmEmpActivity'),remark=$('cfmEmpRemark');
+ person.onchange=()=>{wo.value='';stage.value='';activity.value='';remark.value='';clearQty()};
+ wo.onchange=()=>{stage.value='';activity.value='';remark.value='';clearQty()};
  const custom=$('cfmEmpManualStep');custom.oninput=syncEmployeeForm;
- stage.onchange=clearQty;op.onchange=()=>{custom.value='';clearQty()};
+ stage.onchange=()=>{remark.value='';clearQty()};op.onchange=()=>{custom.value='';clearQty()};
  $('cfmEmpForm').onsubmit=async e=>{
   e.preventDefault();if(employeeSaving)return;
   if(!employeeDraft){
-   const {w,manual,proc,ops,press}=employeeFormData(),q=Number(qty.value),selectedDate=date.value;
+   const {w,manual,proc,ops,press}=employeeFormData(),q=proc===materialStage&&!T(qty.value)?'':Number(qty.value),selectedDate=date.value;
    const manualStep=press&&op.value===manualStitchChoice;
    if(manualStep&&!validManualStitch(manualStitchName(custom.value))){result.textContent='Enter a valid manual stitching step (up to 64 characters).';return}
-   if((!w&&!manual)||!person.value||!proc||(ops.length&&!op.value)||(manual&&!T(activity.value))||!Number.isSafeInteger(q)||q<1||(w&&q>Number(w.orderQty))||!selectedDate||selectedDate>plantWorkDay()){result.textContent='Check employee, Work Order or manual activity, stage, date and Done Qty.';return}
+   if((!w&&!manual)||!person.value||!proc||(ops.length&&!op.value)||(manual&&!T(activity.value))||(q!==''&&(!Number.isSafeInteger(q)||q<1||(w&&q>Number(w.orderQty))))||!selectedDate||selectedDate>plantWorkDay()){result.textContent='Check employee, Work Order or manual activity, stage, date and Done Qty.';return}
    const rec={cfmDailyEntryId:'CFM-DW-'+(crypto.randomUUID?.()||Date.now()+'-'+Math.random().toString(36).slice(2)),employeeDashboardV1:true,reportOnly:true,manualPersonWork:manual,
     ...($('cfmEmpHandoff').checked&&canCountHandoff(w,proc,op.value,ops)?{cfmPlanCountV1:true}:{}),
     ...(manualStep?{cfmManualStitchV1:true}:{}),
     date:selectedDate,process:proc,subDepartment:manualStep?manualStitchName(custom.value):ops.length?op.value:'',person:person.value,workNo:T(w?.workNo),poNo:savedPO(w),
-    party:T(w?.party),description:manual?T(activity.value):T(w?.description)||personStage(proc),description2:T(w?.description2),shift:'GENERAL',
-    givenQty:w?Number(w.orderQty):'',doneQty:q,pendingQty:w?Number(w.orderQty)-q:'',updatedAt:new Date().toISOString()};
+    party:T(w?.party),description:manual?T(activity.value):T(w?.description)||personStage(proc),description2:T(w?.description2),remark:T(remark.value),shift:'GENERAL',
+    givenQty:w?Number(w.orderQty):'',doneQty:q,pendingQty:w&&proc!==materialStage?Number(w.orderQty)-q:'',updatedAt:new Date().toISOString()};
    try{verifyDashboardPerson(rec,employeeSnapshot)}catch(err){result.textContent=err.message;return}
    employeeDraft=rec;
   }
@@ -276,7 +290,7 @@ function mountEmployeeEntry(section){
    // reading Cloud, before each compare-and-swap attempt.
    await send(rec,verifyDashboardPerson);
    if(personSource){personSource.people=[...A(personSource.people).filter(r=>r?.cfmDailyEntryId!==rec.cfmDailyEntryId),rec];paintDailyPeople()}
-   employeeDraft=null;qty.value='';activity.value='';$('cfmEmpHandoff').checked=false;result.textContent=(rec.cfmPlanCountV1?'Saved for Auto Plan · ':'Saved · ')+rec.person+' · '+(rec.workNo||'No Work Order')+' · '+(rec.subDepartment||personStage(rec.process))+' · '+rec.doneQty;
+   employeeDraft=null;qty.value='';activity.value='';remark.value='';$('cfmEmpHandoff').checked=false;result.textContent=(rec.cfmPlanCountV1?'Saved for Auto Plan · ':'Saved · ')+rec.person+' · '+(rec.workNo||'No Work Order')+' · '+(rec.subDepartment||personStage(rec.process))+(rec.doneQty===''?'':' · '+rec.doneQty);
    void refresh();
   }catch(err){
    if(err?.code==='CFM_ENTRY_CHECK')employeeDraft=null;
@@ -301,7 +315,7 @@ function employeePrintLabel(r){
 function personPrintHTML(shown,date,department,logo=''){
  const entries=shown.map(r=>({r,name:T(r.worker)})).sort((a,b)=>Number(!a.name)-Number(!b.name)||N(a.name).localeCompare(N(b.name)));
  const missing=entries.filter(x=>!x.name).length;
- const body=entries.map(({r,name})=>'<tr'+(name?'':' class="unassigned"')+'><td class="worker">'+E(name||'Not recorded')+'</td><td>'+E(r.department)+'</td><td>'+E(r.task||'—')+'</td><td>'+E(r.wo||'No Work Order')+'</td><td>'+E(r.wo?employeePrintLabel(r):'')+'</td><td class="qty">'+E(r.qty)+'</td></tr>').join('');
+ const body=entries.map(({r,name})=>'<tr'+(name?'':' class="unassigned"')+'><td class="worker">'+E(name||'Not recorded')+'</td><td>'+E(r.department)+'</td><td>'+E(r.task||'—')+(r.remark?'<br><b>Remark:</b> '+E(r.remark):'')+'</td><td>'+E(r.wo||'No Work Order')+'</td><td>'+E(r.wo?employeePrintLabel(r):'')+'</td><td class="qty">'+E(r.qty)+'</td></tr>').join('');
  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CFM Daily Person Work · ${E(date)}</title><style>
  @page{size:A4 portrait;margin:10mm}*{box-sizing:border-box}body{font:10.5px/1.28 Arial,sans-serif;color:#192d25;margin:0}header{border-bottom:1.5px solid #254936;display:flex;align-items:center;gap:11px;padding:0 0 6px;margin:0 0 7px}
  img{width:66px;height:40px;object-fit:contain;background:#fff}.company{font-size:10px;font-weight:700;letter-spacing:.02em}h1{font-size:18px;margin:2px 0}
@@ -337,7 +351,7 @@ function paintDailyPeople(){
  const shown=getPersonReportRows(date.value,selected),named=shown.filter(r=>r.worker).length;
  print.disabled=shown.length===0;
  status.textContent=shown.length?named+' with employee name · '+(shown.length-named)+' without a saved name':(date.value?(personError?'No person logs found; daily plans are temporarily unavailable.':'No completed work saved for this date'+(selected?' in '+selected:'')+'.'):'Select a work date.');
- rows.innerHTML=(personAll?shown:shown.slice(0,5)).map(r=>'<tr><td><b>'+E(r.worker||'Not recorded')+'</b></td><td>'+E(r.department)+'</td><td><b>'+E(r.wo||'No Work Order')+'</b>'+(r.wo?'<small>PO: '+E(employeePrintLabel(r))+'</small>':'')+(r.task?'<small>'+E(r.task)+'</small>':'')+'</td><td><b>'+E(r.qty)+'</b></td></tr>').join('');
+ rows.innerHTML=(personAll?shown:shown.slice(0,5)).map(r=>'<tr><td><b>'+E(r.worker||'Not recorded')+'</b></td><td>'+E(r.department)+'</td><td><b>'+E(r.wo||'No Work Order')+'</b>'+(r.wo?'<small>PO: '+E(employeePrintLabel(r))+'</small>':'')+(r.task?'<small>'+E(r.task)+'</small>':'')+(r.remark?'<small><b>Remark:</b> '+E(r.remark)+'</small>':'')+'</td><td><b>'+E(r.qty)+'</b></td></tr>').join('');
  more.hidden=shown.length<=5;more.textContent=personAll?'Show first 5':'Show all '+shown.length;
 }
 function mountDailyPeople(root){
@@ -370,7 +384,7 @@ function mountDailyPeople(root){
  (root.querySelector('[data-cfm-pane="work"]')||root).append(section);
  const date=$('cfmPersonDashboardDate'),dep=$('cfmPersonDashboardDept');
  date.max=date.value=plantWorkDay();
- for(const name of new Set([...dashStages.map(x=>x[0]),...Object.values(personDeptNames).map(personStage),'General Work','OTHER / NO DEPARTMENT']))dep.add(new Option(name,name));
+ for(const name of new Set([...personStages.map(x=>x[0]),...Object.values(personDeptNames).map(personStage),'General Work','OTHER / NO DEPARTMENT']))dep.add(new Option(name,name));
  for(const control of [date,dep])control.addEventListener('change',()=>{personAll=false;paintDailyPeople()});
  $('cfmPersonDashboardMore').onclick=()=>{personAll=!personAll;paintDailyPeople()};
  $('cfmPersonDashboardPrint').onclick=openPersonDailyPrint;
