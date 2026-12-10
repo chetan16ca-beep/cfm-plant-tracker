@@ -134,6 +134,7 @@ function usesSharedStitching(w,ops=employeeStitchOps(w)){
 function dashboardStitchOptions(w){
  const ops=employeeStitchOps(w);
  if(usesSharedStitching(w,ops))return [...stitchingChecklistSteps,completedHandoff];
+ if(w&&!ops.length&&personProductGroup(w)==='CF')return ['Complete CF Bag — One Stitching Person'];
  return isFilterPressOrder(w)?[...new Set([...pressSteps,...ops,completedHandoff])]:ops.length>1?[...ops,completedHandoff]:ops;
 }
 function manualStitchName(value){return T(value).replace(/\s+/g,' ');}
@@ -209,6 +210,76 @@ function personOrderPreview(order,manual){
   (targets.length?'\nCutting Target (in): '+targets.map(row=>row.part+' '+row.lengthIn+' × '+row.widthIn).join('  ·  '):'');
 }
 let employeeSnapshot=null,employeeDraft=null,employeeSaving=false,employeeFormSignature='';
+
+const personProducts=[
+ ['CF','CF Bag'],['FBD','FBD'],['JET','Jet Mill / JM Finger / Micronizer'],
+ ['FILTER PRESS','Filter Press'],['RNF','RNF'],['SNF','SNF'],
+ ['ANFD','ANF / ANFD'],['SPARKLER','Sparkler Filter Cloth'],['OTHER','Other']
+];
+let personProductPicked='',personProductSignature='';
+function personProductGroup(w){
+ const typed=N(w?.actualProductType),name=[w?.description,w?.description2,w?.product,w?.productName].map(N).join(' ');
+ const codes=[w?.itemCode,w?.efpplCode].map(N).join(' ');
+ if(isFilterPressOrder(w))return 'FILTER PRESS';
+ if(dailyJetStitchFamily(w)||/\b(?:JET[\s-]*MILL|JM(?:[\s-]*\d+)?)\b/.test(typed+' '+name))return 'JET';
+ if(typed==='FBD'||/\bFBD\b|EFPPL-101[0-4]-FBD/.test(name+' '+codes)||employeeStitchOps(w).includes('Topla / Hook Preparation'))return 'FBD';
+ if(typed==='CF BAG'||/\bCF(?:\b|(?=\d))|\bCENTRIFUGE\b|EFPPL-100\d-CF/.test(name+' '+codes))return 'CF';
+ if(typed==='RNF'||/\bRNF\b/.test(name+' '+codes))return 'RNF';
+ if(typed==='SNF'||/\bSNF\b/.test(name+' '+codes))return 'SNF';
+ if(/\bANFD?\b/.test(typed+' '+name))return 'ANFD';
+ if(/\bSPARKLER\b/.test(typed+' '+name))return 'SPARKLER';
+ return 'OTHER';
+}
+function filteredPersonOrders(payload){return employeeOrders(payload).filter(w=>!personProductPicked||personProductGroup(w)===personProductPicked);}
+function stitchStepsForPlan(w){
+ const ops=dashboardStitchOptions(w).filter(s=>s!==completedHandoff);
+ if(ops.length)return ops;
+ const family=personProductGroup(w);
+ return family==='CF'?['Complete CF Bag — One Stitching Person']:['Stitching'];
+}
+function paintPersonProductChoice(){
+ const box=$('cfmPersonProductChoice'),info=$('cfmPersonProductInfo');
+ if(!box||!info)return;
+ for(const el of box.querySelectorAll('input')){
+  el.checked=el.value===personProductPicked;
+  el.disabled=!!(stitchPlanSaving||employeeSaving||employeeDraft);
+ }
+ const orders=filteredPersonOrders(employeeSnapshot),first=orders[0],selected=personProducts.find(([id])=>id===personProductPicked);
+ const title=!selected?'Tick a product to see its Work Orders and stitching details.':selected[1]+' · '+(employeeSnapshot?(orders.length+' open Work Order'+(orders.length===1?'':'s')):'Reading Work Orders…');
+ const showSteps=!selected?[]:(first&&selected[0]!=='OTHER'?stitchStepsForPlan(first):selected[0]==='CF'?['Complete CF Bag — One Stitching Person']:[]);
+ const body=showSteps.length===1?'Stitching: '+showSteps[0]:showSteps.length>1?
+  (selected[0]==='FBD'||selected[0]==='JET'?'Open the shared Stitching Checklist to tick the steps for this WO.':'Stitching: '+showSteps.join(' · ')):'';
+ const text=title+(body?'\n'+body:'');
+ if(info.textContent!==text)info.textContent=text;
+}
+function mountPersonProductChoice(section){
+ const panel=document.createElement('fieldset');panel.id='cfmPersonProductChoice';
+ panel.innerHTML=''+
+ '<style>#cfmPersonProductChoice{margin:8px 0;padding:8px 9px;border:1px solid #bcd6c6;border-radius:9px;background:#f4f9f6;min-width:0;color:#173e2f;font:13px/1.4 system-ui}'+
+ '#cfmPersonProductChoice legend{font-weight:750}#cfmPersonProductChoice .cfmProducts{display:flex;flex-wrap:wrap;gap:5px}#cfmPersonProductChoice label{display:flex;align-items:center;gap:5px;padding:5px 7px;border:1px solid #bed3c7;border-radius:7px;background:white;color:#173e2f;cursor:pointer}'+
+ '#cfmPersonProductChoice label:has(:checked){background:#e0f3e6;border-color:#348a5f;font-weight:700}#cfmPersonProductChoice input{width:16px;height:16px;margin:0;accent-color:#1d784a}#cfmPersonProductInfo{margin:7px 0 0;white-space:pre-line;font-size:12px}</style>'+
+ '<legend>Product · Tick to view details</legend><div class="cfmProducts"></div><p id="cfmPersonProductInfo" role="status" aria-live="polite"></p>';
+ const picks=panel.querySelector('.cfmProducts');
+ for(const [id,title] of personProducts){
+  const label=document.createElement('label'),tick=document.createElement('input');
+  tick.type='checkbox';tick.value=id;label.append(tick,document.createTextNode(title));picks.append(label);
+ }
+ (section.querySelector('#cfmStitchPlan')||section.querySelector('#cfmEmpEntry')).before(panel);
+ picks.onchange=e=>{
+  if(!e.target.matches('input[type="checkbox"]'))return;
+  const next=e.target.checked?e.target.value:'';
+  const empWO=$('cfmEmpWO'),current=employeeOrders(employeeSnapshot).find(w=>T(w.workNo)===empWO?.value);
+  if(next&&current&&personProductGroup(current)!==next&&($('cfmEmpQty')?.value||$('cfmEmpRemark')?.value)
+    &&!window.confirm('Discard the unsaved Person Work entry for the previous product?')){paintPersonProductChoice();return}
+  if(next&&stitchedDraft?.dirty&&next!==personProductGroup(selectStitchPlanWO())&&
+   !window.confirm('Discard the unsaved stitching plan for the previous product?')){paintPersonProductChoice();return}
+  personProductPicked=next;
+  if(next&&current&&personProductGroup(current)!==next){empWO.value='';empWO.onchange()}
+  paintPersonProductChoice();syncStitchPlan();syncEmployeeForm();
+ };
+ paintPersonProductChoice();
+}
+
 function employeeFormData(){
  const pick=$('cfmEmpWO').value,manual=pick===noPersonWO;
  const w=manual?null:employeeOrders(employeeSnapshot).find(x=>T(x.workNo)===pick);
@@ -218,8 +289,8 @@ function employeeFormData(){
 function syncEmployeeForm(){
  const person=$('cfmEmpPerson'),wo=$('cfmEmpWO'),stage=$('cfmEmpStage'),op=$('cfmEmpSub'),qty=$('cfmEmpQty'),button=$('cfmEmpSave');
  if(!button)return;
- const names=employeeChoices(employeeSnapshot),orders=employeeOrders(employeeSnapshot).sort((a,b)=>T(b.workNo).localeCompare(T(a.workNo),undefined,{numeric:true}));
- const fingerprint=JSON.stringify([names,orders.map(w=>[w.workNo,w.party,w.orderQty,savedPO(w),w.description,w.description2,w.actualProductType,w.product,w.productName])]);
+ const names=employeeChoices(employeeSnapshot),orders=filteredPersonOrders(employeeSnapshot).sort((a,b)=>T(b.workNo).localeCompare(T(a.workNo),undefined,{numeric:true}));
+ const fingerprint=JSON.stringify([personProductPicked,names,orders.map(w=>[w.workNo,w.party,w.orderQty,savedPO(w),w.description,w.description2,w.actualProductType,w.product,w.productName])]);
  if(fingerprint!==employeeFormSignature&&!employeeSaving&&!employeeDraft){
   const curPerson=person.value,curWO=wo.value;
   person.replaceChildren(new Option('Select employee',''),...names.map(name=>new Option(name,name)));
@@ -235,6 +306,7 @@ function syncEmployeeForm(){
  }
  $('cfmEmpSubWrap').hidden=!ops.length;
  const locked=employeeSaving||!!employeeDraft;
+ paintPersonProductChoice();
  person.disabled=locked||!employeeSnapshot;
  wo.disabled=locked||!person.value;
  stage.disabled=locked||(!w&&!manual)||!person.value;
@@ -422,21 +494,21 @@ function mountDailyPeople(root){
  for(const control of [date,dep])control.addEventListener('change',()=>{personAll=false;paintDailyPeople()});
  $('cfmPersonDashboardMore').onclick=()=>{personAll=!personAll;paintDailyPeople()};
  $('cfmPersonDashboardPrint').onclick=openPersonDailyPrint;
- mountEmployeeEntry(section);mountStitchPlan(section);paintDailyPeople();
+ mountEmployeeEntry(section);mountStitchPlan(section);mountPersonProductChoice(section);paintDailyPeople();
 }
 
 
 const stitchPlanField='cfmStitchPlanV1';
 const stitchPlanRev=w=>T(w?.[stitchPlanField]?.revision);
 const stitchPlanIdentity=w=>JSON.stringify([key(w?.workNo),Number(w?.orderQty),savedPO(w),N(w?.party),N(w?.actualProductType),N(w?.description),N(w?.description2)]);
-const availableStitchWOs=p=>employeeOrders(p).filter(w=>usesSharedStitching(w));
+const availableStitchWOs=filteredPersonOrders;
 function makeStitchPlanPatch(payload,input){
  const {workNo,identity,expected,plan}=input;
- const w=availableStitchWOs(payload).find(row=>T(row.workNo)===workNo);
+ const w=employeeOrders(payload).find(row=>T(row.workNo)===workNo);
  if(!w||stitchPlanIdentity(w)!==identity)throw Error('Work Order changed or is no longer open. Refresh and review.');
- const names=new Set(employeeChoices(payload)),seen=new Set();
+ const names=new Set(employeeChoices(payload)),allowed=new Set(stitchStepsForPlan(w)),seen=new Set();
  if(!plan?.revision||!Array.isArray(plan.steps)||plan.steps.some(s=>{
-  if(!s||seen.has(s.step)||!stitchingChecklistSteps.includes(s.step)||!names.has(s.person))return true;
+  if(!s||seen.has(s.step)||!allowed.has(s.step)||!names.has(s.person))return true;
   seen.add(s.step);return false;
  }))throw Error('Select a valid person for every ticked step.');
  const current=stitchPlanRev(w);
@@ -511,7 +583,7 @@ function populateStitchPlan(){
   (A(w[stitchPlanField].steps).length?'Saved plan shown.':'No steps selected in the saved plan.'):'';
  stitchedDraft=w?{workNo:T(w.workNo),identity:stitchPlanIdentity(w),expected:stitchPlanRev(w),dirty:false,packet:null}:null;
  const names=employeeChoices(employeeSnapshot);
- if(w)for(const step of stitchingChecklistSteps){
+ if(w)for(const step of stitchStepsForPlan(w)){
   const assigned=A(w[stitchPlanField]?.steps).find(s=>s?.step===step)?.person||'';
   const row=document.createElement('div'),label=document.createElement('label'),tick=document.createElement('input'),person=document.createElement('select');
   tick.type='checkbox';tick.checked=!!assigned;tick.dataset.stitchStep=step;
@@ -526,6 +598,7 @@ function populateStitchPlan(){
 function tuneStitchPlan(){
  const rows=$('cfmStitchPlanRows'),save=$('cfmStitchPlanSave'),w=selectStitchPlanWO();
  if(!rows||!save)return;
+ paintPersonProductChoice();
  const draft=stitchedDraft,locked=stitchPlanSaving||!w||!draft||draft.workNo!==T(w?.workNo);
  const names=new Set(employeeChoices(employeeSnapshot));let n=0,ok=true;
  for(const row of rows.children){
@@ -731,7 +804,7 @@ async function refresh(){
  if(busy||document.hidden)return;busy=true;const status=$('cfm445Status');if(!status){busy=false;return}
  status.textContent=lastRead?'Refreshing · previous result '+lastRead:'Reading live database…';
  const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),18000);
- try{const [s,work]=await Promise.all([cloudFetch(ctrl.signal).then(snapshot=>{if(snapshot&&validState(snapshot.payload)){window.CFM_LIVE_STOCK_DASH?.accept(snapshot.payload);window.CFM_DEPT_FIRST_DASH?.onSnapshot(snapshot.payload);}else{window.CFM_LIVE_STOCK_DASH?.fail();window.CFM_DEPT_FIRST_DASH?.fail();}return snapshot;},err=>{window.CFM_LIVE_STOCK_DASH?.fail();window.CFM_DEPT_FIRST_DASH?.fail();throw err;}),loadProgress(ctrl.signal).catch(()=>null)]);if(!s||!validState(s.payload))throw Error('Invalid Cloud snapshot');const progress=work?.progress??null;employeeSnapshot=s.payload;personSource={records:work?.records||[],orders:s.payload.pending,people:s.payload.departmentWork};personError=!work;syncEmployeeForm();syncStitchPlan();paintDailyPeople();data=calculate(s.payload,progress);window.CFM_FACTORY_MOTION?.update(data.rows,s.payload.departmentWork);commandData=commandSummary(data.rows,progress);paintCommand();paintFactoryQueue(factoryQueueCounts(s.payload,progress));lastRead=new Date().toLocaleString('en-IN',{timeZone:'Asia/Kolkata'});render();status.textContent='LIVE • '+lastRead+' IST · V'+s.version+(progress?'':' · Production plan unavailable')}catch(e){employeeSnapshot=null;personSource=null;personError=true;syncEmployeeForm();syncStitchPlan();paintDailyPeople();commandData=null;paintCommand();paintFactoryQueue(null);window.CFM_FACTORY_MOTION?.unavailable();status.textContent='Cloud read failed'+(lastRead?' · STALE: '+lastRead:'')+' · Refresh to retry';if(!lastRead)$('cfm445Rows').innerHTML='<tr><td colspan="9">Live figures unavailable.</td></tr>'}finally{clearTimeout(timer);busy=false}
+ try{const [s,work]=await Promise.all([cloudFetch(ctrl.signal).then(snapshot=>{if(snapshot&&validState(snapshot.payload)){window.CFM_LIVE_STOCK_DASH?.accept(snapshot.payload);window.CFM_DEPT_FIRST_DASH?.onSnapshot(snapshot.payload);}else{window.CFM_LIVE_STOCK_DASH?.fail();window.CFM_DEPT_FIRST_DASH?.fail();}return snapshot;},err=>{window.CFM_LIVE_STOCK_DASH?.fail();window.CFM_DEPT_FIRST_DASH?.fail();throw err;}),loadProgress(ctrl.signal).catch(()=>null)]);if(!s||!validState(s.payload))throw Error('Invalid Cloud snapshot');const progress=work?.progress??null;employeeSnapshot=s.payload;personSource={records:work?.records||[],orders:s.payload.pending,people:s.payload.departmentWork};personError=!work;syncEmployeeForm();syncStitchPlan();paintPersonProductChoice();paintDailyPeople();data=calculate(s.payload,progress);window.CFM_FACTORY_MOTION?.update(data.rows,s.payload.departmentWork);commandData=commandSummary(data.rows,progress);paintCommand();paintFactoryQueue(factoryQueueCounts(s.payload,progress));lastRead=new Date().toLocaleString('en-IN',{timeZone:'Asia/Kolkata'});render();status.textContent='LIVE • '+lastRead+' IST · V'+s.version+(progress?'':' · Production plan unavailable')}catch(e){employeeSnapshot=null;personSource=null;personError=true;syncEmployeeForm();syncStitchPlan();paintPersonProductChoice();paintDailyPeople();commandData=null;paintCommand();paintFactoryQueue(null);window.CFM_FACTORY_MOTION?.unavailable();status.textContent='Cloud read failed'+(lastRead?' · STALE: '+lastRead:'')+' · Refresh to retry';if(!lastRead)$('cfm445Rows').innerHTML='<tr><td colspan="9">Live figures unavailable.</td></tr>'}finally{clearTimeout(timer);busy=false}
 }
 
 function printableWorkOrders(payload){
