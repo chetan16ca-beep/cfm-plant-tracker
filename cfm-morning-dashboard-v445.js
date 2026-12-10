@@ -165,7 +165,11 @@ function verifyDashboardPerson(record,payload){
  if(material)return; // Rechecks are allowed; they cannot count toward production.
  // Avoid inflating totals: compare verified person logs for this WO and exact
  // operation. Never add separate stage handovers or inferred plan amounts.
- const prev=A(payload.departmentWork).filter(r=>r?.reportOnly===true&&key(r.workNo)===key(record.workNo)&&employeeRecordKey(r)===employeeRecordKey(record))
+ const isJetFull=record.process==='STITCHING'&&record.subDepartment===completedHandoff&&!!dailyJetStitchFamily(w);
+ const prev=A(payload.departmentWork).filter(r=>r?.reportOnly===true&&key(r.workNo)===key(record.workNo)&&(
+  employeeRecordKey(r)===employeeRecordKey(record)||
+  (isJetFull&&N(r.process)==='STITCHING'&&r.cfmPlanCountV1===true)
+ ))
   .reduce((sum,r)=>{const n=Number(r.doneQty);return Number.isSafeInteger(n)&&n>0?sum+n:sum},0);
  if(prev+q>Number(w.orderQty))reject('Already logged '+prev+' for this Work Order and stage. Remaining to log: '+Math.max(0,w.orderQty-prev)+'.');
 }
