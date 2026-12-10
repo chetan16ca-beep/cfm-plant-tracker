@@ -102,7 +102,29 @@ const pressSteps=['Plate Fold','Plate Joint','Plate O-Ring Stitching','Plate Clo
 function isFilterPressOrder(w){
  return !!w&&[w.itemCode,w.efpplCode,w.description,w.description2,w.actualProductType,w.product,w.productName].some(x=>/\bEFPPL-(?:400[0-4]-)?FPC\b|\bFILTER[\s-]+PRESS\b|\bFPC\b/i.test(T(x)));
 }
+// Keep the Daily Person Work choices separate even on older WOs that only have a description.
+function dailyJetStitchFamily(w){
+ if(!w)return '';
+ const family=value=>{
+  const s=N(value);
+  if(/\bMICRON+I[ZS]ER\b/.test(s))return 'MICRONIZER';
+  if(/\b(?:JET[\s-]*MILL|JM(?:[\s-]*\d+)?)\b.*\bFINGER\b|\bFINGER\b.*\bJET[\s-]*MILL\b/.test(s))return 'JM FINGER';
+  return '';
+ };
+ const typed=family(w.actualProductType);
+ if(typed)return typed;
+ const codes=[w.itemCode,w.efpplCode].map(N);
+ if(codes.includes('EFPPL-3006-JM-MICRONIZER'))return 'MICRONIZER';
+ if(codes.includes('EFPPL-3005-JM-FINGER')||codes.includes('EFP-P0278'))return 'JM FINGER';
+ return family([w.description,w.description2,w.product,w.productName].map(T).join(' '));
+}
+const dailyJetStitchSteps={
+ 'JM FINGER':['Finger Munda','DIA Stitching','Collar Stitching'],
+ MICRONIZER:['3-Layer Stitching','Rope']
+};
 function dashboardStitchOptions(w){
+ const jetSteps=dailyJetStitchSteps[dailyJetStitchFamily(w)];
+ if(jetSteps&&!isFilterPressOrder(w))return [...jetSteps,completedHandoff];
  const ops=employeeStitchOps(w);
  return isFilterPressOrder(w)?[...new Set([...pressSteps,...ops,completedHandoff])]:ops.length>1?[...ops,completedHandoff]:ops;
 }
