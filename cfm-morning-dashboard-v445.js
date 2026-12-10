@@ -71,10 +71,11 @@ function collectDailyWork(records,orders,date){
 
 const dashStages=[['Cutting','CUTTING'],['Stitching','STITCHING'],['Thread Cutting','THREAD CUTTING'],['Gun Finish','GUN'],['Packing','PACKING']];
 const noPersonWO='__PERSON_ONLY__', manualProcess='GENERAL WORK',materialStage='MATERIAL CHECK';
-const personStages=[...dashStages,['Material Check',materialStage]];
+const bagCheckStage='BAG CHECK', isCheckStage=p=>p===materialStage||p===bagCheckStage;
+const personStages=[...dashStages,['Material Check',materialStage],['Bag Check',bagCheckStage]];
 const remarkMax=200;
 function personStage(p){
- const v=N(p);if(v===materialStage)return 'Material Check';if(v.includes('THREAD'))return 'Thread Cutting';
+ const v=N(p);if(v===materialStage)return 'Material Check';if(v===bagCheckStage)return 'Bag Check';if(v.includes('THREAD'))return 'Thread Cutting';
  if(v.includes('GUN')||v==='FINISHING')return 'Gun Finish';
  if(v==='PACKING'||v==='FINAL PACKING')return 'Packing';
  if(v==='CUTTING')return 'Cutting';if(v==='STITCHING')return 'Stitching';
@@ -118,14 +119,21 @@ function dailyJetStitchFamily(w){
  if(codes.includes('EFPPL-3005-JM-FINGER')||codes.includes('EFP-P0278'))return 'JM FINGER';
  return family([w.description,w.description2,w.product,w.productName].map(T).join(' '));
 }
-const dailyJetStitchSteps={
- 'JM FINGER':['Finger Munda','DIA Stitching','Collar Stitching'],
- MICRONIZER:['3-Layer Stitching','Rope']
-};
+const stitchingChecklistSteps=[
+ 'Finger Munda','Topla / Hook Preparation','Hook Attachment / Die Fitting','Collar Patta on Die',
+ 'DIA Stitching','Collar Stitching','Kaccha / Pakka',
+ '2nd Layer Stitching','3rd Layer Stitching','2nd + 3rd Layer Pipe Stitching',
+ '1st Layer Pipe Stitching','Stitch 2nd + 3rd Layers into 1st Layer','Rope Stitching'
+];
+function usesSharedStitching(w,ops=employeeStitchOps(w)){
+ if(!w||isFilterPressOrder(w))return false;
+ if(dailyJetStitchFamily(w)||ops.includes('Topla / Hook Preparation'))return true;
+ return [w.actualProductType,w.description,w.description2,w.product,w.productName,w.itemCode,w.efpplCode]
+  .some(x=>/\b(?:JET[\s-]*MILL|FBD|JM(?:[-\s]*\d+)?)\b/i.test(T(x)));
+}
 function dashboardStitchOptions(w){
- const jetSteps=dailyJetStitchSteps[dailyJetStitchFamily(w)];
- if(jetSteps&&!isFilterPressOrder(w))return [...jetSteps,completedHandoff];
  const ops=employeeStitchOps(w);
+ if(usesSharedStitching(w,ops))return [...stitchingChecklistSteps,completedHandoff];
  return isFilterPressOrder(w)?[...new Set([...pressSteps,...ops,completedHandoff])]:ops.length>1?[...ops,completedHandoff]:ops;
 }
 function manualStitchName(value){return T(value).replace(/\s+/g,' ');}
@@ -133,13 +141,13 @@ function validManualStitch(value){return !!value&&value.length<=64&&!/[\u0000-\u
 function canCountHandoff(w,stage,op,ops){
  return !!w&&dashStages.some(s=>s[1]===stage)&&(stage!=='STITCHING'||!ops.length||ops.length===1&&ops[0]===op||op===completedHandoff);
 }
-const employeeRecordKey=r=>N(r.process)+'|'+N(r.subDepartment);
+const employeeRecordKey=r=>N(r.process)+'|'+(N(r.process)==='STITCHING'&&N(r.subDepartment)==='ROPE'?'ROPE STITCHING':N(r.subDepartment));
 function verifyDashboardPerson(record,payload){
  const reject=msg=>{const e=new Error(msg);e.code='CFM_ENTRY_CHECK';throw e};
- const material=record.process===materialStage, hasQty=record.doneQty!=='';
+ const material=isCheckStage(record.process), hasQty=record.doneQty!=='';
  if(T(record.remark).length>remarkMax)reject('Remark must be 200 characters or fewer.');
- if(material&&record.cfmPlanCountV1===true)reject('Material Check is a separate log, not Auto Plan.');
- if(material&&!hasQty&&!T(record.remark))reject('Enter checked quantity or a remark for Material Check.');
+ if(material&&record.cfmPlanCountV1===true)reject('Check stages do not count in Auto Plan.');
+ if(material&&!hasQty&&!T(record.remark))reject('Enter checked quantity or a remark.');
  if(!employeeChoices(payload).includes(record.person))reject('Employee list changed. Refresh Dashboard.');
  if(!/^\d{4}-\d{2}-\d{2}$/.test(record.date)||record.date>plantWorkDay())reject('Select a valid work date.');
  if(!record.workNo){
@@ -165,7 +173,7 @@ function verifyDashboardPerson(record,payload){
  if(material)return; // Rechecks are allowed; they cannot count toward production.
  // Avoid inflating totals: compare verified person logs for this WO and exact
  // operation. Never add separate stage handovers or inferred plan amounts.
- const isJetFull=record.process==='STITCHING'&&record.subDepartment===completedHandoff&&!!dailyJetStitchFamily(w);
+ const isJetFull=record.process==='STITCHING'&&record.subDepartment===completedHandoff&&usesSharedStitching(w);
  const prev=A(payload.departmentWork).filter(r=>r?.reportOnly===true&&key(r.workNo)===key(record.workNo)&&(
   employeeRecordKey(r)===employeeRecordKey(record)||
   (isJetFull&&N(r.process)==='STITCHING'&&r.cfmPlanCountV1===true)
@@ -234,7 +242,7 @@ function syncEmployeeForm(){
  op.disabled=locked||!ops.length;
  const manualSelected=press&&op.value===manualStitchChoice;
  $('cfmEmpManualWrap').hidden=!manualSelected;custom.disabled=locked||!manualSelected;
- const remark=$('cfmEmpRemark'),isCheck=proc===materialStage;
+ const remark=$('cfmEmpRemark'),isCheck=isCheckStage(proc);
  remark.disabled=locked||!proc;qty.required=!isCheck;
  $('cfmEmpQtyLabel').textContent=isCheck?'4. Checked Qty (optional)':'4. Done Qty';
  $('cfmEmpCheckHelp').hidden=!isCheck;
@@ -271,13 +279,13 @@ function mountEmployeeEntry(section){
  <label id="cfmEmpPersonWrap">1. Employee<select id="cfmEmpPerson" required><option value="">Select employee</option></select></label>
  <label id="cfmEmpWoWrap">2. Work Order<select id="cfmEmpWO" required><option value="">Select Work Order</option></select></label>
  <p id="cfmEmpOrder" role="status" aria-live="polite" hidden></p>
- <label>3. Stage<select id="cfmEmpStage" required><option value="">Select stage</option><option value="CUTTING">Cutting</option><option value="STITCHING">Stitching</option><option value="MATERIAL CHECK">Material Check</option><optgroup label="Packing • 3 stages"><option value="THREAD CUTTING">Thread Cutting</option><option value="GUN">Gun Finish</option><option value="PACKING">Packing</option></optgroup><option id="cfmEmpGeneral" value="GENERAL WORK" disabled>General Work</option></select></label>
+ <label>3. Stage<select id="cfmEmpStage" required><option value="">Select stage</option><option value="CUTTING">Cutting</option><option value="STITCHING">Stitching</option><option value="MATERIAL CHECK">Material Check</option><option value="BAG CHECK">Bag Check</option><optgroup label="Packing • 3 stages"><option value="THREAD CUTTING">Thread Cutting</option><option value="GUN">Gun Finish</option><option value="PACKING">Packing</option></optgroup><option id="cfmEmpGeneral" value="GENERAL WORK" disabled>General Work</option></select></label>
  <label id="cfmEmpSubWrap" hidden>Stitching step<select id="cfmEmpSub" required></select></label>
  <label id="cfmEmpManualWrap" hidden>Manual Filter Press step<input id="cfmEmpManualStep" placeholder="Enter stitching step" maxlength="64" required disabled></label>
  <label id="cfmEmpActivityWrap" hidden>Work done<input id="cfmEmpActivity" placeholder="e.g. packing cartons prepared" maxlength="160" required disabled></label>
  <label><span id="cfmEmpQtyLabel">4. Done Qty</span><input id="cfmEmpQty" type="number" inputmode="numeric" min="1" step="1" required></label>
  <label id="cfmEmpRemarkWrap">5. Remark (optional)<input id="cfmEmpRemark" maxlength="200" placeholder="e.g. Cloth checked, width mismatch"></label>
- <p id="cfmEmpCheckHelp" hidden>Enter checked quantity or a remark. Material Check does not update production totals.</p>
+ <p id="cfmEmpCheckHelp" hidden>Enter checked quantity or a remark. Check entries do not update production totals.</p>
  </div>
  <label id="cfmEmpHandoffWrap" hidden><input type="checkbox" id="cfmEmpHandoff" disabled> Count in Auto Plan (full pieces completed, not parts or a repeat entry)</label><p>Uses the selected work date. This does not change stock or dispatch.</p>
  <button id="cfmEmpSave" type="submit" disabled>Save Person Work</button><div id="cfmEmpResult" role="status" aria-live="polite"></div>
@@ -294,7 +302,7 @@ function mountEmployeeEntry(section){
  $('cfmEmpForm').onsubmit=async e=>{
   e.preventDefault();if(employeeSaving)return;
   if(!employeeDraft){
-   const {w,manual,proc,ops,press}=employeeFormData(),q=proc===materialStage&&!T(qty.value)?'':Number(qty.value),selectedDate=date.value;
+   const {w,manual,proc,ops,press}=employeeFormData(),q=isCheckStage(proc)&&!T(qty.value)?'':Number(qty.value),selectedDate=date.value;
    const manualStep=press&&op.value===manualStitchChoice;
    if(manualStep&&!validManualStitch(manualStitchName(custom.value))){result.textContent='Enter a valid manual stitching step (up to 64 characters).';return}
    if((!w&&!manual)||!person.value||!proc||(ops.length&&!op.value)||(manual&&!T(activity.value))||(q!==''&&(!Number.isSafeInteger(q)||q<1||(w&&q>Number(w.orderQty))))||!selectedDate||selectedDate>plantWorkDay()){result.textContent='Check employee, Work Order or manual activity, stage, date and Done Qty.';return}
@@ -303,7 +311,7 @@ function mountEmployeeEntry(section){
     ...(manualStep?{cfmManualStitchV1:true}:{}),
     date:selectedDate,process:proc,subDepartment:manualStep?manualStitchName(custom.value):ops.length?op.value:'',person:person.value,workNo:T(w?.workNo),poNo:savedPO(w),
     party:T(w?.party),description:manual?T(activity.value):T(w?.description)||personStage(proc),description2:T(w?.description2),remark:T(remark.value),shift:'GENERAL',
-    givenQty:w?Number(w.orderQty):'',doneQty:q,pendingQty:w&&proc!==materialStage?Number(w.orderQty)-q:'',updatedAt:new Date().toISOString()};
+    givenQty:w?Number(w.orderQty):'',doneQty:q,pendingQty:w&&!isCheckStage(proc)?Number(w.orderQty)-q:'',updatedAt:new Date().toISOString()};
    try{verifyDashboardPerson(rec,employeeSnapshot)}catch(err){result.textContent=err.message;return}
    employeeDraft=rec;
   }
@@ -414,7 +422,181 @@ function mountDailyPeople(root){
  for(const control of [date,dep])control.addEventListener('change',()=>{personAll=false;paintDailyPeople()});
  $('cfmPersonDashboardMore').onclick=()=>{personAll=!personAll;paintDailyPeople()};
  $('cfmPersonDashboardPrint').onclick=openPersonDailyPrint;
- mountEmployeeEntry(section);paintDailyPeople();
+ mountEmployeeEntry(section);mountStitchPlan(section);paintDailyPeople();
+}
+
+
+const stitchPlanField='cfmStitchPlanV1';
+const stitchPlanRev=w=>T(w?.[stitchPlanField]?.revision);
+const stitchPlanIdentity=w=>JSON.stringify([key(w?.workNo),Number(w?.orderQty),savedPO(w),N(w?.party),N(w?.actualProductType),N(w?.description),N(w?.description2)]);
+const availableStitchWOs=p=>employeeOrders(p).filter(w=>usesSharedStitching(w));
+function makeStitchPlanPatch(payload,input){
+ const {workNo,identity,expected,plan}=input;
+ const w=availableStitchWOs(payload).find(row=>T(row.workNo)===workNo);
+ if(!w||stitchPlanIdentity(w)!==identity)throw Error('Work Order changed or is no longer open. Refresh and review.');
+ const names=new Set(employeeChoices(payload)),seen=new Set();
+ if(!plan?.revision||!Array.isArray(plan.steps)||plan.steps.some(s=>{
+  if(!s||seen.has(s.step)||!stitchingChecklistSteps.includes(s.step)||!names.has(s.person))return true;
+  seen.add(s.step);return false;
+ }))throw Error('Select a valid person for every ticked step.');
+ const current=stitchPlanRev(w);
+ if(current===plan.revision)return {already:true};
+ if(current!==expected)throw Error('Another device changed this plan. Reload Saved Plan and review before saving.');
+ const rows=payload.pending.slice(),at=rows.indexOf(w);
+ if(at<0)throw Error('Work Order could not be matched.');
+ rows[at]={...w,[stitchPlanField]:plan};
+ return {payload:{...payload,pending:rows}};
+}
+async function writeStitchPlan(input){
+ if(typeof cloudFetch!=='function'||typeof cloudHeaders!=='function'||typeof CLOUD_URL==='undefined'||!CLOUD_URL)
+  throw Error('Cloud connection is not ready.');
+ if(cloudBusy)throw Error('Another save is running. Retry shortly.');
+ const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),18000);
+ cloudBusy=true;
+ try{
+  for(let attempt=0;attempt<2;attempt++){
+   const before=await cloudFetch(ctrl.signal);
+   if(!before||!validState(before.payload)||!Number.isSafeInteger(Number(before.version))||Number(before.version)<1)
+    throw Error('Cloud read failed; no write made.');
+   const change=makeStitchPlanPatch(before.payload,input);
+   if(change.already)return before;
+   const base=Number(before.version);
+   const response=await fetch(CLOUD_URL+'/rest/v1/cfm_shared_state?id=eq.main&version=eq.'+base,{
+    method:'PATCH',signal:ctrl.signal,
+    headers:{...cloudHeaders(),'Prefer':'return=representation','x-cfm-base-version':String(base)},
+    body:JSON.stringify({...change,version:base+1,updated_at:new Date().toISOString()})
+   });
+   if(!response.ok)throw Error('Cloud did not verify save (HTTP '+response.status+').');
+   const rows=await response.json();
+   if(!Array.isArray(rows)||!rows.length)continue;
+   const check=await cloudFetch(ctrl.signal);
+   const saved=A(check?.payload?.pending).filter(r=>key(r.workNo)===key(input.workNo));
+   if(!check||!validState(check.payload)||saved.length!==1||stitchPlanRev(saved[0])!==input.plan.revision)
+    throw Error('Cloud receipt not verified. Reload Saved Plan before retrying.');
+   return check;
+  }
+  throw Error('Cloud changed during save. Retry with the same plan.');
+ }finally{clearTimeout(timer);cloudBusy=false}
+}
+let stitchedDraft=null,stitchPlanSaving=false,stitchPlanOptions='';
+function selectStitchPlanWO(){
+ const select=$('cfmStitchPlanWO');
+ return availableStitchWOs(employeeSnapshot).find(w=>T(w.workNo)===select?.value);
+}
+function syncStitchPlan(){
+ const select=$('cfmStitchPlanWO'),status=$('cfmStitchPlanResult');
+ if(!select||stitchPlanSaving)return;
+ const active=select.value;
+ const items=availableStitchWOs(employeeSnapshot).map(w=>[T(w.workNo),T(w.party),T(w.description)]);
+ const options=JSON.stringify(items);
+ if(employeeSnapshot&&options!==stitchPlanOptions){
+  select.replaceChildren(new Option('Select Work Order',''),...items.map(([wo,party])=>new Option(wo+(party?' · '+party:''),wo)));
+  if(items.some(([wo])=>wo===active))select.value=active;
+  stitchPlanOptions=options;
+ }
+ const w=selectStitchPlanWO();
+ select.disabled=!employeeSnapshot;
+ if(w&&(!stitchedDraft||stitchedDraft.workNo!==T(w.workNo)||(!stitchedDraft.dirty&&stitchedDraft.expected!==stitchPlanRev(w))))populateStitchPlan();
+ if(employeeSnapshot&&!w&&!select.value&&stitchedDraft){stitchedDraft=null;populateStitchPlan();}
+ if(stitchedDraft?.dirty&&w&&stitchedDraft.expected!==stitchPlanRev(w))
+  status.textContent='A newer plan is saved. Reload Saved Plan before editing.';
+ tuneStitchPlan();
+}
+function populateStitchPlan(){
+ const w=selectStitchPlanWO(),rows=$('cfmStitchPlanRows');
+ rows.replaceChildren();
+ $('cfmStitchPlanProduct').textContent=w?(T(w.description)||T(w.productName)||'Stitching')+' · Order '+w.orderQty+' pcs':'';
+ $('cfmStitchPlanProduct').hidden=!w;
+ $('cfmStitchPlanResult').textContent=w&&stitchPlanRev(w)?
+  (A(w[stitchPlanField].steps).length?'Saved plan shown.':'No steps selected in the saved plan.'):'';
+ stitchedDraft=w?{workNo:T(w.workNo),identity:stitchPlanIdentity(w),expected:stitchPlanRev(w),dirty:false,packet:null}:null;
+ const names=employeeChoices(employeeSnapshot);
+ if(w)for(const step of stitchingChecklistSteps){
+  const assigned=A(w[stitchPlanField]?.steps).find(s=>s?.step===step)?.person||'';
+  const row=document.createElement('div'),label=document.createElement('label'),tick=document.createElement('input'),person=document.createElement('select');
+  tick.type='checkbox';tick.checked=!!assigned;tick.dataset.stitchStep=step;
+  person.setAttribute('aria-label','Person for '+step);
+  person.replaceChildren(new Option('Select person',''),...names.map(name=>new Option(name,name)));
+  if(assigned&&!names.includes(assigned))person.add(new Option(assigned+' (not active)',assigned));
+  person.value=assigned;
+  label.append(tick,document.createTextNode(step));row.append(label,person);rows.append(row);
+ }
+ tuneStitchPlan();
+}
+function tuneStitchPlan(){
+ const rows=$('cfmStitchPlanRows'),save=$('cfmStitchPlanSave'),w=selectStitchPlanWO();
+ if(!rows||!save)return;
+ const draft=stitchedDraft,locked=stitchPlanSaving||!w||!draft||draft.workNo!==T(w?.workNo);
+ const names=new Set(employeeChoices(employeeSnapshot));let n=0,ok=true;
+ for(const row of rows.children){
+  const tick=row.querySelector('input'),person=row.querySelector('select');
+  tick.disabled=locked;person.disabled=locked||!tick.checked;person.hidden=!tick.checked;
+  if(tick.checked){n++;if(!names.has(person.value))ok=false}
+ }
+ save.hidden=!draft;save.textContent=n||!draft?.expected?'Save Stitching Plan':'Clear Stitching Plan';
+ save.disabled=locked||!draft.dirty||!ok||(!n&&!draft.expected)||draft.expected!==stitchPlanRev(w);
+ $('cfmStitchPlanReload').hidden=!draft;
+ $('cfmStitchPlanReload').disabled=stitchPlanSaving;
+}
+function mountStitchPlan(section){
+ const details=document.createElement('details');details.id='cfmStitchPlan';
+ details.innerHTML=`<style>
+ #cfmStitchPlan{margin:8px 0;padding:9px 10px;background:#f3f9f5;border:1px solid #bdd5c8;border-radius:9px;color:#173d2e;font:13px/1.45 system-ui}
+ #cfmStitchPlan summary{cursor:pointer;font-weight:750}#cfmStitchPlan label{display:flex;align-items:center;gap:7px;color:#173d2e}
+ #cfmStitchPlan label[for]{margin:8px 0 4px;font-weight:700} #cfmStitchPlan select{box-sizing:border-box;width:100%;min-height:36px}
+ #cfmStitchPlanRows>div{display:grid;grid-template-columns:minmax(0,1fr) minmax(95px,36%);align-items:center;gap:6px;border-bottom:1px solid #d8e7dd;min-height:38px;padding:4px 0}
+ #cfmStitchPlanRows input{margin:0;width:17px;height:17px;flex:none;accent-color:#176649}
+ #cfmStitchPlan button{margin:8px 6px 0 0}#cfmStitchPlan p{margin:5px 0;font-size:12px}#cfmStitchPlan [hidden]{display:none!important}
+ </style><summary>Stitching Checklist · Assign Work</summary>
+ <form id="cfmStitchPlanForm"><label for="cfmStitchPlanWO">Work Order</label><select id="cfmStitchPlanWO" disabled><option value="">Select Work Order</option></select>
+ <p id="cfmStitchPlanProduct" hidden></p><p>Tick applicable work and select the person. This is an assignment, not Done Qty.</p>
+ <div id="cfmStitchPlanRows"></div>
+ <button id="cfmStitchPlanSave" type="submit" hidden disabled>Save Stitching Plan</button>
+ <button id="cfmStitchPlanReload" type="button" hidden>Reload Saved Plan</button>
+ <p id="cfmStitchPlanResult" role="status" aria-live="polite"></p></form>`;
+ const entry=section.querySelector('#cfmEmpEntry');
+ if(entry)entry.before(details);else section.querySelector('.cfmPersonDashHead').after(details);
+ const select=$('cfmStitchPlanWO'),rows=$('cfmStitchPlanRows'),result=$('cfmStitchPlanResult');
+ select.onchange=()=>{
+  if(stitchedDraft?.dirty&&!window.confirm('Discard unsaved changes to this stitching plan?')){
+   select.value=stitchedDraft.workNo;return;
+  }
+  populateStitchPlan();
+ };
+ rows.onchange=()=>{
+  if(!stitchedDraft)return;
+  stitchedDraft.dirty=true;stitchedDraft.packet=null;result.textContent='Unsaved changes';tuneStitchPlan();
+ };
+ $('cfmStitchPlanReload').onclick=async()=>{
+  if(stitchPlanSaving||(stitchedDraft?.dirty&&!window.confirm('Discard unsaved changes and reload the saved plan?')))return;
+  try{
+   result.textContent='Reading saved plan…';
+   const latest=await cloudFetch();
+   if(!latest||!validState(latest.payload))throw Error('Could not read plan from Cloud.');
+   employeeSnapshot=latest.payload;stitchedDraft=null;syncStitchPlan();if(!selectStitchPlanWO())populateStitchPlan();
+  }catch(e){result.textContent=e.message||'Could not read plan.'}
+ };
+ $('cfmStitchPlanForm').onsubmit=async e=>{
+  e.preventDefault();
+  if(stitchPlanSaving||!stitchedDraft||$('cfmStitchPlanSave').disabled)return;
+  const d=stitchedDraft,steps=[...rows.children].filter(row=>row.querySelector('input').checked).map(row=>({step:row.querySelector('input').dataset.stitchStep,person:row.querySelector('select').value}));
+  if(!steps.length&&!window.confirm('Clear this Work Order’s stitching assignments?'))return;
+  if(!d.packet)d.packet={workNo:d.workNo,identity:d.identity,expected:d.expected,
+   plan:{revision:crypto.randomUUID?.()||Date.now()+'-'+Math.random().toString(36).slice(2),updatedAt:new Date().toISOString(),steps}};
+  stitchPlanSaving=true;select.disabled=true;tuneStitchPlan();result.textContent='Saving and verifying in Cloud…';
+  let saved=false;
+  try{
+   const verified=await writeStitchPlan(d.packet);
+   employeeSnapshot=verified.payload;stitchedDraft=null;saved=true;
+   // Let the normal guarded sync receive the shared version. Do not stamp an older device state as current.
+   try{if(!cloudDirty)setTimeout(()=>cloudPoll(),0)}catch(_){}
+  }catch(e){result.textContent=e.message||'Save not confirmed.'}
+  finally{
+   stitchPlanSaving=false;syncStitchPlan();
+   if(saved){result.textContent=steps.length?'Stitching plan saved in Cloud. Production quantities unchanged.':'Stitching plan cleared. Production quantities unchanged.';}
+  }
+ };
+ syncStitchPlan();
 }
 
 async function loadProgress(signal){
@@ -549,7 +731,7 @@ async function refresh(){
  if(busy||document.hidden)return;busy=true;const status=$('cfm445Status');if(!status){busy=false;return}
  status.textContent=lastRead?'Refreshing · previous result '+lastRead:'Reading live database…';
  const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),18000);
- try{const [s,work]=await Promise.all([cloudFetch(ctrl.signal).then(snapshot=>{if(snapshot&&validState(snapshot.payload)){window.CFM_LIVE_STOCK_DASH?.accept(snapshot.payload);window.CFM_DEPT_FIRST_DASH?.onSnapshot(snapshot.payload);}else{window.CFM_LIVE_STOCK_DASH?.fail();window.CFM_DEPT_FIRST_DASH?.fail();}return snapshot;},err=>{window.CFM_LIVE_STOCK_DASH?.fail();window.CFM_DEPT_FIRST_DASH?.fail();throw err;}),loadProgress(ctrl.signal).catch(()=>null)]);if(!s||!validState(s.payload))throw Error('Invalid Cloud snapshot');const progress=work?.progress??null;employeeSnapshot=s.payload;personSource={records:work?.records||[],orders:s.payload.pending,people:s.payload.departmentWork};personError=!work;syncEmployeeForm();paintDailyPeople();data=calculate(s.payload,progress);window.CFM_FACTORY_MOTION?.update(data.rows,s.payload.departmentWork);commandData=commandSummary(data.rows,progress);paintCommand();paintFactoryQueue(factoryQueueCounts(s.payload,progress));lastRead=new Date().toLocaleString('en-IN',{timeZone:'Asia/Kolkata'});render();status.textContent='LIVE • '+lastRead+' IST · V'+s.version+(progress?'':' · Production plan unavailable')}catch(e){employeeSnapshot=null;personSource=null;personError=true;syncEmployeeForm();paintDailyPeople();commandData=null;paintCommand();paintFactoryQueue(null);window.CFM_FACTORY_MOTION?.unavailable();status.textContent='Cloud read failed'+(lastRead?' · STALE: '+lastRead:'')+' · Refresh to retry';if(!lastRead)$('cfm445Rows').innerHTML='<tr><td colspan="9">Live figures unavailable.</td></tr>'}finally{clearTimeout(timer);busy=false}
+ try{const [s,work]=await Promise.all([cloudFetch(ctrl.signal).then(snapshot=>{if(snapshot&&validState(snapshot.payload)){window.CFM_LIVE_STOCK_DASH?.accept(snapshot.payload);window.CFM_DEPT_FIRST_DASH?.onSnapshot(snapshot.payload);}else{window.CFM_LIVE_STOCK_DASH?.fail();window.CFM_DEPT_FIRST_DASH?.fail();}return snapshot;},err=>{window.CFM_LIVE_STOCK_DASH?.fail();window.CFM_DEPT_FIRST_DASH?.fail();throw err;}),loadProgress(ctrl.signal).catch(()=>null)]);if(!s||!validState(s.payload))throw Error('Invalid Cloud snapshot');const progress=work?.progress??null;employeeSnapshot=s.payload;personSource={records:work?.records||[],orders:s.payload.pending,people:s.payload.departmentWork};personError=!work;syncEmployeeForm();syncStitchPlan();paintDailyPeople();data=calculate(s.payload,progress);window.CFM_FACTORY_MOTION?.update(data.rows,s.payload.departmentWork);commandData=commandSummary(data.rows,progress);paintCommand();paintFactoryQueue(factoryQueueCounts(s.payload,progress));lastRead=new Date().toLocaleString('en-IN',{timeZone:'Asia/Kolkata'});render();status.textContent='LIVE • '+lastRead+' IST · V'+s.version+(progress?'':' · Production plan unavailable')}catch(e){employeeSnapshot=null;personSource=null;personError=true;syncEmployeeForm();syncStitchPlan();paintDailyPeople();commandData=null;paintCommand();paintFactoryQueue(null);window.CFM_FACTORY_MOTION?.unavailable();status.textContent='Cloud read failed'+(lastRead?' · STALE: '+lastRead:'')+' · Refresh to retry';if(!lastRead)$('cfm445Rows').innerHTML='<tr><td colspan="9">Live figures unavailable.</td></tr>'}finally{clearTimeout(timer);busy=false}
 }
 
 function printableWorkOrders(payload){
