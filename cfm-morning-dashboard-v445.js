@@ -119,6 +119,10 @@ function dailyJetStitchFamily(w){
  if(codes.includes('EFPPL-3005-JM-FINGER')||codes.includes('EFP-P0278'))return 'JM FINGER';
  return family([w.description,w.description2,w.product,w.productName].map(T).join(' '));
 }
+const fbdFingerEntrySteps=[
+ 'DIA Stitching','Finger Munda','Topla / Hook Preparation','Hook Attachment / Die Fitting',
+ 'Collar Patta on Die','Collar Stitching','Kaccha / Pakka'
+];
 const stitchingChecklistSteps=[
  'Finger Munda','Topla / Hook Preparation','Hook Attachment / Die Fitting','Collar Patta on Die',
  'DIA Stitching','Collar Stitching','Kaccha / Pakka',
@@ -136,6 +140,16 @@ function dashboardStitchOptions(w){
  if(usesSharedStitching(w,ops))return [...stitchingChecklistSteps,completedHandoff];
  if(w&&!ops.length&&personProductGroup(w)==='CF')return ['Complete CF Bag — One Stitching Person'];
  return isFilterPressOrder(w)?[...new Set([...pressSteps,...ops,completedHandoff])]:ops.length>1?[...ops,completedHandoff]:ops;
+}
+function personEntryStitchOptions(w){
+ if(w&&personProductGroup(w)==='FBD'){
+  const terms=[w.actualProductType,w.description,w.description2,w.product,w.productName,w.itemCode,w.efpplCode].map(N).join(' ');
+  const separate=/\bBAL{1,2}OON\b|\bBOTTOM[\s-]+PATT[AI]\b|\bEFPPL-101[34]-FBD\b/.test(terms);
+  const finger=/\bFINGERS?\b|\bFBD[\s-]+(?:0?8|0?19|0?37|31|12)\b|\bEFPPL-(?:100[89]|101[0-2])-FBD\b/.test(terms)||
+   employeeStitchOps(w).includes('Topla / Hook Preparation');
+  if(finger&&!separate)return [...fbdFingerEntrySteps,completedHandoff];
+ }
+ return dashboardStitchOptions(w);
 }
 function manualStitchName(value){return T(value).replace(/\s+/g,' ');}
 function validManualStitch(value){return !!value&&value.length<=64&&!/[\u0000-\u001f\u007f]/.test(value)&&![N(completedHandoff),N(manualStitchChoice),'MANUAL'].includes(N(value));}
@@ -163,12 +177,12 @@ function verifyDashboardPerson(record,payload){
  if(Number(w.orderQty)!==record.givenQty||savedPO(w)!==record.poNo)reject('Order Qty or PO changed. Refresh Dashboard and check the Work Order.');
  if(!personStages.some(x=>x[1]===record.process))reject('Select a valid stage.');
  if(record.process==='STITCHING'){
-  const ops=dashboardStitchOptions(w);
+  const ops=personEntryStitchOptions(w);
   if(record.cfmManualStitchV1===true){
    if(!isFilterPressOrder(w)||!validManualStitch(record.subDepartment)||manualStitchName(record.subDepartment)!==record.subDepartment||record.cfmPlanCountV1===true)reject('Check the manual Filter Press step. Do not count it as full pieces.');
   }else if(ops.length?!ops.includes(record.subDepartment):!!record.subDepartment)reject('Stitching steps changed. Refresh Dashboard and select the work again.');
  }else if(record.subDepartment)reject('Select the correct stage.');
- if(record.cfmPlanCountV1===true&&!canCountHandoff(w,record.process,record.subDepartment,dashboardStitchOptions(w)))reject('Only complete pieces at this stage can enter Auto Plan.');
+ if(record.cfmPlanCountV1===true&&!canCountHandoff(w,record.process,record.subDepartment,personEntryStitchOptions(w)))reject('Only complete pieces at this stage can enter Auto Plan.');
  const q=record.doneQty;
  if((!material||hasQty)&&(!Number.isSafeInteger(q)||q<1||q>Number(w.orderQty)))reject('Done Qty must be between 1 and '+w.orderQty+'.');
  if(material)return; // Rechecks are allowed; they cannot count toward production.
@@ -222,7 +236,7 @@ function personProductGroup(w){
  const codes=[w?.itemCode,w?.efpplCode].map(N).join(' ');
  if(isFilterPressOrder(w))return 'FILTER PRESS';
  if(dailyJetStitchFamily(w)||/\b(?:JET[\s-]*MILL|JM(?:[\s-]*\d+)?)\b/.test(typed+' '+name))return 'JET';
- if(typed==='FBD'||/\bFBD\b|EFPPL-101[0-4]-FBD/.test(name+' '+codes)||employeeStitchOps(w).includes('Topla / Hook Preparation'))return 'FBD';
+ if(typed==='FBD'||/\bFBD\b|EFPPL-(?:100[89]|101[0-4])-FBD/.test(name+' '+codes)||employeeStitchOps(w).includes('Topla / Hook Preparation'))return 'FBD';
  if(typed==='CF BAG'||/\bCF(?:\b|(?=\d))|\bCENTRIFUGE\b|EFPPL-100\d-CF/.test(name+' '+codes))return 'CF';
  if(typed==='RNF'||/\bRNF\b/.test(name+' '+codes))return 'RNF';
  if(typed==='SNF'||/\bSNF\b/.test(name+' '+codes))return 'SNF';
@@ -284,7 +298,7 @@ function employeeFormData(){
  const pick=$('cfmEmpWO').value,manual=pick===noPersonWO;
  const w=manual?null:employeeOrders(employeeSnapshot).find(x=>T(x.workNo)===pick);
  const proc=$('cfmEmpStage').value;
- return {w,manual,proc,ops:proc==='STITCHING'?dashboardStitchOptions(w):[],press:proc==='STITCHING'&&isFilterPressOrder(w)};
+ return {w,manual,proc,ops:proc==='STITCHING'?personEntryStitchOptions(w):[],press:proc==='STITCHING'&&isFilterPressOrder(w)};
 }
 function syncEmployeeForm(){
  const person=$('cfmEmpPerson'),wo=$('cfmEmpWO'),stage=$('cfmEmpStage'),op=$('cfmEmpSub'),qty=$('cfmEmpQty'),button=$('cfmEmpSave');
