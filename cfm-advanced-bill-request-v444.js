@@ -228,7 +228,7 @@ async function simpleShare(req,mode,report=simpleStatus){
 }
 function showHistory(p){
  const box=$('abrHistory');if(!box)return;
- box.innerHTML=A(p.accountsQtyRequests).slice().reverse().map(r=>'<p><b>'+E(r.requestNo)+' · '+E(r.type)+'</b> · '+E(A(r.items).map(i=>i.workNo+' / '+i.qty+' Nos.').join(', '))+' <button type="button" data-simple-copy="'+E(r.id)+'">Copy</button> <button type="button" data-simple-share="'+E(r.id)+'">Share</button></p>').join('')||'No saved quantity requests.';
+ box.innerHTML=A(p.accountsQtyRequests).slice().reverse().map(r=>'<p><b>'+E(r.requestNo)+' · '+E(r.type)+'</b> · '+E(A(r.items).map(i=>i.workNo+' / '+i.qty+' Nos.').join(', '))+' <button type="button" data-simple-copy="'+E(r.id)+'">Copy</button> <button type="button" data-simple-share="'+E(r.id)+'">Share</button> <button type="button" data-edit-account-note="'+E(r.id)+'">Edit Remark</button></p>').join('')||'No saved quantity requests.';
 }
 async function simpleAction(mode){
  if(simpleBusy)return;
@@ -471,7 +471,7 @@ function mount(){
  anchor.before(panel);
  $('abrNew').onclick=()=>{if(simpleBusy||simpleAttempt){simpleStatus('Resolve the unverified save first.');return}lastSimple=null;simpleStatus('New request ready. Verify quantity before saving.')};
  $('abrHistoryRefresh').onclick=async()=>{try{const s=await cloudFetch();if(!s||!validState(s.payload))throw Error('Database unavailable');snap=s;showHistory(s.payload)}catch(e){simpleStatus(e.message)}};
- $('abrHistory').onclick=e=>{const id=e.target.dataset.simpleCopy||e.target.dataset.simpleShare,r=A(snap?.payload.accountsQtyRequests).find(x=>x.id===id);if(r)simpleShare(r,e.target.dataset.simpleShare?'share':'copy')};
+ $('abrHistory').onclick=e=>{const edit=e.target.closest?.('[data-edit-account-note]');if(edit){void window.CFM_RECORD_EDIT_V1?.open('accounts',edit.dataset.editAccountNote,read=>{snap=read;showHistory(read.payload)});return}const id=e.target.dataset.simpleCopy||e.target.dataset.simpleShare,r=A(snap?.payload.accountsQtyRequests).find(x=>x.id===id);if(r)simpleShare(r,e.target.dataset.simpleShare?'share':'copy')};
  installBillQuick(anchor);
  window.CFM_ADV_BILL_V444.open=()=>simpleAction('save');
  window.CFM_ADV_BILL_V444.simpleAction=simpleAction;

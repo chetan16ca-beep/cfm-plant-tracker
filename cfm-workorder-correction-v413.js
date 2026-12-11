@@ -89,7 +89,9 @@ function uniqueNormalized(rows,wo){
  const k=workKey(wo),hits=k?rows.filter(r=>workKey(r.workNo)===k):[];
  return hits.length===1?hits[0]:null;
 }
-function compareRecord(a,b){return JSON.stringify(a)===JSON.stringify(b);}
+const stable=v=>Array.isArray(v)?v.map(stable):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,stable(v[k])])):v;
+const sameArchive=(a,b)=>JSON.stringify(stable(a))===JSON.stringify(stable(b));
+function compareRecord(a,b){return sameArchive(a,b);}
 function duplicateArchivePatch(payload,original,change){
  const rows=Array.isArray(payload?.pending)?payload.pending:[],r=uniqueNormalized(rows,original.workNo);
  if(!r||!compareRecord(r,original))throw Error('This Work Order changed. Reload it before trying again.');

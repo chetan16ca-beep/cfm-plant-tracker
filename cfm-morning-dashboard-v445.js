@@ -327,7 +327,7 @@ function dashboardPersonRows(recs,orders,date){
   if(r.cfmDailyEntryId){if(ids.has(r.cfmDailyEntryId))continue;ids.add(r.cfmDailyEntryId)}
   const k=key(r.workNo),w=byWO.get(k),validQty=r.doneQty!==null&&r.doneQty!==undefined&&T(r.doneQty)!==''&&Number.isSafeInteger(Number(r.doneQty))&&Number(r.doneQty)>=0;
   out.push({wo:T(w?.workNo)||T(r.workNo),po:T(r.poNo)||savedPO(w),poConflict:byWO.has(k)&&!w,loggedAt:T(r.updatedAt),
-   remark:T(r.remark),worker:T(r.person),department:personStage(r.process||r.department),task:[T(r.subDepartment)==='Finger Munda'&&r.cfmFbdFingerPcsV1?'Side Munda':T(r.subDepartment),T(r.cfmBasketLayerV1),T(r.description)].filter(Boolean).join(' · '),qty:validQty?Number(r.doneQty):'—',unit:r.cfmFbdFingerPcsV1?'finger pcs':''});
+   remark:T(r.remark),entryId:T(r.cfmDailyEntryId),worker:T(r.person),department:personStage(r.process||r.department),task:[T(r.subDepartment)==='Finger Munda'&&r.cfmFbdFingerPcsV1?'Side Munda':T(r.subDepartment),T(r.cfmBasketLayerV1),T(r.description)].filter(Boolean).join(' · '),qty:validQty?Number(r.doneQty):'—',unit:r.cfmFbdFingerPcsV1?'finger pcs':''});
  }
  return out.sort((a,b)=>b.loggedAt.localeCompare(a.loggedAt));
 }
@@ -652,7 +652,7 @@ function paintDailyPeople(){
  const shown=getPersonReportRows(date.value,selected),named=shown.filter(r=>r.worker).length;
  print.disabled=shown.length===0;
  status.textContent=shown.length?named+' with employee name · '+(shown.length-named)+' without a saved name':(date.value?(personError?'No person logs found; daily plans are temporarily unavailable.':'No completed work saved for this date'+(selected?' in '+selected:'')+'.'):'Select a work date.');
- rows.innerHTML=(personAll?shown:shown.slice(0,5)).map(r=>'<tr><td><b>'+E(r.worker||'Not recorded')+'</b></td><td>'+E(r.department)+'</td><td><b>'+E(r.wo||'No Work Order')+'</b>'+(r.wo?'<small>PO: '+E(employeePrintLabel(r))+'</small>':'')+(r.task?'<small>'+E(r.task)+'</small>':'')+(r.remark?'<small><b>Remark:</b> '+E(r.remark)+'</small>':'')+'</td><td><b>'+E(r.qty)+'</b>'+(r.unit?'<small>'+E(r.unit)+'</small>':'')+'</td></tr>').join('');
+ rows.innerHTML=(personAll?shown:shown.slice(0,5)).map(r=>'<tr><td><b>'+E(r.worker||'Not recorded')+'</b></td><td>'+E(r.department)+'</td><td><b>'+E(r.wo||'No Work Order')+'</b>'+(r.wo?'<small>PO: '+E(employeePrintLabel(r))+'</small>':'')+(r.task?'<small>'+E(r.task)+'</small>':'')+(r.remark?'<small><b>Remark:</b> '+E(r.remark)+'</small>':'')+(r.entryId?'<small><button type="button" data-edit-person-note="'+E(r.entryId)+'">Edit Remark</button></small>':'')+'</td><td><b>'+E(r.qty)+'</b>'+(r.unit?'<small>'+E(r.unit)+'</small>':'')+'</td></tr>').join('');
  more.hidden=shown.length<=5;more.textContent=personAll?'Show first 5':'Show all '+shown.length;
 }
 function mountDailyPeople(root){
@@ -689,6 +689,7 @@ function mountDailyPeople(root){
  for(const control of [date,dep])control.addEventListener('change',()=>{personAll=false;paintDailyPeople()});
  $('cfmPersonDashboardMore').onclick=()=>{personAll=!personAll;paintDailyPeople()};
  $('cfmPersonDashboardPrint').onclick=openPersonDailyPrint;
+ $('cfmPersonDashboardRows').addEventListener('click',e=>{const b=e.target.closest?.('[data-edit-person-note]');if(b)void window.CFM_RECORD_EDIT_V1?.open('person',b.dataset.editPersonNote,read=>{employeeSnapshot=read.payload;if(personSource)personSource.people=A(read.payload.departmentWork);paintDailyPeople();syncEmployeeForm();});});
  mountEmployeeEntry(section);mountStitchPlan(section);mountPersonProductChoice(section);paintDailyPeople();
 }
 

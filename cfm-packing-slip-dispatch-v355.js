@@ -379,6 +379,7 @@ function summary(){
    '<small>'+esc((x.createdAt||'').slice(0,19).replace('T',' '))+'</small>'+
    '<button type="button" data-pack-id="'+esc(x.id)+'" data-kind="slip">🖨 Reprint Slip + '+esc(x.bundleCount||x.packages||1)+' Bundle Label(s)</button> '+
    (isSavedBillSlip(x)?'<button type="button" data-pack-id="'+esc(x.id)+'" data-kind="bill">Bill Request</button> ':'')+
+   (x.id&&isSavedBillSlip(x)?'<button type="button" data-edit-pack-note="'+esc(x.id)+'">Edit Remark</button> ':'')+
    '<button type="button" data-pack-id="'+esc(x.id)+'" data-kind="delete" class="pack-delete-row" title="Delete only this dummy/test Packing Slip">🗑 Delete</button></div>').join(''):
   '<small>No confirmed packing slips in Cloud history for this company yet.</small>';
 }
@@ -766,6 +767,8 @@ function build(){
  $('packSlipDeleteAll').onclick=()=>deletePackingSlips(true);
  // Reprint saved history without creating a second shipment or touching stock.
  $('packSlipHistory').onclick=e=>{
+  const note=e.target?.closest?.('[data-edit-pack-note]');
+  if(note){void window.CFM_RECORD_EDIT_V1?.open('packing',note.dataset.editPackNote,read=>{remote=read;summary();});return;}
   const b=e.target?.closest?.('button[data-pack-id]');
   if(!b)return;
   const item=slips().find(x=>String(x.id)===String(b.dataset.packId));
