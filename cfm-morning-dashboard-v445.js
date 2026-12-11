@@ -141,15 +141,64 @@ function dashboardStitchOptions(w){
  if(w&&!ops.length&&personProductGroup(w)==='CF')return ['Complete CF Bag — One Stitching Person'];
  return isFilterPressOrder(w)?[...new Set([...pressSteps,...ops,completedHandoff])]:ops.length>1?[...ops,completedHandoff]:ops;
 }
-function personEntryStitchOptions(w){
- if(w&&personProductGroup(w)==='FBD'){
-  const terms=[w.actualProductType,w.description,w.description2,w.product,w.productName,w.itemCode,w.efpplCode].map(N).join(' ');
-  const separate=/\bBAL{1,2}OON\b|\bBOTTOM[\s-]+PATT[AI]\b|\bEFPPL-101[34]-FBD\b/.test(terms);
-  const finger=/\bFINGERS?\b|\bFBD[\s-]+(?:0?8|0?19|0?37|31|12)\b|\bEFPPL-(?:100[89]|101[0-2])-FBD\b/.test(terms)||
-   employeeStitchOps(w).includes('Topla / Hook Preparation');
-  if(finger&&!separate)return [...fbdFingerEntrySteps,completedHandoff];
+const fingerVariants=new Set([8,12,19,24,31,37]);
+const fingerProductCodes={'1008':19,'1009':37,'1010':31,'1011':12,'1012':8};
+const fingerStep='Finger Munda';
+function fbdFingerInfo(w){
+ if(!w||personProductGroup(w)!=='FBD')return null;
+ const names=[w.actualProductType,w.description,w.description2,w.product,w.productName].map(N);
+ const codes=[w.itemCode,w.efpplCode,w.eagleCode].map(N);
+ const terms=[...names,...codes].join(' ');
+ if(/\bBAL{1,2}OON\b|\bBOTTOM[\s-]+PATT[AI]\b|\bEFPPL-101[34]-FBD\b/.test(terms))return null;
+ const counts=new Set();
+ const take=v=>{const n=Number(v);if(fingerVariants.has(n))counts.add(n);};
+ for(const x of [...names,...codes]){
+  for(const m of x.matchAll(/\bEFPPL[-\s]+(100[89]|101[0-2])[-\s]+FBD\b/g))take(fingerProductCodes[m[1]]);
+  for(const pattern of [/\bFBD(?:[\s-]+FINGER(?:[\s-]+BAG)?|[\s-]+BAG)?[\s:/-]*0*(8|12|19|24|31|37)\b/g,
+   /\b0*(8|12|19|24|31|37)\s*(?:[-]\s*)?FINGERS?\b/g,
+   /\bFINGER(?:[\s-]+BAG)?[\s:/-]+0*(8|12|19|24|31|37)\b/g]){
+   for(const m of x.matchAll(pattern))take(m[1]);
+  }
  }
- return dashboardStitchOptions(w);
+ for(const v of [w.fingersPerBag,w.fingerCount])take(v);
+ const finger=counts.size>0||/\bFINGERS?\b/.test(terms)||employeeStitchOps(w).includes('Topla / Hook Preparation');
+ if(!finger)return null;
+ return {count:counts.size===1?[...counts][0]:null,conflict:counts.size>1};
+}
+function personEntryStitchOptions(w){
+ return fbdFingerInfo(w)?[...fbdFingerEntrySteps,completedHandoff]:dashboardStitchOptions(w);
+}
+function fingerEntryBalance(w,process,step,payload){
+ if(process!=='STITCHING'||N(step)!==N(fingerStep))return null;
+ const f=fbdFingerInfo(w);
+ if(!f)return null;
+ const bagQty=Number(w.orderQty),perBag=f.count,target=bagQty*perBag;
+ if(!perBag||!Number.isSafeInteger(target)||target<1)return {error:f.conflict?
+  'Finger counts on this Work Order disagree. Verify the product before saving.' :
+  'Fingers per bag not recorded. Verify the FBD variant on this Work Order.'};
+ const rows=A(payload?.departmentWork).filter(x=>x?.reportOnly===true&&key(x.workNo)===key(w.workNo)&&
+  N(x.process)==='STITCHING'&&N(x.subDepartment)===N(fingerStep)&&Number(x.doneQty)>0);
+ let done=0,legacy=0;const ids=new Set();
+ for(const x of rows){
+  if(!x.cfmFbdFingerPcsV1){legacy++;continue;}
+  if(!x.cfmDailyEntryId||ids.has(x.cfmDailyEntryId)||x.cfmFbdFingerPcsV1.perBag!==perBag||!Number.isSafeInteger(Number(x.doneQty)))
+   return {error:'Saved Finger Munda records need review before saving more.'};
+  ids.add(x.cfmDailyEntryId);done+=Number(x.doneQty);
+ }
+ if(!Number.isSafeInteger(done)||done>target)return {error:'Saved finger pcs exceed the current target. Verify the Work Order.'};
+ return {target,done,left:target-done,bagQty,perBag,legacy,error:legacy?'Older Finger Munda entries have no unit. Verify them before logging more finger pcs.':''};
+}
+function fingerAutoRemark(balance,q){
+ if(!balance||balance.error||!Number.isSafeInteger(q)||q<1||q>balance.left)return '';
+ return 'Finger Munda: '+q+' pcs done, total '+(balance.done+q)+'/'+balance.target+' pcs, pending '+(balance.left-q)+' pcs.';
+}
+function paintFingerRemark(balance){
+ const el=$('cfmEmpFingerAutoRemark'),qty=$('cfmEmpQty'),remark=$('cfmEmpRemark');
+ if(!el||!qty||!remark)return;
+ const text=fingerAutoRemark(balance,Number(qty.value));
+ el.hidden=!balance;
+ el.textContent=text?'Auto remark: '+text:balance&&!balance.error?'Enter Done finger pcs for the automatic remark.':'';
+ remark.maxLength=text?Math.max(0,remarkMax-text.length-1):remarkMax;
 }
 function manualStitchName(value){return T(value).replace(/\s+/g,' ');}
 function validManualStitch(value){return !!value&&value.length<=64&&!/[\u0000-\u001f\u007f]/.test(value)&&![N(completedHandoff),N(manualStitchChoice),'MANUAL'].includes(N(value));}
@@ -174,7 +223,11 @@ function verifyDashboardPerson(record,payload){
  }
  const w=employeeOrders(payload).find(x=>T(x.workNo)===record.workNo);
  if(!w)reject('Work Order is closed, duplicated or no longer available. Refresh Dashboard.');
- if(Number(w.orderQty)!==record.givenQty||savedPO(w)!==record.poNo)reject('Order Qty or PO changed. Refresh Dashboard and check the Work Order.');
+ const finger=fingerEntryBalance(w,record.process,record.subDepartment,payload);
+ if((finger?finger.target:Number(w.orderQty))!==record.givenQty||savedPO(w)!==record.poNo){
+  if(finger?.error)reject(finger.error);
+  reject('Order Qty, finger target or PO changed. Refresh Dashboard and check the Work Order.');
+ }
  if(!personStages.some(x=>x[1]===record.process))reject('Select a valid stage.');
  if(record.process==='STITCHING'){
   const ops=personEntryStitchOptions(w);
@@ -184,6 +237,15 @@ function verifyDashboardPerson(record,payload){
  }else if(record.subDepartment)reject('Select the correct stage.');
  if(record.cfmPlanCountV1===true&&!canCountHandoff(w,record.process,record.subDepartment,personEntryStitchOptions(w)))reject('Only complete pieces at this stage can enter Auto Plan.');
  const q=record.doneQty;
+ if(finger){
+  if(finger.error)reject(finger.error);
+  if(record.cfmPlanCountV1===true||record.cfmFbdFingerPcsV1?.perBag!==finger.perBag||record.cfmFbdFingerPcsV1?.bagQty!==finger.bagQty)
+   reject('Verify finger count and bag quantity. Finger pieces do not count as complete bags.');
+  if(!Number.isSafeInteger(q)||q<1||q>finger.left)reject('Remaining Finger Munda: '+finger.left+' finger pcs.');
+  if(record.pendingQty!==finger.left-q||!T(record.remark).startsWith(fingerAutoRemark(finger,q)))reject('Finger Munda balance changed. Refresh and check before saving.');
+  return;
+ }
+ if(record.cfmFbdFingerPcsV1)reject('Finger pcs are only for FBD Finger Munda.');
  if((!material||hasQty)&&(!Number.isSafeInteger(q)||q<1||q>Number(w.orderQty)))reject('Done Qty must be between 1 and '+w.orderQty+'.');
  if(material)return; // Rechecks are allowed; they cannot count toward production.
  // Avoid inflating totals: compare verified person logs for this WO and exact
@@ -204,7 +266,7 @@ function dashboardPersonRows(recs,orders,date){
   if(r.cfmDailyEntryId){if(ids.has(r.cfmDailyEntryId))continue;ids.add(r.cfmDailyEntryId)}
   const k=key(r.workNo),w=byWO.get(k),validQty=r.doneQty!==null&&r.doneQty!==undefined&&T(r.doneQty)!==''&&Number.isSafeInteger(Number(r.doneQty))&&Number(r.doneQty)>=0;
   out.push({wo:T(w?.workNo)||T(r.workNo),po:T(r.poNo)||savedPO(w),poConflict:byWO.has(k)&&!w,loggedAt:T(r.updatedAt),
-   remark:T(r.remark),worker:T(r.person),department:personStage(r.process||r.department),task:[T(r.subDepartment),T(r.description)].filter(Boolean).join(' · '),qty:validQty?Number(r.doneQty):'—'});
+   remark:T(r.remark),worker:T(r.person),department:personStage(r.process||r.department),task:[T(r.subDepartment),T(r.description)].filter(Boolean).join(' · '),qty:validQty?Number(r.doneQty):'—',unit:r.cfmFbdFingerPcsV1?'finger pcs':''});
  }
  return out.sort((a,b)=>b.loggedAt.localeCompare(a.loggedAt));
 }
@@ -236,7 +298,7 @@ function personProductGroup(w){
  const codes=[w?.itemCode,w?.efpplCode].map(N).join(' ');
  if(isFilterPressOrder(w))return 'FILTER PRESS';
  if(dailyJetStitchFamily(w)||/\b(?:JET[\s-]*MILL|JM(?:[\s-]*\d+)?)\b/.test(typed+' '+name))return 'JET';
- if(typed==='FBD'||/\bFBD\b|EFPPL-(?:100[89]|101[0-4])-FBD/.test(name+' '+codes)||employeeStitchOps(w).includes('Topla / Hook Preparation'))return 'FBD';
+ if(typed==='FBD'||/\bFBD(?:\b|(?=\d))|EFPPL-(?:100[89]|101[0-4])-FBD/.test(name+' '+codes)||employeeStitchOps(w).includes('Topla / Hook Preparation'))return 'FBD';
  if(typed==='CF BAG'||/\bCF(?:\b|(?=\d))|\bCENTRIFUGE\b|EFPPL-100\d-CF/.test(name+' '+codes))return 'CF';
  if(typed==='RNF'||/\bRNF\b/.test(name+' '+codes))return 'RNF';
  if(typed==='SNF'||/\bSNF\b/.test(name+' '+codes))return 'SNF';
@@ -330,19 +392,27 @@ function syncEmployeeForm(){
  $('cfmEmpManualWrap').hidden=!manualSelected;custom.disabled=locked||!manualSelected;
  const remark=$('cfmEmpRemark'),isCheck=isCheckStage(proc);
  remark.disabled=locked||!proc;qty.required=!isCheck;
- $('cfmEmpQtyLabel').textContent=isCheck?'4. Checked Qty (optional)':'4. Done Qty';
+ const finger=fingerEntryBalance(w,proc,op.value,employeeSnapshot),hint=$('cfmEmpFingerBalance');
+ $('cfmEmpQtyLabel').textContent=finger?'4. Done (finger pcs)':isCheck?'4. Checked Qty (optional)':'4. Done Qty';
+ if(hint){
+  hint.hidden=!finger;
+  hint.textContent=!finger?'':(finger.target?
+   finger.bagQty+' bags × '+finger.perBag+' fingers = '+finger.target+' finger pcs | Done: '+finger.done+' | Pending: '+(finger.legacy?'verify old entries':finger.left)+' pcs. ':'')+(finger.error||'');
+ }
  $('cfmEmpCheckHelp').hidden=!isCheck;
+ paintFingerRemark(finger);
  const handoff=$('cfmEmpHandoff'),canCount=canCountHandoff(w,proc,op.value,ops);
  $('cfmEmpHandoffWrap').hidden=!canCount;handoff.disabled=locked||!canCount;if(!canCount)handoff.checked=false;
  $('cfmEmpActivityWrap').hidden=!manual;
  activity.disabled=locked||!manual;
  qty.disabled=locked||(!w&&!manual)||!proc||(ops.length&&!op.value);
- if(w)qty.max=String(w.orderQty);else qty.removeAttribute('max');
+ if(finger){qty.max=String(finger.left??0);qty.disabled=qty.disabled||!!finger.error||!finger.left;}
+ else if(w)qty.max=String(w.orderQty);else qty.removeAttribute('max');
  const detail=$('cfmEmpOrder');
  const preview=personOrderPreview(w,manual);
  if(detail.textContent!==preview)detail.textContent=preview;
  detail.hidden=!preview;
- button.disabled=employeeSaving||(!employeeDraft&&(!employeeSnapshot||!person.value||(!w&&!manual)||!proc||(ops.length&&!op.value)||(manualSelected&&!validManualStitch(manualStitchName(custom.value)))));
+ button.disabled=employeeSaving||(!employeeDraft&&(finger&&(!!finger.error||!finger.left)||!employeeSnapshot||!person.value||(!w&&!manual)||!proc||(ops.length&&!op.value)||(manualSelected&&!validManualStitch(manualStitchName(custom.value)))));
  button.textContent=employeeSaving?'Saving…':employeeDraft?'Retry same entry':'Save Person Work';
 }
 function mountEmployeeEntry(section){
@@ -370,7 +440,8 @@ function mountEmployeeEntry(section){
  <label id="cfmEmpManualWrap" hidden>Manual Filter Press step<input id="cfmEmpManualStep" placeholder="Enter stitching step" maxlength="64" required disabled></label>
  <label id="cfmEmpActivityWrap" hidden>Work done<input id="cfmEmpActivity" placeholder="e.g. packing cartons prepared" maxlength="160" required disabled></label>
  <label><span id="cfmEmpQtyLabel">4. Done Qty</span><input id="cfmEmpQty" type="number" inputmode="numeric" min="1" step="1" required></label>
- <label id="cfmEmpRemarkWrap">5. Remark (optional)<input id="cfmEmpRemark" maxlength="200" placeholder="e.g. Cloth checked, width mismatch"></label>
+ <label id="cfmEmpRemarkWrap">5. Remark (optional)<input id="cfmEmpRemark" maxlength="200" placeholder="e.g. Cloth checked, width mismatch"><small id="cfmEmpFingerAutoRemark" aria-live="polite" hidden></small></label>
+ <p id="cfmEmpFingerBalance" role="status" aria-live="polite" hidden></p>
  <p id="cfmEmpCheckHelp" hidden>Enter checked quantity or a remark. Check entries do not update production totals.</p>
  </div>
  <label id="cfmEmpHandoffWrap" hidden><input type="checkbox" id="cfmEmpHandoff" disabled> Count in Auto Plan (full pieces completed, not parts or a repeat entry)</label><p>Uses the selected work date. This does not change stock or dispatch.</p>
@@ -381,6 +452,7 @@ function mountEmployeeEntry(section){
  const result=$('cfmEmpResult');
  const clearQty=()=>{qty.value='';$('cfmEmpHandoff').checked=false;result.textContent='';syncEmployeeForm()};
  const activity=$('cfmEmpActivity'),remark=$('cfmEmpRemark');
+ qty.oninput=()=>{const {w,proc}=employeeFormData();paintFingerRemark(fingerEntryBalance(w,proc,op.value,employeeSnapshot));};
  person.onchange=()=>{wo.value='';stage.value='';activity.value='';remark.value='';clearQty()};
  wo.onchange=()=>{stage.value='';activity.value='';remark.value='';clearQty()};
  const custom=$('cfmEmpManualStep');custom.oninput=syncEmployeeForm;
@@ -391,13 +463,18 @@ function mountEmployeeEntry(section){
    const {w,manual,proc,ops,press}=employeeFormData(),q=isCheckStage(proc)&&!T(qty.value)?'':Number(qty.value),selectedDate=date.value;
    const manualStep=press&&op.value===manualStitchChoice;
    if(manualStep&&!validManualStitch(manualStitchName(custom.value))){result.textContent='Enter a valid manual stitching step (up to 64 characters).';return}
-   if((!w&&!manual)||!person.value||!proc||(ops.length&&!op.value)||(manual&&!T(activity.value))||(q!==''&&(!Number.isSafeInteger(q)||q<1||(w&&q>Number(w.orderQty))))||!selectedDate||selectedDate>plantWorkDay()){result.textContent='Check employee, Work Order or manual activity, stage, date and Done Qty.';return}
+   const finger=fingerEntryBalance(w,proc,op.value,employeeSnapshot);
+   if(finger?.error){result.textContent=finger.error;return}
+   if((!w&&!manual)||!person.value||!proc||(ops.length&&!op.value)||(manual&&!T(activity.value))||(q!==''&&(!Number.isSafeInteger(q)||q<1||(w&&q>(finger?finger.left:Number(w.orderQty)))))||!selectedDate||selectedDate>plantWorkDay()){result.textContent='Check employee, Work Order or manual activity, stage, date and Done Qty.';return}
+   const autoRemark=fingerAutoRemark(finger,q),entryRemark=[autoRemark,T(remark.value)].filter(Boolean).join(' ');
+   if(entryRemark.length>remarkMax){result.textContent='Shorten the optional note so it fits with the automatic remark.';return}
    const rec={cfmDailyEntryId:'CFM-DW-'+(crypto.randomUUID?.()||Date.now()+'-'+Math.random().toString(36).slice(2)),employeeDashboardV1:true,reportOnly:true,manualPersonWork:manual,
     ...($('cfmEmpHandoff').checked&&canCountHandoff(w,proc,op.value,ops)?{cfmPlanCountV1:true}:{}),
     ...(manualStep?{cfmManualStitchV1:true}:{}),
+    ...(finger?{cfmFbdFingerPcsV1:{perBag:finger.perBag,bagQty:finger.bagQty}}:{}),
     date:selectedDate,process:proc,subDepartment:manualStep?manualStitchName(custom.value):ops.length?op.value:'',person:person.value,workNo:T(w?.workNo),poNo:savedPO(w),
-    party:T(w?.party),description:manual?T(activity.value):T(w?.description)||personStage(proc),description2:T(w?.description2),remark:T(remark.value),shift:'GENERAL',
-    givenQty:w?Number(w.orderQty):'',doneQty:q,pendingQty:w&&!isCheckStage(proc)?Number(w.orderQty)-q:'',updatedAt:new Date().toISOString()};
+    party:T(w?.party),description:manual?T(activity.value):T(w?.description)||personStage(proc),description2:T(w?.description2),remark:entryRemark,shift:'GENERAL',
+    givenQty:finger?finger.target:w?Number(w.orderQty):'',doneQty:q,pendingQty:finger?finger.left-q:w&&!isCheckStage(proc)?Number(w.orderQty)-q:'',updatedAt:new Date().toISOString()};
    try{verifyDashboardPerson(rec,employeeSnapshot)}catch(err){result.textContent=err.message;return}
    employeeDraft=rec;
   }
@@ -409,11 +486,12 @@ function mountEmployeeEntry(section){
    // The existing guarded append checks this same validation again after
    // reading Cloud, before each compare-and-swap attempt.
    await send(rec,verifyDashboardPerson);
+   if(rec.cfmFbdFingerPcsV1&&employeeSnapshot)employeeSnapshot={...employeeSnapshot,departmentWork:[...A(employeeSnapshot.departmentWork).filter(r=>r?.cfmDailyEntryId!==rec.cfmDailyEntryId),rec]};
    if(personSource){personSource.people=[...A(personSource.people).filter(r=>r?.cfmDailyEntryId!==rec.cfmDailyEntryId),rec];paintDailyPeople()}
-   employeeDraft=null;qty.value='';activity.value='';remark.value='';$('cfmEmpHandoff').checked=false;result.textContent=(rec.cfmPlanCountV1?'Saved for Auto Plan · ':'Saved · ')+rec.person+' · '+(rec.workNo||'No Work Order')+' · '+(rec.subDepartment||personStage(rec.process))+(rec.doneQty===''?'':' · '+rec.doneQty);
+   employeeDraft=null;qty.value='';activity.value='';remark.value='';$('cfmEmpHandoff').checked=false;result.textContent=(rec.cfmPlanCountV1?'Saved for Auto Plan · ':'Saved · ')+rec.person+' · '+(rec.workNo||'No Work Order')+' · '+(rec.subDepartment||personStage(rec.process))+(rec.doneQty===''?'':' · '+rec.doneQty+(rec.cfmFbdFingerPcsV1?' finger pcs':''));
    void refresh();
   }catch(err){
-   if(err?.code==='CFM_ENTRY_CHECK')employeeDraft=null;
+   if(err?.code==='CFM_ENTRY_CHECK'){const wasFinger=!!employeeDraft?.cfmFbdFingerPcsV1;employeeDraft=null;if(wasFinger)void refresh();}
    result.textContent=(err?.message||'Save not confirmed')+(employeeDraft?' · Retry the same entry.':'');
   }finally{employeeSaving=false;date.disabled=!!employeeDraft;syncEmployeeForm()}
  };
@@ -435,7 +513,7 @@ function employeePrintLabel(r){
 function personPrintHTML(shown,date,department,logo=''){
  const entries=shown.map(r=>({r,name:T(r.worker)})).sort((a,b)=>Number(!a.name)-Number(!b.name)||N(a.name).localeCompare(N(b.name)));
  const missing=entries.filter(x=>!x.name).length;
- const body=entries.map(({r,name})=>'<tr'+(name?'':' class="unassigned"')+'><td class="worker">'+E(name||'Not recorded')+'</td><td>'+E(r.department)+'</td><td>'+E(r.task||'—')+(r.remark?'<br><b>Remark:</b> '+E(r.remark):'')+'</td><td>'+E(r.wo||'No Work Order')+'</td><td>'+E(r.wo?employeePrintLabel(r):'')+'</td><td class="qty">'+E(r.qty)+'</td></tr>').join('');
+ const body=entries.map(({r,name})=>'<tr'+(name?'':' class="unassigned"')+'><td class="worker">'+E(name||'Not recorded')+'</td><td>'+E(r.department)+'</td><td>'+E(r.task||'—')+(r.remark?'<br><b>Remark:</b> '+E(r.remark):'')+'</td><td>'+E(r.wo||'No Work Order')+'</td><td>'+E(r.wo?employeePrintLabel(r):'')+'</td><td class="qty">'+E(r.qty)+(r.unit?' '+E(r.unit):'')+'</td></tr>').join('');
  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CFM Daily Person Work · ${E(date)}</title><style>
  @page{size:A4 portrait;margin:10mm}*{box-sizing:border-box}body{font:10.5px/1.28 Arial,sans-serif;color:#192d25;margin:0}header{border-bottom:1.5px solid #254936;display:flex;align-items:center;gap:11px;padding:0 0 6px;margin:0 0 7px}
  img{width:66px;height:40px;object-fit:contain;background:#fff}.company{font-size:10px;font-weight:700;letter-spacing:.02em}h1{font-size:18px;margin:2px 0}
@@ -471,7 +549,7 @@ function paintDailyPeople(){
  const shown=getPersonReportRows(date.value,selected),named=shown.filter(r=>r.worker).length;
  print.disabled=shown.length===0;
  status.textContent=shown.length?named+' with employee name · '+(shown.length-named)+' without a saved name':(date.value?(personError?'No person logs found; daily plans are temporarily unavailable.':'No completed work saved for this date'+(selected?' in '+selected:'')+'.'):'Select a work date.');
- rows.innerHTML=(personAll?shown:shown.slice(0,5)).map(r=>'<tr><td><b>'+E(r.worker||'Not recorded')+'</b></td><td>'+E(r.department)+'</td><td><b>'+E(r.wo||'No Work Order')+'</b>'+(r.wo?'<small>PO: '+E(employeePrintLabel(r))+'</small>':'')+(r.task?'<small>'+E(r.task)+'</small>':'')+(r.remark?'<small><b>Remark:</b> '+E(r.remark)+'</small>':'')+'</td><td><b>'+E(r.qty)+'</b></td></tr>').join('');
+ rows.innerHTML=(personAll?shown:shown.slice(0,5)).map(r=>'<tr><td><b>'+E(r.worker||'Not recorded')+'</b></td><td>'+E(r.department)+'</td><td><b>'+E(r.wo||'No Work Order')+'</b>'+(r.wo?'<small>PO: '+E(employeePrintLabel(r))+'</small>':'')+(r.task?'<small>'+E(r.task)+'</small>':'')+(r.remark?'<small><b>Remark:</b> '+E(r.remark)+'</small>':'')+'</td><td><b>'+E(r.qty)+'</b>'+(r.unit?'<small>'+E(r.unit)+'</small>':'')+'</td></tr>').join('');
  more.hidden=shown.length<=5;more.textContent=personAll?'Show first 5':'Show all '+shown.length;
 }
 function mountDailyPeople(root){
