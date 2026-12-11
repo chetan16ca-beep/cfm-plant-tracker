@@ -101,7 +101,7 @@ function mount(el){
  strip.append(card);if(stock)strip.append(stock);nav.before(strip);
  const shortcuts=document.createElement('nav');shortcuts.id='cfmFrontShortcuts';shortcuts.setAttribute('aria-label','Dashboard shortcuts');
  const daily=[
-  ['search','Search'],['refresh','Refresh'],['alertHistory','🔔 Alerts'],['bill','Bill Request'],['challan','Challan'],['cut','Cutting Entry'],['packing','Packing Slip'],['label','Eagle Label'],['print','Print'],['work','Daily Person Work'],['editPersonWork','Manage Person Entries'],['po','PO / Work Order'],['manualWO','Manual Work Order'],['pending','Pending Orders'],['store','Stock'],['srltracker','Serial / SRL']
+  ['search','Search'],['refresh','Refresh'],['alertHistory','🔔 Alerts'],['bill','Bill Request'],['challan','Challan'],['cut','Cutting Entry'],['packing','Packing Slip'],['label','Eagle Label'],['print','Print'],['work','Daily Person Work'],['editPersonWork','Manage Person Entries'],['po','PO / Work Order'],['manageWO','Edit / Delete WO'],['manualWO','Manual Work Order'],['pending','Pending Orders'],['store','Stock'],['srltracker','Serial / SRL']
  ];
  const more=[
   ['productionQC','QC Toolkit'],['dashboard','Dashboard'],['excel','Excel'],['docs','Documents'],['print','Print'],['backup','Backup'],['settings','Settings'],['departments','All Departments'],['orderControl','Order Control Center'],['qtyCheck','Qty Check'],['srlLabel','SRL Label'],['active','Active SRL'],['cleaning','Cleaning SOPs']
@@ -161,6 +161,7 @@ function mount(el){
    if(button)button.click();else alert.textContent='Refresh is unavailable. Save your work before reloading the ERP.';
    return;
   }
+  if(action==='manageWO'){if(window.CFM_WO_CORRECT_V413?.open)window.CFM_WO_CORRECT_V413.open();else alert.textContent='Work Order tools are loading. Try again shortly.';return;}
   if(action==='po'){parentLaunch('cfmPOOpen');return;}
   if(action==='manualWO'){
    window.top.location.assign(new URL('./fast-work-order.html?v=430',document.baseURI).href);return;

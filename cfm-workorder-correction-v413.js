@@ -50,9 +50,71 @@ function downstream(payload,row){
  const linked=!!cuts.length||reportedCut>0||shipped>0||shippedStatus;
  return {linked,cuts:cuts.length,cutQty:reportedCut,shipped,shippedStatus};
 }
+const duplicateField='cfmDuplicateArchiveV1';
+const workKey=x=>norm(x).replace(/^CFM[\s/-]*(?=\d)/,'').replace(/^0+(?=\d+$)/,'');
+const noEditMeta=new Set(['workOrderCorrectionAudit','workOrderAudit','backup','backups']);
+function exactWorkRef(node,k,depth=0){
+ if(!node||depth>8||typeof node!=='object')return false;
+ if(Array.isArray(node))return node.some(x=>exactWorkRef(x,k,depth+1));
+ for(const [field,v] of Object.entries(node)){
+  if(/^CFM[\s/-]*\d+$/i.test(field)&&workKey(field)===k)return true;
+  if(/^(?:wo|wonos?|woid|worknos?|workordernos?|workorders?|workordernumber|openworkno|closeworkno|orderworkno|linkedworkno|fromworkno|toworkno|batchwo)$/i.test(field.replace(/[\s_-]/g,''))){
+   if((Array.isArray(v)?v:[v]).some(x=>(typeof x==='number'||typeof x==='string')&&workKey(x)===k))return true;
+  }
+  if(exactWorkRef(v,k,depth+1))return true;
+ }
+ return false;
+}
+function orderLinks(payload,row){
+ const k=workKey(row?.workNo),notes=[];
+ if(!k)return ['Work Order Number'];
+ if(norm(row.status)!=='PENDING'||norm(row.dispatchStatus)&&!['PENDING','NOT STARTED'].includes(norm(row.dispatchStatus)))notes.push('Work Order status');
+ if(row.orderInboxId||row.cfmManualDispatchV1||row.cfmStitchPlanV1||row.dispatchDate||row.dispatchDoneAt||
+    row.billNo||row.billRequestedAt||row.challanNo||row.challanRequestedAt||
+    ['REQUESTED','DONE','READY','ISSUED'].includes(norm(row.billStatus))||['REQUESTED','DONE','READY','ISSUED'].includes(norm(row.challanStatus))||
+    row.deliveredMaterial||['cutQty','stitchQty','packedQty','packingQty','dispatchQty','deliveryQty','shippedQty'].some(x=>Number(row[x])>0))
+  notes.push('Saved production, assignment, or accounts details');
+ for(const [name,value] of Object.entries(payload||{})){
+  if(name==='pending'||noEditMeta.has(name)||!value||typeof value!=='object')continue;
+  if(exactWorkRef(value,k))notes.push(name);
+ }
+ return [...new Set(notes)];
+}
+function exactDuplicate(a,b){
+ const qty=Number(a.orderQty);
+ return a!==b&&workKey(a.workNo)!==workKey(b.workNo)&&!!norm(a.party)&&!!norm(a.description)&&Number.isSafeInteger(qty)&&qty>0&&qty===Number(b.orderQty)&&
+  ['party','poNo','description','description2','itemCode','eagleCode','actualProductType','cloth','width'].every(k=>norm(a[k])===norm(b[k]));
+}
+function uniqueNormalized(rows,wo){
+ const k=workKey(wo),hits=k?rows.filter(r=>workKey(r.workNo)===k):[];
+ return hits.length===1?hits[0]:null;
+}
+function compareRecord(a,b){return JSON.stringify(a)===JSON.stringify(b);}
+function duplicateArchivePatch(payload,original,change){
+ const rows=Array.isArray(payload?.pending)?payload.pending:[],r=uniqueNormalized(rows,original.workNo);
+ if(!r||!compareRecord(r,original))throw Error('This Work Order changed. Reload it before trying again.');
+ const stamp=new Date().toISOString(),prior=r[duplicateField],archived=!!(r.archived&&prior?.active===true);
+ let next;
+ if(change.restore){
+  if(!archived||norm(r.status)!=='ARCHIVED')throw Error('Only Work Orders archived by this tool can be restored.');
+  const {archivedAt:oldArchiveTime,archived:oldArchiveState,...rest}=r;
+  next={...rest,status:prior.previousStatus||'PENDING',archived:false,[duplicateField]:{...prior,active:false,restoredAt:stamp}};
+ }else{
+  if(r.archived||prior?.active)throw Error('This Work Order is already archived.');
+  const links=orderLinks(payload,r);
+  if(links.length)throw Error('Linked records found: '+links.join(', ')+'. Nothing was archived.');
+  const keep=uniqueNormalized(rows,change.keep),reason=str(change.reason);
+  if(!keep||keep.archived||['ARCHIVED','CANCELLED','CANCELED'].includes(norm(keep.status))||!exactDuplicate(r,keep))
+   throw Error('The Work Order to keep must be an active exact match (party, PO, item and quantity).');
+  if(reason.length<3||reason.length>200)throw Error('Enter a short reason (3–200 characters).');
+  const earlier=prior&&typeof prior==='object'?[...(Array.isArray(prior.earlier)?prior.earlier:[]),{reason:prior.reason,keep:prior.keep,archivedAt:prior.archivedAt,restoredAt:prior.restoredAt}]:[];
+  next={...r,archived:true,status:'ARCHIVED',archivedAt:stamp,[duplicateField]:{active:true,previousStatus:r.status,keep:keep.workNo,reason,archivedAt:stamp,earlier}};
+ }
+ return {payload:{...payload,pending:rows.map(x=>x===r?next:x)},next};
+}
 function editable(row,payload){
- const d=downstream(payload,row);
- return simple.map(k=>({key:k,label:labels[k],locked:d.linked&&sensitive.has(k)}));
+ const d=downstream(payload,row),linked=d.linked||orderLinks(payload,row).some(x=>x!=='Work Order status');
+ return simple.map(k=>({key:k,label:labels[k],locked:!!row.archived||linked&&sensitive.has(k)}));
 }
 function toValue(r,k){return r?.[k]==null?'':String(r[k])}
 function same(a,b,k){
@@ -76,6 +138,7 @@ function changesFor(old,values){
  return list;
 }
 function validate(old,values,payload){
+ if(old.archived)throw Error('Restore this Work Order before editing.');
  const change=changesFor(old,values);
  if(!change.length)throw Error('No changes entered. Nothing to save.');
  if(change.length>14)throw Error('Too many edits at once. Review original Work Order.');
@@ -102,7 +165,8 @@ function validate(old,values,payload){
   throw Error('Order Qty must be a positive whole number.');
  if(!ordered&&change.some(x=>x.key==='orderQty'))throw Error('Order Qty cannot be cleared.');
  const d=downstream(payload,old);
- const locked=change.filter(x=>d.linked&&sensitive.has(x.key));
+ const hasLinked=d.linked||orderLinks(payload,old).some(x=>x!=='Work Order status');
+ const locked=change.filter(x=>hasLinked&&sensitive.has(x.key));
  if(locked.length)throw Error('Cutting / Packing / Dispatch / archived history exists. Cannot safely change: '+
    locked.map(x=>labels[x.key]).join(', ')+'. Only non-production details can be corrected here.');
  const cut=Number(old.cutQty)||0,shipped=d.shipped;
@@ -149,7 +213,13 @@ function render(){
    (locked?' <small>Locked: production started</small>':'')+'</span>'+field+'</label>';
  }).join('');
  $('cfm413Preview').textContent='No changes entered.';
- $('cfm413Save').disabled=false;
+ $('cfm413Save').disabled=!!original.archived;
+ const archived=!!(original.archived&&original[duplicateField]?.active);
+ const dup=$('cfm413DuplicateAction');
+ dup.hidden=!!original.archived&&!archived;
+ dup.textContent=archived?'Restore Archived Work Order':'Delete Duplicate (Archive)';
+ dup.disabled=!archived&&orderLinks(snapshot.payload,original).length>0;
+ dup.title=dup.disabled?'This Work Order has linked records and cannot be archived here.':'';
  status('Cloud Work Order '+original.workNo+' loaded. Correct wrong details and review Changes before saving.');
 }
 async function loadWO(wo){
@@ -164,7 +234,7 @@ async function loadWO(wo){
   const row=matchingOrder(latest.payload.pending,key);
   if(!row)throw Error('Work Order missing or duplicate on Cloud: '+key);
   selectedNo=str(row.workNo);original=JSON.parse(JSON.stringify(row));render();
- }catch(e){original=null;status('Unable to edit: '+String(e.message||e),true)}
+ }catch(e){original=null;$('cfm413DuplicateAction').disabled=true;status('Unable to edit: '+String(e.message||e),true)}
  finally{busy=false}
 }
 async function refresh(){
@@ -269,12 +339,54 @@ async function saveCorrection(){
   status((acknowledged?'Cloud received edit; verify before retrying. ':'Edit not confirmed. ')+String(e.message||e),true);
  }finally{cloudBusy=false;busy=false;$('cfm413Save').disabled=false}
 }
+async function actOnDuplicate(){
+ if(busy||!original||!snapshot||$('cfm413DuplicateAction').disabled)return;
+ if(typeof cloudFetch!=='function'||typeof cloudHeaders!=='function'||typeof CLOUD_URL==='undefined'||!cloudReady||cloudBusy||cloudDirty){
+  status('Refresh Cloud and clear pending sync before changing a Work Order. Nothing saved.',true);return;
+ }
+ const record=original,wo=str(record.workNo),restore=!!(record.archived&&record[duplicateField]?.active);
+ const matches=restore?[]:snapshot.payload.pending.filter(r=>!r.archived&&!['ARCHIVED','CANCELLED','CANCELED'].includes(norm(r.status))&&exactDuplicate(record,r));
+ if(!restore&&!matches.length){status('No active exact duplicate found. Nothing archived.',true);return}
+ let keep='',reason='';
+ if(!restore){
+  keep=window.prompt('Work Order to KEEP (active exact match): '+matches.map(r=>r.workNo).join(', '),matches.length===1?matches[0].workNo:'');
+  if(keep===null)return;
+  reason=window.prompt('Reason for archiving '+wo+':','Duplicate created by mistake');if(reason===null)return;
+ }
+ const cmd={restore,keep,reason};
+ try{duplicateArchivePatch(snapshot.payload,record,cmd)}catch(e){status(e.message,true);return}
+ if(!window.confirm(restore?'Restore '+wo+' to the active Work Order list?':
+   'Hide duplicate '+wo+' from active work and keep '+keep+'? Both records remain in history.'))return;
+ busy=true;cloudBusy=true;$('cfm413Save').disabled=$('cfm413DuplicateAction').disabled=true;
+ try{
+  const latest=await cloudFetch();
+  if(!validState(latest?.payload)||!Number.isSafeInteger(Number(latest.version))||cloudDirty)throw Error('Live Cloud could not be verified.');
+  const {payload,next}=duplicateArchivePatch(latest.payload,record,cmd),base=Number(latest.version);
+  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),18000);
+  let failure;
+  try{
+   const result=await fetch(CLOUD_URL+'/rest/v1/cfm_shared_state?id=eq.main&version=eq.'+base,{
+    method:'PATCH',signal:controller.signal,headers:{...cloudHeaders(),Prefer:'return=representation','x-cfm-base-version':String(base)},
+    body:JSON.stringify({payload,version:base+1,updated_at:new Date().toISOString()})});
+   if(!result.ok)throw Error('HTTP '+result.status);
+  }catch(e){failure=e;}finally{clearTimeout(timeout);}
+  const receipt=await cloudFetch(),saved=uniqueNormalized(receipt?.payload?.pending||[],wo);
+  if(!saved||saved.archived!==next.archived||!compareRecord(saved[duplicateField],next[duplicateField]))
+   throw Error('Change not verified. Refresh Cloud before retrying.'+(failure?' '+failure.message:''));
+  snapshot=receipt;original=saved;render();
+  status(wo+(restore?' restored.':' archived as duplicate. Work Order '+saved[duplicateField].keep+' stays active.'));
+  try{if(!cloudDirty)setTimeout(()=>cloudPoll(),0);}catch(_){}
+ }catch(e){status(String(e.message||e),true);$('cfm413DuplicateAction').disabled=false;$('cfm413Save').disabled=!!original?.archived;}
+ finally{busy=false;cloudBusy=false}
+}
 function open(defaultWO=''){
+ if(busy)return;
  if(!$('cfm413Dialog'))mount();
  const dlg=$('cfm413Dialog');if(!dlg)return;
  if(dlg.open)dlg.close();
  dlg.showModal();
  selectedNo=str(defaultWO);
+ original=null;$('cfm413DuplicateAction').disabled=$('cfm413Save').disabled=true;
  if(defaultWO)$('cfm413Search').value=selectedNo;
  refresh();
 }
@@ -283,7 +395,7 @@ function mount(){
  const pending=$('view-pending'),search=$('pendingSearch');
  if(!pending||!search)return false;
  const btn=document.createElement('button');btn.id='cfm413Open';btn.type='button';
- btn.textContent='✎ Correct Work Order (Cloud)';
+ btn.textContent='✎ Edit / Delete Work Order';
  btn.title='Edit incorrect Work Order information with Cloud verification and audit trail';
  const target=search.closest('label')||search;
  target.after(btn);btn.onclick=()=>open();
@@ -298,7 +410,7 @@ function mount(){
  '<div class="cfm413-changes"><b>Before → After (Review)</b><pre id="cfm413Preview">No corrections entered.</pre></div>'+
  '<div id="cfm413Status" role="status"></div></div>'+
  '<div class="cfm413-foot"><button id="cfm413Refresh">↻ Refresh Cloud</button>'+
- '<button id="cfm413Review">Review Changes</button><button id="cfm413Save">✓ Save Verified Correction</button></div>';
+ '<button id="cfm413Review">Review Changes</button><button id="cfm413Save" disabled>✓ Save Verified Correction</button><button id="cfm413DuplicateAction" type="button" disabled>Delete Duplicate (Archive)</button></div>';
  document.body.append(dialog);
  const css=document.createElement('style');css.id='cfm413Style';
  css.textContent='#cfm413Open{display:inline-flex!important;margin:8px 5px!important;padding:9px 12px!important;border:1px solid #69a8c9!important;border-radius:8px!important;background:#e6f5ff!important;color:#12537a!important;font:800 12px Arial!important;cursor:pointer}'+
@@ -325,16 +437,18 @@ function mount(){
  '#cfm413Dialog #cfm413Save{background:#0d6844;color:#fff;border-color:#0d6844}'+
  '@media(max-width:660px){#cfm413Dialog .cfm413-fields{grid-template-columns:1fr}}';
  document.head.append(css);
- $('cfm413Close').onclick=()=>dialog.close();
+ $('cfm413Close').onclick=()=>{if(!busy)dialog.close()};
  $('cfm413Load').onclick=()=>loadWO($('cfm413Search').value);
  $('cfm413Refresh').onclick=refresh;
  $('cfm413Review').onclick=previewChanges;
  $('cfm413Save').onclick=saveCorrection;
+ $('cfm413DuplicateAction').onclick=actOnDuplicate;
+ dialog.addEventListener('cancel',e=>{if(busy)e.preventDefault()});
  $('cfm413Fields').addEventListener('input',previewChanges);
  $('cfm413Search').addEventListener('change',()=>{if($('cfm413Search').value)loadWO($('cfm413Search').value)});
  return true;
 }
-window.CFM_WO_CORRECT_V413=Object.freeze({open,mount,downstream,validate,changesFor});
+window.CFM_WO_CORRECT_V413=Object.freeze({open,mount,downstream,validate,changesFor,duplicateArchivePatch,orderLinks});
 function init(){let tries=0;const timer=setInterval(()=>{if(mount()||++tries>80)clearInterval(timer)},400);mount()}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
 })();
