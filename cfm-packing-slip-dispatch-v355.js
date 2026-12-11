@@ -267,9 +267,21 @@ function choosePackQuick(wo){
  el.value=wo;if(box)box.value='';renderPackQuickSearch();el.dispatchEvent(new Event('change',{bubbles:true}));
 }
 window.CFM_PACK_QUICK_ENTRY={matches:quickPackingMatches,remaining:quickRemaining};
+function isSavedBillSlip(s){
+ return !!s?.id&&!!s?.slipNo&&!['TRUE','1'].includes(up(s.draft))&&['MANUAL CONFIRMED SHIPMENT','MANUAL CONFIRMED COMBINED SHIPMENT'].includes(up(s.source));
+}
+function showPackingBill(s,scroll=false){
+ if(scroll&&busy)return;
+ if(!isSavedBillSlip(s)){say('Save the Packing Slip first to open Bill Request.',true);return}
+ const host=$('packSlipAccountRequest'),api=window.CFM_ADV_BILL_V444;
+ if(!api?.mountPackingRequest){say('Bill Request not loaded. Refresh ERP and try again.',true);return}
+ api.mountPackingRequest(host,s);
+ if(scroll){host.scrollIntoView({block:'nearest'});host.querySelector('summary')?.focus({preventScroll:true});}
+}
 function summary(){
  const row=current(),panel=$('packSlipSummary');
  verifiedSlip=null;window.CFM_ADV_BILL_V444?.mountPackingRequest?.($('packSlipAccountRequest'),null);$('packSlipPrint').disabled=true;$('packSlipA4').disabled=true;$('packSlipCarton').disabled=true;
+ $('packSlipBillNow').disabled=busy||!row||!forWork(row.workNo).some(isSavedBillSlip);
  if(!row){renderPackQuickQty(null);panel.textContent='Choose a Work Order.';return}
  selected=row;
  const history=forWork(row.workNo),data=packingWOFields(row),nowDate=packingPrintDate(new Date().toISOString());
@@ -299,6 +311,7 @@ function summary(){
    ' · Previous '+esc(x.previousDispatched)+' · Balance '+esc(x.balanceAfter)+
    '<small>'+esc((x.createdAt||'').slice(0,19).replace('T',' '))+'</small>'+
    '<button type="button" data-pack-id="'+esc(x.id)+'" data-kind="slip">🖨 Reprint Slip + '+esc(x.bundleCount||x.packages||1)+' Bundle Label(s)</button> '+
+   (isSavedBillSlip(x)?'<button type="button" data-pack-id="'+esc(x.id)+'" data-kind="bill">Bill Request</button> ':'')+
    '<button type="button" data-pack-id="'+esc(x.id)+'" data-kind="delete" class="pack-delete-row" title="Delete only this dummy/test Packing Slip">🗑 Delete</button></div>').join(''):
   '<small>No confirmed packing slips in Cloud history for this company yet.</small>';
 }
@@ -419,11 +432,11 @@ async function saveSlip(){
   summary();
   say('✓ SAVED TO LIVE CLOUD: '+record.slipNo+' · This dispatch '+amount+' · Total sent '+record.totalDispatched+' · Balance '+record.balanceAfter);
   verifiedSlip=record;$('packSlipPrint').disabled=false;$('packSlipA4').disabled=false;$('packSlipCarton').disabled=false;
-  window.CFM_ADV_BILL_V444?.mountPackingRequest?.($('packSlipAccountRequest'),record);
+  showPackingBill(record);
  }catch(e){
   verifiedSlip=null;
   say('⚠ '+String(e.message||e)+'. If save may have reached Cloud, press Refresh and inspect history. Do not duplicate dispatch.',true);
- }finally{busy=false;$('packSlipSave').disabled=false}
+ }finally{busy=false;$('packSlipSave').disabled=false;$('packSlipBillNow').disabled=!forWork($('packSlipWO').value).some(isSavedBillSlip)}
 }
 
 function printSafe(v){return esc(v===null||v===undefined||v===''?'—':v)}
@@ -677,7 +690,7 @@ function build(){
  '<p style="font-size:11px">Preview is not a release slip. At handover, save Actual Dispatch and give the final numbered Packing Slip to dispatch before the material leaves. Reprint does not record another dispatch.</p>'+
  '</div><div><h3 class="cfmPackingSection">2. Quantities &amp; History</h3><div id="packSlipSummary">Select Work Order.</div><div id="packSlipHistory" style="margin-top:10px;max-height:220px;overflow:auto"></div></div></div>'+
  '<div id="packSlipMsg" role="status">Load live Cloud to begin.</div><section id="packSlipAccountRequest" hidden></section>'+
- '<div class="pfoot"><button id="packSlipDeleteOne" type="button">🗑 Delete Single</button><button id="packSlipDeleteAll" type="button">🗑 Delete All Demo Slips</button><button id="packSlipPreview">👁 A4 Preview (No Save)</button><button id="packSlipSave" class="action">✓ Save Actual Dispatch Qty</button><button id="packSlipPrint" disabled>👁 Saved Slip Preview</button><button id="packSlipA4" disabled>🖨 A4 Landscape Preview & Print</button><button id="packSlipCarton" disabled>📦 Print Packing Label 4×4</button></div>';
+ '<div class="pfoot"><button id="packSlipDeleteOne" type="button">🗑 Delete Single</button><button id="packSlipDeleteAll" type="button">🗑 Delete All Demo Slips</button><button id="packSlipPreview">👁 A4 Preview (No Save)</button><button id="packSlipSave" class="action">✓ Save Actual Dispatch Qty</button><button id="packSlipBillNow" type="button" disabled title="For the latest saved slip of this Work Order. Use History for an older slip.">Bill Request</button><button id="packSlipPrint" disabled>👁 Saved Slip Preview</button><button id="packSlipA4" disabled>🖨 A4 Landscape Preview & Print</button><button id="packSlipCarton" disabled>📦 Print Packing Label 4×4</button></div>';
  document.body.append(d);
  installAddressPaste('packSlipPartyAddress',()=>JSON.stringify([$('packSlipWO')?.value,current()?.party,current()?.poNo]));
  installPackingMeta('packSlipDialog','packSlipRemarks');
@@ -690,6 +703,7 @@ function build(){
   if(!b)return;
   const item=slips().find(x=>String(x.id)===String(b.dataset.packId));
   if(!item){say('Slip not present in live Cloud history. Refresh first.',true);return}
+  if(b.dataset.kind==='bill'){showPackingBill(item,true);return}
   if(b.dataset.kind==='delete'){deletePackingSlips(false,String(item.id));return}
   if(b.dataset.kind==='carton')printCartonLabel(item);
   else printSlip(true,item);
@@ -707,6 +721,7 @@ function build(){
  $('packSlipPartyAddress').oninput=summary;
  $('packSlipPreview').onclick=previewFromWorkOrder;
  $('packSlipReload').onclick=load;
+ $('packSlipBillNow').onclick=()=>showPackingBill(forWork($('packSlipWO').value).filter(isSavedBillSlip).at(-1),true);
  $('packSlipThis').oninput=summary;$('packSlipPrior').oninput=summary;
  $('packSlipSave').onclick=saveSlip;$('packSlipPrint').onclick=()=>printSlip(false);$('packSlipA4').onclick=()=>printSlip(true);$('packSlipCarton').onclick=()=>printCartonLabel();
 }

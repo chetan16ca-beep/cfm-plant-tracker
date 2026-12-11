@@ -181,12 +181,13 @@ function simpleItems(p,rows,type,qtyFor){
 }
 function simpleFormat(req){return format(req)}
 const simpleStatus=t=>{$('abrStatus').textContent=t};
-async function simpleShare(req,mode){
+async function simpleShare(req,mode,report=simpleStatus){
  if(mode==='save')return;
  try{
   const live=await cloudFetch(),p=live?.payload;
   const requests=A(p?.accountsQtyRequests),idx=requests.findIndex(x=>x.id===req.id);
   if(idx<0)throw Error('Saved request not found on Cloud. Refresh before sharing.');
+  req=requests[idx];
   for(const item of A(req.items)){
    const rows=A(p.pending).filter(w=>packingKey(w.workNo)===packingKey(item.workNo));
    if(rows.length!==1)throw Error(item.workNo+' · verify Work Order before sharing.');
@@ -196,12 +197,12 @@ async function simpleShare(req,mode){
     if(!proof.qty||!Number.isSafeInteger(used)||used>proof.qty)throw Error(item.workNo+' · save a Packing Slip covering this request before copying or sharing.');
    }
   }
- }catch(e){simpleStatus(e.message);return;}
+ }catch(e){report(e.message);return;}
  const text=simpleFormat(req);
  if(mode==='share'){
-  try{if(navigator.share){await navigator.share({text});return}}catch(e){if(e.name==='AbortError'){simpleStatus('Request saved. Share cancelled; use saved history to send again.');return}}
+  try{if(navigator.share){await navigator.share({text});return}}catch(e){if(e.name==='AbortError'){report('Request saved. Share cancelled; use saved history to send again.');return}}
  }
- try{await navigator.clipboard.writeText(text);simpleStatus('Saved '+req.requestNo+' · copied. Paste into Accounts group.')}catch(_){prompt('Copy saved request:',text)}
+ try{await navigator.clipboard.writeText(text);report('Saved '+req.requestNo+' · copied. Paste into Accounts group.')}catch(_){prompt('Copy saved request:',text)}
 }
 function showHistory(p){
  const box=$('abrHistory');if(!box)return;
@@ -371,6 +372,15 @@ function buildPackingRequest(p,source,type,actor){
  const items=simpleItems(p,chosen.map(x=>x.r),type,r=>chosen.find(x=>x.r===r).n).map(i=>({...i,packingSlipNos:[s.slipNo]}));
  return {req:{id:ID(),type,actor:T(actor),remark:'',sourcePackingSlip:{id:s.id,slipNo:s.slipNo},items},skipped};
 }
+function findSavedSlipRequest(p,s,type){
+ const requests=A(p.accountsQtyRequests).filter(r=>T(r.id)&&T(r.requestNo)&&(r.type===type||r.type==='BOTH'));
+ const exact=requests.find(r=>T(r.sourcePackingSlip?.id)===T(s.id)&&T(r.sourcePackingSlip?.slipNo)===T(s.slipNo));
+ if(exact||type==='BOTH')return exact;
+ const lines=packingRequestLines(p,s);
+ // Older general requests have no source slip. Only reuse an unambiguous full-slip match.
+ return requests.find(r=>!r.sourcePackingSlip&&[...lines].every(([k,{q}])=>A(r.items).some(i=>
+  packingKey(i.workNo)===k&&Number(i.qty)===q&&A(i.packingSlipNos).length===1&&T(i.packingSlipNos[0])===T(s.slipNo))));
+}
 function mountPackingRequest(host,receipt){
  if(!host)return;
  host.replaceChildren();host.hidden=!receipt;
@@ -389,12 +399,19 @@ function mountPackingRequest(host,receipt){
  async function prepare(){
   if(busy||attempted||!livePanel())return;
   clear();prep.hidden=true;
-  if(!T(actor.value)){result('Enter Requested By to prepare the preview.');return;}
   lock(true);result('Checking saved slip and request balance…');
   try{
    const live=await cloudFetch();if(!validState(live?.payload))throw Error('Cloud unavailable. Try again.');
-   const made=buildPackingRequest(live.payload,receipt,type.value,actor.value);
+   const slip=savedPackingReceipt(live.payload,receipt);
    if(!livePanel())return;
+   const existing=findSavedSlipRequest(live.payload,slip,type.value);
+   if(existing){
+    record=existing;preview.textContent=format(existing);preview.hidden=false;share.hidden=false;
+    result('Already saved · '+existing.requestNo+' · use Copy / Share. No new request needed.');
+    return;
+   }
+   if(!T(actor.value)){result('Enter Requested By to prepare the preview.');return;}
+   const made=buildPackingRequest(live.payload,slip,type.value,actor.value);
    draft=made.req;preview.textContent=format(draft);preview.hidden=false;save.hidden=false;
    result('Review the quantity, then tap Save & Copy Request.'+(made.skipped.length?' Already covered: '+made.skipped.join(', ')+'.':''));
   }catch(e){result(e.message);prep.hidden=false;}finally{lock(false)}
@@ -417,9 +434,9 @@ function mountPackingRequest(host,receipt){
   finally{lock(false);if(attempted){type.disabled=actor.disabled=prep.disabled=true;}}
  };
  share.onclick=async()=>{
-  if(!record||busy)return;const text=format(record);
-  try{if(navigator.share){await navigator.share({text});return;}}catch(e){if(e.name==='AbortError')return;}
-  try{await navigator.clipboard.writeText(text);result('Copied '+record.requestNo+' for Accounts.');}catch(_){preview.focus();result('Copy the saved request text shown below.');}
+  if(!record||busy)return;
+  lock(true);
+  try{await simpleShare(record,'share',result);}finally{lock(false);}
  };
  void prepare();
 }
