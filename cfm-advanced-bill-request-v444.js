@@ -49,6 +49,7 @@ function transition(p,req){
  if(existing){if(!equal(existing.items,req.items)||existing.type!==req.type)throw Error('Request identity conflict');return existing}
  const source=req.sourcePackingSlip?savedPackingReceipt(p,req.sourcePackingSlip):null;
  const sourceLines=source?packingRequestLines(p,source):null;
+ if(req.sourcePackingSlip?.shipToAddress&&(!source||packingShipAddress(source)!==req.sourcePackingSlip.shipToAddress))throw Error('Saved Packing Slip Ship-to changed. Review the address before saving.');
  if(source&&sameSlipAlreadyUsed(log,source,req.type))throw Error('This Packing Slip already has a saved request for that type.');
  const seen=new Set();
  for(const i of req.items){
@@ -148,9 +149,29 @@ function formatRequestCompact(rows,type,remark,date,qtyFor,codeFor,meta={}){
  lines.push(ref?'Internal request only. This is not an invoice or a challan.':'Draft only. Save to assign the Request No.');
  return lines.join('\n');
 }
-function format(req){
- const text=formatRequestCompact(A(req.items),req.type,req.remark,requestDate(req.createdAt),r=>r.qty,r=>r.code,req);
- const no=T(req.sourcePackingSlip?.slipNo);return no?text.replace('EAGLE FILTRATION PRODUCT PVT. LTD.','EAGLE FILTRATION PRODUCT PVT. LTD.\nPacking Slip: '+no):text;
+function packingShipAddress(s){
+ const a=T(s?.partyAddress).replace(/\r\n?/g,'\n');
+ return a.length>=12&&a.length<=800&&!/[\u0000-\u0009\u000b-\u001f\u007f]/.test(a)&&!/\b(?:no address|not available|not recorded|verify address|address pending|unknown|same as above)\b/i.test(a)?a:'';
+}
+function format(req,p=null){
+ const items=A(req.items),text=formatRequestCompact(items,req.type,req.remark,requestDate(req.createdAt),r=>r.qty,r=>r.code,req);
+ let no=T(req.sourcePackingSlip?.slipNo),address=no?packingShipAddress({partyAddress:req.sourcePackingSlip?.shipToAddress}):'';
+ // Older requests did not store Ship-to. Read it only from one unambiguous, confirmed slip.
+ if(!address&&p){
+  if(req.sourcePackingSlip){
+   try{address=packingShipAddress(savedPackingReceipt(p,req.sourcePackingSlip));}catch(_){}
+  }else if(items.length&&items.every(i=>A(i.packingSlipNos).length===1&&T(i.packingSlipNos[0])===T(items[0].packingSlipNos[0]))){
+   const ref=T(items[0].packingSlipNos[0]),matches=A(p.packingSlips).filter(s=>s?.id&&T(s.slipNo)===ref);
+   if(ref&&matches.length===1)try{
+    const s=savedPackingReceipt(p,matches[0]);
+    const lines=A(s.items).length?s.items:[s];
+    if(items.every(i=>lines.some(l=>packingKey(l.workNo)===packingKey(i.workNo)&&N(s.party)===N(i.party)&&(!T(i.poNo)||N(l.poNo)===N(i.poNo))&&Number(l.thisDispatched??l.qty)===Number(i.qty)))){
+     address=packingShipAddress(s);if(address)no=s.slipNo;
+    }
+   }catch(_){}
+  }
+ }
+ return no?text.replace('EAGLE FILTRATION PRODUCT PVT. LTD.','EAGLE FILTRATION PRODUCT PVT. LTD.\nPacking Slip: '+no+(address?'\nShip-to (from Packing Slip): '+requestText(address):'')):text;
 }
 
 function preview(){try{$('abrPreview').textContent=format(makeReq())}catch(e){$('abrPreview').textContent=e.message}}
@@ -183,8 +204,9 @@ function simpleFormat(req){return format(req)}
 const simpleStatus=t=>{$('abrStatus').textContent=t};
 async function simpleShare(req,mode,report=simpleStatus){
  if(mode==='save')return;
+ let sharePayload;
  try{
-  const live=await cloudFetch(),p=live?.payload;
+  const live=await cloudFetch(),p=live?.payload;sharePayload=p;
   const requests=A(p?.accountsQtyRequests),idx=requests.findIndex(x=>x.id===req.id);
   if(idx<0)throw Error('Saved request not found on Cloud. Refresh before sharing.');
   req=requests[idx];
@@ -198,7 +220,7 @@ async function simpleShare(req,mode,report=simpleStatus){
    }
   }
  }catch(e){report(e.message);return;}
- const text=simpleFormat(req);
+ const text=format(req,sharePayload);
  if(mode==='share'){
   try{if(navigator.share){await navigator.share({text});return}}catch(e){if(e.name==='AbortError'){report('Request saved. Share cancelled; use saved history to send again.');return}}
  }
@@ -370,7 +392,7 @@ function buildPackingRequest(p,source,type,actor){
  }
  if(!chosen.length)throw Error('No unrequested Packing Slip quantity is available for '+type+'.');
  const items=simpleItems(p,chosen.map(x=>x.r),type,r=>chosen.find(x=>x.r===r).n).map(i=>({...i,packingSlipNos:[s.slipNo]}));
- return {req:{id:ID(),type,actor:T(actor),remark:'',sourcePackingSlip:{id:s.id,slipNo:s.slipNo},items},skipped};
+ return {req:{id:ID(),type,actor:T(actor),remark:'',sourcePackingSlip:{id:s.id,slipNo:s.slipNo,...(packingShipAddress(s)?{shipToAddress:packingShipAddress(s)}:{})},items},skipped};
 }
 function findSavedSlipRequest(p,s,type){
  const requests=A(p.accountsQtyRequests).filter(r=>T(r.id)&&T(r.requestNo)&&(r.type===type||r.type==='BOTH'));
@@ -406,7 +428,7 @@ function mountPackingRequest(host,receipt){
    if(!livePanel())return;
    const existing=findSavedSlipRequest(live.payload,slip,type.value);
    if(existing){
-    record=existing;preview.textContent=format(existing);preview.hidden=false;share.hidden=false;
+    record=existing;preview.textContent=format(existing,live.payload);preview.hidden=false;share.hidden=false;
     result('Already saved · '+existing.requestNo+' · use Copy / Share. No new request needed.');
     return;
    }

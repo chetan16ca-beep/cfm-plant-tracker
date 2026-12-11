@@ -35,7 +35,7 @@ function shipResults(rows,allowCompany){
  if(!service)return {source:'',options:[]};
  const results=rows.map(r=>service.resolve(r,snap?.payload,allowCompany));
  const options=service.unique(results.flatMap(r=>r.options));
- return {source:results.find(r=>r.options.length)?.source||'',options};
+ return {source:results.find(r=>r.options.length)?.source||'',options,choose:results.some(r=>r.choose)};
 }
 function updateShipTo(){
  const el=$('cfm408Address'),service=window.CFM_PACK_SHIP_ADDRESS;if(!el||!service)return;

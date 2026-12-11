@@ -6,7 +6,7 @@
 'use strict';
 const $=id=>document.getElementById(id),up=x=>String(x||'').trim().toUpperCase();
 const qty=x=>Number(x), fmt=x=>String(Number(x)),esc=x=>String(x??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
-let remote=null,selected=null,verifiedSlip=null,busy=false;
+let remote=null,selected=null,verifiedSlip=null,busy=false,addressBusy=false;
 function say(s,err=false){const el=$('packSlipMsg');if(el){el.textContent=s;el.style.color=err?'#a12626':'#24567a'}}
 function slips(){return Array.isArray(remote?.payload?.packingSlips)?remote.payload.packingSlips:[]}
 function manualFor(row){return window.CFM_BILL_DISPATCH_LEDGER.manual(row||{});}
@@ -82,8 +82,28 @@ function uniqueShip(list){
  return [...uniq.values()];
 }
 const publicShipDirectory=Object.fromEntries([[["ALEX PHARMACHEM PRIVATE LIMITED","ALEX PHARMACHEM PVT. LTD."],"Alex Pharmachem, Plot 9109/4-5-8, Kanoria Chemical Road, near ION Exchange, GIDC Industrial Estate, Ankleshwar, Bharuch, Gujarat 393002","https://www.alexpcpl.com/"],[["ACUTAAS CHEMICALS LIMITED, UNIT-II 127-1, GIDC IND ESTATE, ANKLESHWAR","ACUTAAS CHEMICALS LIMITED, UNIT-II","ACUTAAS CHEMICALS LIMITED UNIT-II"],"Acutaas Chemicals Limited, Unit II, Plot 127/1, GIDC Industrial Estate, Ankleshwar, Gujarat 393002","https://acutaas.com/contact-us"],[["NASIT PHARMCHEM","NASIT PHARMACHEM"],"Nasit Pharmachem, Plot 621/13/14, near Ganeshanand Choukadi, GIDC Panoli, Bharuch, Gujarat 394115","https://nasitpharmachem.com/contact/"],[["AMINISHA ORGANIC","AMINISHA ORGANICS LLP"],"Aminisha Organics LLP, Plot DP/123, GIDC Saykha, Taluka Vagra, Bharuch, Gujarat 392140","https://www.aminishaorganics.com/contact"]].flatMap(([names,address,url])=>names.map(n=>[n,{address,url,public:true,ref:'Online address · verify PO'}])));
+const shipToField='cfmPackingShipToV1';
+const shipPo=row=>realPO(row?.poNo||row?.customerPoNo)||up(row?.poNo||row?.customerPoNo);
+const shipScope=row=>JSON.stringify([woKey(row?.workNo),partyKey(row?.party||row?.companyName),shipPo(row)]);
+function savedShip(row){
+ const s=row?.[shipToField];
+ return s?.scope===shipScope(row)&&isRealAddress(s.address)?addressText(s.address):'';
+}
+function validShipOrder(row){return !!woKey(row?.workNo)&&isSpecificParty(partyKey(row?.party||row?.companyName))&&!row?.archived&&!['ARCHIVED','CANCELLED','CANCELED'].includes(up(row?.status));}
+function addressOnlyPatch(payload,source,address){
+ if(!validShipOrder(source)||!isRealAddress(address)||address.length>800)throw Error('Select a Work Order and enter the exact PO Ship-to address (12–800 characters).');
+ const rows=Array.isArray(payload?.pending)?payload.pending:[],matches=rows.filter(r=>woKey(r.workNo)===woKey(source.workNo));
+ if(matches.length!==1||!validShipOrder(matches[0])||shipScope(matches[0])!==shipScope(source))throw Error('Work Order, company or PO changed. Refresh and verify the Ship-to address.');
+ const latest=matches[0],current=savedShip(latest);
+ if(current===address)return {already:true,row:latest};
+ if(current!==savedShip(source))throw Error('Another device changed this Ship-to address. Refresh and review before replacing it.');
+ const changed={...latest,[shipToField]:{scope:shipScope(latest),address,updatedAt:new Date().toISOString()}};
+ return {payload:{...payload,pending:rows.map(r=>r===latest?changed:r)},row:changed};
+}
 function pickShip(row,payload,companyFallback=true){
  if(!row)return {source:'',options:[]};
+ const stored=savedShip(row);
+ if(stored)return {source:'saved Ship-to for this Work Order',options:[{address:stored,ref:'Saved for '+String(row.workNo||'')}]};
  const direct=directShip(row);
  if(isRealAddress(direct))return {source:'Work Order address',options:[{address:direct,ref:''}]};
  const party=partyKey(row.party||row.companyName),wo=woKey(row.workNo),po=realPO(row.poNo||row.customerPoNo);
@@ -92,22 +112,25 @@ function pickShip(row,payload,companyFallback=true){
  for(const slip of (Array.isArray(payload?.packingSlips)?payload.packingSlips:[])){
   if(!isFinalSlip(slip)||partyKey(slip.party)!==party)continue;
   const lines=Array.isArray(slip.items)&&slip.items.length?slip.items:[slip];
-  const exact=wo&&lines.some(i=>woKey(i.workNo)===wo&&(!po||!realPO(i.poNo)||realPO(i.poNo)===po));
+  const exact=wo&&lines.some(i=>woKey(i.workNo)===wo&&shipPo(i)===shipPo(row));
   const samePO=po&&lines.some(i=>realPO(i.poNo)===po);
   history.push({address:slip.partyAddress,ref:slip.slipNo,exact,samePO});
  }
  const exact=uniqueShip(history.filter(x=>x.exact));
  if(exact.length)return {source:'saved Packing Slip for this Work Order',options:exact};
- const samePO=uniqueShip(history.filter(x=>x.samePO));
+ const samePO=uniqueShip(history.filter(x=>x.samePO).concat((Array.isArray(payload?.pending)?payload.pending:[])
+  .filter(r=>po&&realPO(r.poNo||r.customerPoNo)===po&&partyKey(r.party||r.companyName)===party&&validShipOrder(r)&&savedShip(r))
+  .map(r=>({address:savedShip(r),ref:r.workNo}))));
  if(samePO.length)return {source:'saved Packing Slip for this PO',options:samePO};
  if(!companyFallback||!isSpecificParty(party))return {source:'',options:[]};
  const candidates=uniqueShip(history);
- if(candidates.length)return {source:'previously saved address for this company / unit',options:candidates};
+ if(candidates.length)return {source:'previously saved address for this company / unit',options:candidates,choose:true};
  const online=Object.hasOwn(publicShipDirectory,party)?publicShipDirectory[party]:null;
  return online?{source:'public company site',options:[online]}:{source:'',options:[]};
 }
 function showShipChoices(el,result,{keep=false,selected=true}={}){
- const picker=$(el.id+'Choices'),note=$(el.id+'Source'),options=result.options,online=options.some(x=>x.public);
+ const picker=$(el.id+'Choices'),note=$(el.id+'Source'),options=result.options,online=options.some(x=>x.public),choose=!!result.choose||online;
+ const visibleSaved=el.id==='packSlipPartyAddress'&&options.length>0;
  const maps=$(el.id+'Maps'),source=$(el.id+'PublicSource');
  const firm=el.id==='cfm408Address'?$('cfm408Company')?.value:current()?.party;
  if(maps){
@@ -115,15 +138,15 @@ function showShipChoices(el,result,{keep=false,selected=true}={}){
   if(!maps.hidden)maps.href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(String(firm).slice(0,140));
  }
  if(source){source.hidden=!online;if(online)source.href=options.find(x=>x.public).url;}
- if(!keep)el.value=options.length===1&&!online?options[0].address:'';
+ if(!keep)el.value=options.length===1&&!choose?options[0].address:'';
  if(picker){
   picker.replaceChildren(new Option('Select saved Ship-to Address',''));
   for(const x of options)picker.add(new Option((x.ref?x.ref+' · ':'')+x.address.replace(/\s+/g,' '),x.address));
-  picker.hidden=options.length<2&&!online;
-  picker.value='';
+  picker.hidden=!visibleSaved&&options.length<2&&!choose;
+  picker.value=options.find(x=>addressKey(x.address)===addressKey(el.value))?.address||'';
   picker.onchange=()=>{if(!picker.value)return;el.value=picker.value;el.dataset.addressEdited='1';el.dispatchEvent(new Event('input',{bubbles:true}));if(note)note.textContent=online?'Online address selected. Confirm the receiving unit against the PO before release.':'Saved address selected. Verify against the customer PO.';};
  }
- if(note)note.textContent=!selected?'':online?'Online company address. Select only if it matches the PO Ship-to.':options.length>1?'Multiple saved addresses. Select the correct destination.':options.length===1?'From '+result.source+'. Verify Ship-to against the PO.':'No saved address for this selection. Copy the PO Ship-to address and tap Paste Address.';
+ if(note)note.textContent=!selected?'':online?'Online company address. Select only if it matches the PO Ship-to.':choose?'Select a saved address only if it matches this PO.':options.length>1?'Multiple saved addresses. Select the correct destination.':options.length===1?'From '+result.source+'. Verify Ship-to against the PO.':'No saved address for this selection. Copy the PO Ship-to address and tap Paste Address.';
 }
 window.CFM_PACK_SHIP_ADDRESS={resolve:pickShip,unique:uniqueShip,key:addressKey,show:showShipChoices};
 const partyShipAddress=(row,companyFallback=false)=>{
@@ -136,7 +159,51 @@ function setOrderAddress(){
  const same=el.dataset.addressScope===scope,keep=same&&el.dataset.addressEdited==='1';
  if(!same)el.dataset.addressEdited='0';
  el.dataset.addressScope=scope;
- if(!keep)showShipChoices(el,pickShip(row,remote?.payload),{selected:!!row});
+ showShipChoices(el,pickShip(row,remote?.payload),{keep,selected:!!row});
+ updateShipSaveButton();
+}
+function updateShipSaveButton(){
+ const el=$('packSlipPartyAddress'),btn=$('packSlipShipSave'),picker=$('packSlipPartyAddressChoices'),r=current();
+ if(!el||!btn)return;
+ const address=addressText(el.value);
+ btn.disabled=busy||addressBusy||!validShipOrder(r)||!isRealAddress(address)||address.length>800||address===savedShip(r);
+ if(picker)picker.value=[...picker.options].find(o=>addressKey(o.value)===addressKey(address))?.value||'';
+}
+async function saveShipToOnly(){
+ const r=current(),el=$('packSlipPartyAddress'),status=$('packSlipShipSaveStatus'),address=addressText(el?.value);
+ if(busy||addressBusy||!validShipOrder(r)||!isRealAddress(address)||address.length>800)return;
+ const scoped=shipScope(r);
+ if(savedShip(r)&&savedShip(r)!==address&&!window.confirm('Replace the saved Ship-to for '+r.workNo+'? Verify it against the customer PO.'))return;
+ if(cloudBusy){status.textContent='Another save is running. Try again shortly.';return}
+ addressBusy=true;cloudBusy=true;updateShipSaveButton();status.textContent='Saving Ship-to only…';
+ try{
+  const latest=await cloudFetch();
+  if(!validState(latest?.payload)||!Number.isSafeInteger(Number(latest.version)))throw Error('Live Cloud unavailable.');
+  const next=addressOnlyPatch(latest.payload,r,address);
+  let checked=latest;
+  if(!next.already){
+   const base=Number(latest.version),controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
+   let failure;
+   try{
+    const res=await fetch(CLOUD_URL+'/rest/v1/cfm_shared_state?id=eq.main&version=eq.'+base,{method:'PATCH',signal:controller.signal,
+     headers:{...cloudHeaders(),Prefer:'return=representation','x-cfm-base-version':String(base)},
+     body:JSON.stringify({payload:next.payload,version:base+1,updated_at:new Date().toISOString()})});
+    if(!res.ok)throw Error('HTTP '+res.status);
+   }catch(e){failure=e;}finally{clearTimeout(timer);}
+   checked=await cloudFetch();
+   const hits=(checked?.payload?.pending||[]).filter(x=>woKey(x.workNo)===woKey(r.workNo));
+   if(hits.length!==1||shipScope(hits[0])!==scoped||savedShip(hits[0])!==address)
+    throw Error('Ship-to save not verified. Refresh and check before retrying.'+(failure?' '+failure.message:''));
+  }
+  remote=checked;
+  if(shipScope(current())===scoped){
+   if(addressText(el.value)===address)el.dataset.addressEdited='0';
+   setOrderAddress();
+   status.textContent='Ship-to saved for '+r.workNo+'. No dispatch recorded.';
+  }
+  try{if(!cloudDirty)setTimeout(()=>cloudPoll(),0);}catch(_){}
+ }catch(e){if(shipScope(current())===scoped)status.textContent=String(e.message||e);}
+ finally{cloudBusy=false;addressBusy=false;updateShipSaveButton();}
 }
 // Native text selection plus explicit clipboard read on a user tap.
 function installAddressPaste(id,scope){
@@ -436,7 +503,7 @@ async function saveSlip(){
  }catch(e){
   verifiedSlip=null;
   say('⚠ '+String(e.message||e)+'. If save may have reached Cloud, press Refresh and inspect history. Do not duplicate dispatch.',true);
- }finally{busy=false;$('packSlipSave').disabled=false;$('packSlipBillNow').disabled=!forWork($('packSlipWO').value).some(isSavedBillSlip)}
+ }finally{busy=false;$('packSlipSave').disabled=false;$('packSlipBillNow').disabled=!forWork($('packSlipWO').value).some(isSavedBillSlip);updateShipSaveButton()}
 }
 
 function printSafe(v){return esc(v===null||v===undefined||v===''?'—':v)}
@@ -682,7 +749,7 @@ function build(){
  const d=document.createElement('dialog');d.id='packSlipDialog';
  d.innerHTML='<div class="phead"><div><strong>Packing Slip</strong><div class="cfmPackingSub">Eagle Filtration · Packing & Dispatch</div></div><button id="packSlipClose">✕ Close</button></div>'+
  '<div class="pbody"><div><h3 class="cfmPackingSection">1. Order &amp; Packing</h3><label>Find Work Order<input id="packSlipQuickFind" type="search" autocomplete="off" placeholder="WO number, company or PO"></label><div id="packSlipQuickMatches" aria-label="Matching Work Orders" hidden></div><label>Work Order<select id="packSlipWO"><option value="">Select Work Order</option></select></label><button id="packSlipReload">↻ Refresh Cloud</button>'+
- '<label>Ship-to / Party Address *<textarea id="packSlipPartyAddress" rows="3" placeholder="Auto from Work Order; otherwise exact customer PO shipping address" spellcheck="false"></textarea></label><select id="packSlipPartyAddressChoices" hidden aria-label="Saved ship-to addresses"></select><small id="packSlipPartyAddressSource" role="status"></small> <a id="packSlipPartyAddressPublicSource" target="_blank" rel="noopener noreferrer" hidden>Company address source</a> <a id="packSlipPartyAddressMaps" target="_blank" rel="noopener noreferrer" hidden>Find on Google Maps</a>'+
+ '<label>Ship-to / Party Address *<textarea id="packSlipPartyAddress" rows="3" placeholder="Auto from Work Order; otherwise exact customer PO shipping address" spellcheck="false"></textarea></label><select id="packSlipPartyAddressChoices" hidden aria-label="Saved ship-to addresses"></select><button type="button" id="packSlipShipSave" disabled>Save Ship-to Address</button> <small id="packSlipShipSaveStatus" role="status"></small> <small id="packSlipPartyAddressSource" role="status"></small> <a id="packSlipPartyAddressPublicSource" target="_blank" rel="noopener noreferrer" hidden>Company address source</a> <a id="packSlipPartyAddressMaps" target="_blank" rel="noopener noreferrer" hidden>Find on Google Maps</a>'+
  '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:10px"><button type="button" id="packSlipQuickOne" disabled>1 Pc</button><button type="button" id="packSlipQuickFull" disabled>Full Balance</button><small id="packSlipQuickQtyNote" role="status"></small></div>'+
  '<label>THIS Dispatch Qty (actual nos)<input id="packSlipThis" type="number" inputmode="numeric" min="1" step="1" placeholder="Qty sent today"></label>'+
  '<div id="packSlipBaselineWrap" hidden><label>Earlier Dispatched Qty (verify old dispatch)<input id="packSlipPrior" type="number" min="0" step="1" placeholder="Enter from old challan; 0 only if none"></label></div>'+
@@ -717,8 +784,9 @@ function build(){
  });
  $('packSlipQuickMatches').onclick=e=>{const wo=e.target.closest('button[data-pack-quick-wo]')?.dataset.packQuickWo;if(wo)choosePackQuick(wo);};
  $('packSlipQuickOne').onclick=()=>fillPackQuickQty(false);$('packSlipQuickFull').onclick=()=>fillPackQuickQty(true);
- $('packSlipWO').onchange=()=>{$('packSlipQuickFind').value='';renderPackQuickSearch();clearPackingMeta('packSlipDialog');$('packSlipThis').value='';$('packSlipPrior').value='';setOrderAddress();summary()};
- $('packSlipPartyAddress').oninput=summary;
+ $('packSlipWO').onchange=()=>{$('packSlipQuickFind').value='';renderPackQuickSearch();clearPackingMeta('packSlipDialog');$('packSlipThis').value='';$('packSlipPrior').value='';$('packSlipShipSaveStatus').textContent='';setOrderAddress();summary()};
+ $('packSlipPartyAddress').oninput=()=>{updateShipSaveButton();summary()};
+ $('packSlipShipSave').onclick=saveShipToOnly;
  $('packSlipPreview').onclick=previewFromWorkOrder;
  $('packSlipReload').onclick=load;
  $('packSlipBillNow').onclick=()=>showPackingBill(forWork($('packSlipWO').value).filter(isSavedBillSlip).at(-1),true);
