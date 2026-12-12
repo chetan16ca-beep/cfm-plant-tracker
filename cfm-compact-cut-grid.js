@@ -13,7 +13,32 @@ const modes=['ADDITIONAL CUTTING','ORDER + FIRST CUTTING'];
 const isFilterPress=r=>/FILTER\s*PRESS/i.test([r?.actualProductType,r?.productType,r?.description,r?.description2].join(' '))||/^EFPPL-4\d{3}-FPC/i.test(T(r?.itemCode));
 const running=(l,w,q,width,wo)=>Number(l)*Number(w)*Number(q)*(isFilterPress(wo)?2:1)/Number(width)/39.5;
 const orderIdentity=r=>JSON.stringify([N(r.workNo),N(r.party),N(r.poNo),N(r.description),N(r.eagleCode),N(r.cloth),Number(r.width)||0]);
-const sameRoll=r=>['COUNTED','ESTIMATED'].includes(N(r?._physicalReconStatus))&&!['HOLD','BLOCKED','RESERVED','ZERO','CLOSED'].includes(N(r?.status||r?.excelTrackerStatus));
+const unavailableRollStates=new Set(['HOLD','BLOCKED','RESERVED','ZERO','CLOSED','ARCHIVED','CANCELLED','CANCELED']);
+const rollState=r=>[N(r?.status),N(r?.excelTrackerStatus)].find(x=>unavailableRollStates.has(x))||N(r?.status||r?.excelTrackerStatus);
+const shortSerial=s=>/^\d{1,12}$/.test(T(s))?T(s).replace(/^0+(?=\d)/,''):'';
+function resolveRoll(input,payload){
+ const token=N(input);
+ if(!token)return {row:null,usable:false,reason:''};
+ const digit=shortSerial(token);
+ const hits=A(payload?.store).filter(r=>{
+  const key=N(r?.srlNo);
+  if(!digit)return key===token;
+  // Match the complete numeric suffix, never a partial substring.
+  const suffix=key.match(/(?:^|[\/\-])(\d{1,12})$/)?.[1];
+  return !!suffix&&shortSerial(suffix)===digit;
+ });
+ if(!hits.length)return {row:null,usable:false,reason:'SRL not found in Store'};
+ if(hits.length!==1)return {row:null,usable:false,reason:'More than one matching roll. Enter its full SRL',matches:hits.slice(0,5).map(x=>T(x.srlNo))};
+ const row=hits[0],state=rollState(row),recon=N(row._physicalReconStatus),width=dim(row.width)?Number(row.width):null;
+ let balance=null;
+ if(['COUNTED','ESTIMATED'].includes(recon)&&typeof srlBalance==='function')try{
+  const m=srlBalance(row,payload);if(Number.isFinite(m)&&m>=0)balance=m;
+ }catch(_){}
+ const reason=unavailableRollStates.has(state)?state:recon==='NOT_PHYSICAL'?'NOT PHYSICAL':
+  recon==='METER_PENDING'?'MTR PENDING':!['COUNTED','ESTIMATED'].includes(recon)?'Stock not verified':
+  !width?'Roll width missing':balance===0?'ZERO BALANCE':'';
+ return {row,width,balance,state:state||'OPEN',estimated:recon==='ESTIMATED',usable:!reason,reason};
+}
 function transition(payload,req,day,at){
  if(!req?.id||!T(req.supervisor)||req.verified!==true)throw Error('Supervisor and physical verification required.');
  if(!Array.isArray(payload?.cutting)||!Array.isArray(payload?.pending)||!Array.isArray(payload?.store))throw Error('Cloud records unavailable.');
@@ -27,11 +52,11 @@ function transition(payload,req,day,at){
   if(!validDate(date)||date>day)fail('Enter the actual cutting date, no future date.');
   if(!person||person.length>90||!part||part.length>32)fail('Enter operator and part name.');
   if(!dim(x.length)||!dim(x.width)||!whole(qty,10000)||!whole(layer,1000))fail('Check Actual L × W, whole part qty and layers.');
-  const stock=payload.store.filter(r=>N(r.srlNo)===srl);
-  if(srl&&(stock.length!==1||!sameRoll(stock[0])))fail('Select the full approved SRL or leave it blank for stock review.');
-  const rollWidth=Number(stock[0]?.width),length=Number(x.length),height=Number(x.width);
+  const hit=resolveRoll(srl,payload);
+  if(srl&&!hit.usable)fail(hit.reason+'. Select an available roll or clear SRL for stock review.');
+  const rollWidth=hit.width,length=Number(x.length),height=Number(x.width);
   if(srl&&(!(rollWidth>0)||Math.min(length,height)>rollWidth+0.1))fail('Actual size cannot fit this roll width. Verify cloth and dimensions.');
-  return {date,person,part,srl:stock[0]?.srlNo||'',note:note.slice(0,500),qty,layer,length,height};
+  return {date,person,part,srl:hit.row?.srlNo||'',note:note.slice(0,500),qty,layer,length,height};
  });
  const fingerprint=JSON.stringify([req.workIdentity,prepared]);
  const prior=payload.cutting.filter(r=>r._batchCutId===req.id);
@@ -51,7 +76,7 @@ function transition(payload,req,day,at){
  payload.cutting=[...payload.cutting,...added];
  return {count:added.length,fingerprint};
 }
-window.CFM_COMPACT_CUTTING_BATCH={transition,running};
+window.CFM_COMPACT_CUTTING_BATCH={transition,running,resolveRoll};
 async function saveRemote(req){
  if(cloudBusy||cloudDirty||!cloudReady)throw Error('Resolve protected local changes / Sync before taking new entries. Draft stays here.');
  cloudBusy=true;
@@ -79,7 +104,7 @@ function mount(){
   <div><label for="ccgOperator">Default operator</label><input id="ccgOperator" autocomplete="off" placeholder="Enter operator"></div>
  </div>
  <p id="ccgStatus" role="status">Reading Cloud…</p><div id="ccgSummary" hidden></div>
- <div id="ccgEntry" hidden><h3>B &nbsp; CUTTING REGISTER</h3><small>Actual and target sizes are separate. Quantities are part pieces, not finished sets.</small>
+ <div id="ccgEntry" hidden><h3>B &nbsp; CUTTING REGISTER</h3><small>Type a short SRL number (e.g. 299) or the full SRL. Actual sizes and part quantities remain manual.</small>
  <div class="ccgScroll"><table aria-label="New cutting entries"><thead><tr><th>Line</th><th>Part / Operation</th><th>SRL / Roll No.</th><th>Roll W (in)</th><th>Target L × W (in)</th><th>Actual L × W (in)</th><th>Cut Pcs</th><th>Used Mtr</th><th>Cut By / Remark</th><th></th></tr></thead><tbody id="ccgRows"></tbody></table></div>
  <datalist id="ccgParts"></datalist><datalist id="ccgRolls"></datalist>
  <div class="ccgBetween"><button type="button" class="btn btn-sm" id="ccgAdd">+ Add Row</button><strong id="ccgTotal" aria-live="polite"></strong></div>
@@ -112,6 +137,7 @@ function mount(){
  #ccgEntry .ccgScroll th{background:#122437;color:white}.ccgScroll tr:nth-child(odd) td{background:#f7f9fc}
  #ccgEntry .ccgScroll input{box-sizing:border-box}.ccgDims{display:flex;align-items:center;gap:4px}.ccgDims input{width:64px;color:#922e26}
  .ccgDerived{font-weight:700;color:#096d68;white-space:nowrap}.ccgBetween,.ccgFooter{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.ccgFooter{border-top:1px solid #dce3e9;padding:8px 0}.ccgFooter label{margin:4px 0}#ccgSaved{padding-top:8px}#ccgSaved summary{cursor:pointer}#ccgRows input[data-k=part]{min-width:114px}
+ .ccgRollMeta{display:block;margin-top:4px;min-width:132px;max-width:265px;font:600 11px/1.4 system-ui;color:#245366;overflow-wrap:anywhere}.ccgRollMeta.ccgWarn{color:#8b2d19}.ccgRollMeta:empty{display:none}
  @media(max-width:760px){.ccgTop,.ccgOrder{grid-template-columns:repeat(2,minmax(0,1fr))}.ccgTop>div:first-child{grid-column:span 2}}
  `;document.head.append(extra);
  const work=$('ccgWork'),body=$('ccgRows'),entry=$('ccgEntry'),status=$('ccgStatus'),verify=$('ccgVerify'),history=$('ccgHistory');
@@ -149,7 +175,7 @@ function mount(){
  }
  function targetMap(wo){return new Map(A(wo?.cuttingTargetSizes).map(x=>[partKey(x.part),x.lengthIn+' × '+x.widthIn]));}
  function renderRefs(){
-  $('ccgRolls').innerHTML=A(snap.payload.store).filter(sameRoll).map(x=>'<option value="'+esc(x.srlNo)+'">'+esc(x.quality||'')+'</option>').join('');
+  $('ccgRolls').innerHTML=A(snap.payload.store).filter(x=>resolveRoll(x.srlNo,snap.payload).usable).map(x=>'<option value="'+esc(x.srlNo)+'">'+esc(x.quality||'')+'</option>').join('');
  }
  async function load(){
   if(busy)return;
@@ -165,11 +191,21 @@ function mount(){
   let total=0,missing=0,shown=0;
   [...body.children].forEach((tr,i)=>{
    const f=fields(tr),target=map.get(partKey(f.part)),actual=dim(f.length)&&dim(f.width)?Number(f.length)+' × '+Number(f.width):'';
-   const r=A(snap?.payload.store).filter(x=>N(x.srlNo)===N(f.srl)&&sameRoll(x)),width=r.length===1?Number(r[0].width):0;
+   const hit=resolveRoll(f.srl,snap?.payload),width=hit.width||0;
+   const meta=tr.querySelector('[data-roll-meta]');
+   const details=hit.row?[hit.row.srlNo,T(hit.row.quality||hit.row.cloth),T(hit.row.supplier),
+     hit.usable?(hit.estimated?'ESTIMATED OPEN':hit.state):hit.reason,
+     hit.usable&&hit.balance!=null?(hit.estimated?'Est. balance ':'Balance ')+hit.balance.toFixed(2)+' running m':'',
+     hit.usable?'':'Do not use for new cutting'].filter(Boolean):[hit.reason,...A(hit.matches)].filter(Boolean);
+   const hint=details.join(' · ');
+   if(meta.textContent!==hint)meta.textContent=hint;
+   meta.classList.toggle('ccgWarn',!!T(f.srl)&&!hit.usable);
+   const input=tr.querySelector('[data-k=srl]');
+   if(T(f.srl)&&!hit.usable)input.setAttribute('aria-invalid','true');else input.removeAttribute('aria-invalid');
    tr.querySelector('[data-line]').textContent=String(i+1).padStart(2,'0');
    tr.querySelector('[data-width]').textContent=width>0?width+'″':'—';
    const td=tr.querySelector('[data-target]');td.textContent=target||'—';td.classList.toggle('ccgWarn',!!(target&&actual&&target.split(' × ').map(Number).join(' × ')!==actual));
-   const m=width>0&&actual&&Math.min(Number(f.length),Number(f.width))<=width+0.1&&whole(f.qty,10000)?running(f.length,f.width,f.qty,width,wo):null;
+   const m=hit.usable&&width>0&&actual&&Math.min(Number(f.length),Number(f.width))<=width+0.1&&whole(f.qty,10000)?running(f.length,f.width,f.qty,width,wo):null;
    tr.querySelector('[data-meter]').textContent=m==null?'—':m.toFixed(2);
    if(m!=null){total+=m;shown++;}else if(isFilled(tr))missing++;
   });
@@ -179,10 +215,23 @@ function mount(){
   if(!snap||!current||busy||pending||body.children.length>=40)return;
   const tr=document.createElement('tr');
   const inp=(k,label,attrs='')=>'<input data-k="'+k+'" aria-label="'+label+'" '+attrs+'>';
-  tr.innerHTML='<td data-line></td><td>'+inp('part','Part / Operation','list="ccgParts"')+'</td><td>'+inp('srl','Full SRL','list="ccgRolls" placeholder="Select SRL"')+'</td><td class="ccgDerived" data-width>—</td><td data-target>—</td><td><div class="ccgDims">'+inp('length','Actual length in inches','inputmode="decimal" placeholder="L"')+' × '+inp('width','Actual width in inches','inputmode="decimal" placeholder="W"')+'</div></td><td>'+inp('qty','Cut pieces','inputmode="numeric"')+'</td><td class="ccgDerived" data-meter>—</td><td>'+inp('operator','Cut by','placeholder="Default operator"')+inp('note','Remark','placeholder="Remark"')+'</td><td><button type="button" class="btn btn-sm" data-remove-cut-row aria-label="Remove cutting row">×</button></td>';
+  tr.innerHTML='<td data-line></td><td>'+inp('part','Part / Operation','list="ccgParts"')+'</td><td>'+inp('srl','Short or full SRL','list="ccgRolls" placeholder="Enter SRL no." autocomplete="off"')+'<small class="ccgRollMeta" data-roll-meta aria-live="polite"></small></td><td class="ccgDerived" data-width>—</td><td data-target>—</td><td><div class="ccgDims">'+inp('length','Actual length in inches','inputmode="decimal" placeholder="L"')+' × '+inp('width','Actual width in inches','inputmode="decimal" placeholder="W"')+'</div></td><td>'+inp('qty','Cut pieces','inputmode="numeric"')+'</td><td class="ccgDerived" data-meter>—</td><td>'+inp('operator','Cut by','placeholder="Default operator"')+inp('note','Remark','placeholder="Remark"')+'</td><td><button type="button" class="btn btn-sm" data-remove-cut-row aria-label="Remove cutting row">×</button></td>';
   body.append(tr);tr.querySelector('[data-k=part]').value=part;verify.checked=false;updatePreview();
  }
  body.addEventListener('input',()=>{if(!pending&&!busy){updatePreview();verify.checked=false;}});
+ function commitSRL(input){
+  if(pending||busy||input.dataset.k!=='srl')return;
+  const hit=resolveRoll(input.value,snap?.payload);
+  // Never expand on input: 29 might be the start of 299. Details update live.
+  if(shortSerial(input.value)&&hit.usable)input.value=hit.row.srlNo;
+  updatePreview();
+ }
+ body.addEventListener('change',ev=>commitSRL(ev.target));
+ body.addEventListener('keydown',ev=>{
+  if(ev.key!=='Enter'||ev.isComposing||ev.target.dataset.k!=='srl')return;
+  ev.preventDefault();commitSRL(ev.target);
+  if(resolveRoll(ev.target.value,snap?.payload).usable)ev.target.closest('tr').querySelector('[data-k=length]').focus();
+ });
  body.addEventListener('click',ev=>{if(!busy&&!pending&&ev.target.closest('[data-remove-cut-row]')){ev.target.closest('tr').remove();verify.checked=false;updatePreview();}});
  for(const id of ['ccgDate','ccgOperator','ccgMode'])$(id).addEventListener('input',()=>{if(!busy&&!pending)verify.checked=false;});
 
