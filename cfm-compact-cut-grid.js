@@ -50,7 +50,7 @@ function transition(payload,req,day,at){
   const date=T(x.date),person=T(x.operator),part=T(x.part),srl=N(x.srl),note=T(x.note),qty=Number(x.qty),layer=Number(x.layer);
   const fail=(s)=>{throw Error('Row '+(i+1)+': '+s)};
   if(!validDate(date)||date>day)fail('Enter the actual cutting date, no future date.');
-  if(!person||person.length>90||!part||part.length>32)fail('Enter operator and part name.');
+  if(person.length>90||!part||part.length>32)fail('Enter part name.');
   if(!whole(qty,10000)||!whole(layer,1000))fail('Enter whole part qty and layers.');
   if((T(x.length)&&!dim(x.length))||(T(x.width)&&!dim(x.width)))fail('Check entered dimensions.');
   const hit=resolveRoll(srl,payload);
@@ -186,7 +186,7 @@ function mount(){
   }catch(_){if(id===loadId)status.textContent='Could not read Cloud. Refresh before relying on the history.';}
  }
  function fields(tr){return {date:$('ccgDate').value,operator:T(tr.querySelector('[data-k=operator]').value)||$('ccgOperator').value,layer:'1',...Object.fromEntries([...tr.querySelectorAll('[data-k]:not([data-k=operator])')].map(x=>[x.dataset.k,x.value]))};}
- function isFilled(tr){return [...tr.querySelectorAll('[data-k]:not([data-k=part])')].some(x=>T(x.value));}
+ function isFilled(tr){return ['qty','length','width','srl','note'].some(k=>T(tr.querySelector('[data-k="'+k+'"]')?.value));}
  function updatePreview(){
   const wo=A(snap?.payload.pending).find(r=>N(r.workNo)===current),map=targetMap(wo);
   let total=0,missing=0,shown=0;
