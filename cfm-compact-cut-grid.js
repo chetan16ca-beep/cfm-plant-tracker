@@ -40,7 +40,7 @@ function resolveRoll(input,payload){
  return {row,width,balance,state:state||'OPEN',estimated:recon==='ESTIMATED',usable:!reason,reason};
 }
 function transition(payload,req,day,at){
- if(!req?.id||!T(req.supervisor)||req.verified!==true)throw Error('Supervisor and physical verification required.');
+ if(!req?.id)throw Error('Batch identity required.');
  if(!Array.isArray(payload?.cutting)||!Array.isArray(payload?.pending)||!Array.isArray(payload?.store))throw Error('Cloud records unavailable.');
  const matches=payload.pending.filter(r=>N(r.workNo)===N(req.workNo));
  if(matches.length!==1||closed(matches[0])||orderIdentity(matches[0])!==req.workIdentity)throw Error('Work Order changed or is closed. Refresh and check.');
@@ -51,12 +51,13 @@ function transition(payload,req,day,at){
   const fail=(s)=>{throw Error('Row '+(i+1)+': '+s)};
   if(!validDate(date)||date>day)fail('Enter the actual cutting date, no future date.');
   if(!person||person.length>90||!part||part.length>32)fail('Enter operator and part name.');
-  if(!dim(x.length)||!dim(x.width)||!whole(qty,10000)||!whole(layer,1000))fail('Check Actual L × W, whole part qty and layers.');
+  if(!whole(qty,10000)||!whole(layer,1000))fail('Enter whole part qty and layers.');
+  if((T(x.length)&&!dim(x.length))||(T(x.width)&&!dim(x.width)))fail('Check entered dimensions.');
   const hit=resolveRoll(srl,payload);
-  if(srl&&!hit.usable)fail(hit.reason+'. Select an available roll or clear SRL for stock review.');
-  const rollWidth=hit.width,length=Number(x.length),height=Number(x.width);
-  if(srl&&(!(rollWidth>0)||Math.min(length,height)>rollWidth+0.1))fail('Actual size cannot fit this roll width. Verify cloth and dimensions.');
-  return {date,person,part,srl:hit.row?.srlNo||'',note:note.slice(0,500),qty,layer,length,height};
+  
+  const rollWidth=hit.width,length=dim(x.length)?Number(x.length):null,height=dim(x.width)?Number(x.width):null;
+  const usable=hit.usable&&length&&height&&rollWidth>0&&Math.min(length,height)<=rollWidth+0.1;
+  return {date,person,part,srl:usable?hit.row.srlNo:'',note:[note,srl&&!usable?'SRL review: '+srl:'',!length||!height?'Dimensions pending':''].filter(Boolean).join(' | ').slice(0,500),qty,layer,length,height};
  });
  const fingerprint=JSON.stringify([req.workIdentity,prepared]);
  const prior=payload.cutting.filter(r=>r._batchCutId===req.id);
@@ -71,7 +72,7 @@ function transition(payload,req,day,at){
   cuttingBy:x.person,remark:x.note,wastage:false,_redPenPart:x.part,_redPenPendingStock:true,_autoPendingLinked:false,_trackSrl:false,
   _cutQtyUnit:'PIECES',_manualCutType:mode,_photoSRLReviewRequired:!x.srl,
   _estimatedUsedMtr:x.srl?Number(running(x.length,x.height,x.qty,payload.store.find(r=>N(r.srlNo)===N(x.srl)).width,wo).toFixed(6)):null,
-  _batchCutId:req.id,_batchCutFingerprint:fingerprint,_batchCutRow:i+1,_batchCutCreatedAt:at,_sopSupervisor:T(req.supervisor),_sopVerifiedAt:at
+  _batchCutId:req.id,_batchCutFingerprint:fingerprint,_batchCutRow:i+1,_batchCutCreatedAt:at,_sopSupervisor:T(req.supervisor),_sopVerifiedAt:req.verified===true&&T(req.supervisor)?at:null
  }));
  payload.cutting=[...payload.cutting,...added];
  return {count:added.length,fingerprint};
@@ -109,7 +110,7 @@ function mount(){
  <datalist id="ccgParts"></datalist><datalist id="ccgRolls"></datalist>
  <div class="ccgBetween"><button type="button" class="btn btn-sm" id="ccgAdd">+ Add Row</button><strong id="ccgTotal" aria-live="polite"></strong></div>
  <p>No SRL? Save the cutting details. Stock will stay on hold.</p>
- <div class="ccgFooter"><div><label for="ccgSupervisor">Supervisor</label><input id="ccgSupervisor" autocomplete="name"><label class="ccgVerify"><input type="checkbox" id="ccgVerify"> I checked these cutting details.</label></div><button type="button" class="btn btn-primary" id="ccgSave">Review &amp; Save Batch</button></div></div>
+ <div class="ccgFooter"><div><label for="ccgSupervisor">Supervisor (optional)</label><input id="ccgSupervisor" autocomplete="name"><label class="ccgVerify"><input type="checkbox" id="ccgVerify"> I checked these cutting details (optional).</label></div><button type="button" class="btn btn-primary" id="ccgSave">Review &amp; Save Batch</button></div></div>
  <details id="ccgSaved"><summary>Saved cutting history</summary><div id="ccgHistory"></div></details>`;
  head.after(panel);
  const legacy=document.createElement('details');legacy.id='ccgLegacy';const summary=document.createElement('summary');summary.textContent='Original Cutting view / single-entry tools';legacy.append(summary);
