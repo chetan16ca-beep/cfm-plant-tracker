@@ -88,7 +88,7 @@ async function saveRemote(req){
   if(done.deduplicated)return {snapshot,count:done.count};
   const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),19000),version=Number(snapshot.version);let err=null;
   try{
-   const reply=await fetch(CLOUD_URL+'/rest/v1/cfm_shared_state?id=eq.main&version=eq.'+version,{method:'PATCH',signal:ctrl.signal,headers:{...cloudHeaders(),Prefer:'return=representation','x-cfm-base-version':String(version)},body:JSON.stringify({payload:next,version:version+1,updated_at:new Date().toISOString()})});if(!reply.ok)throw Error('Cloud refused save: '+reply.status);
+   const reply=await fetch(CLOUD_URL+'/rest/v1/cfm_shared_state?id=eq.main&version=eq.'+version,{method:'PATCH',signal:ctrl.signal,headers:{...cloudHeaders(),Prefer:'return=representation','x-cfm-base-version':String(version)},body:JSON.stringify({payload:next,version:version+1,updated_at:new Date().toISOString()})});if(!reply.ok)throw Error('Cloud refused save: '+reply.status+' '+(await reply.text()).slice(0,400));
   }catch(e){err=e;}finally{clearTimeout(timer);}
   const read=await cloudFetch(),records=A(read?.payload?.cutting).filter(r=>r._batchCutId===req.id);
   if(records.length!==done.count||records.some(r=>r._batchCutFingerprint!==done.fingerprint))throw Error(err?.message||'Save not confirmed or another device changed Cloud. Retry the same batch, not a new one.');
@@ -298,6 +298,7 @@ function mount(){
    try{if(!cloudDirty)void cloudPoll();}catch(_){}
   }catch(e){
    status.textContent=e.message||String(e);
+   window.alert('Cutting not confirmed: '+status.textContent+'\nYour rows are retained. Do not create a duplicate batch.');
    if(pending&&/before taking new entries|Work Order changed|already saved|identity conflict/.test(status.textContent))pending=null;
   }finally{
    busy=false;$('ccgSave').disabled=false;$('ccgSave').textContent=pending?'Retry same batch / verify':'Review & Save Batch';
