@@ -192,7 +192,7 @@ registerSW().then(()=>refreshNotifyButton());
    try{
     controller=new AbortController();
     timeout=setTimeout(()=>controller.abort(),25000);
-    const r=await fetch('./'+u+'?v='+(u==='chunks/s4-000.txt'?ver+'-store-direct2':u==='chunks/s3-000.txt'?ver+'-store-stock-tile':ver),{
+    const r=await fetch('./'+u+'?v='+(u==='chunks/s4-000.txt'?ver+'-store-direct2':u==='chunks/s3-000.txt'?ver+'-store-stock-tile':u==='chunks/s2-008.txt'?ver+'-pending-split-1':ver),{
      cache:'no-store',signal:controller.signal
     });
     if(!r.ok)throw new Error('HTTP '+r.status);
@@ -382,7 +382,7 @@ html,body{background:#f4faff!important;color:#13233b!important}
  // V414: Unified non-repeating document number across normal, Multi PO and Without-WO slips.
  src=src.replace('</head>','<script defer src="./cfm-packing-unique-number-v414.js?v=414"></scr'+'ipt></head>');
  // V355: Packing Slip with live order qty, verified previous/this dispatch and history.
- src=src.replace('</head>','<script defer src="./cfm-packing-slip-dispatch-v355.js?v=guarded-remark-1"></scr'+'ipt></head>');
+ src=src.replace('</head>','<script defer src="./cfm-packing-slip-dispatch-v355.js?v=pending-split-1"></scr'+'ipt></head>');
  // V367: ensure the EXISTING Packing Slip and Reprint buttons use the approved EAGLE letterhead.
  src=src.replace('</head>','<script defer src="./cfm-legacy-packing-letterhead-v366.js?v=380"></scr'+'ipt></head>');
  // V401: Single crisp A4-landscape Packing Slip print preview with two optional photos; presentation only.
@@ -401,7 +401,7 @@ html,body{background:#f4faff!important;color:#13233b!important}
  src=src.replace('</head>','<script defer src="./sync/bill-dispatch-ledger.js?v=447"></scr'+'ipt></head>');
  src=src.replace('</head>','<script defer src="./cfm-compact-cut-grid.js?v=print-manual-2"></scr'+'ipt></head>');
  src=src.replace('</head>','<script defer src="./cfm-advanced-bill-request-v444.js?v=guarded-remark-1"></scr'+'ipt></head>');
- src=src.replace('</head>','<link rel="stylesheet" href="./cfm-factory-motion.css?v=7"><script defer src="./cfm-factory-motion.js?v=5"></scr'+'ipt><script defer src="./cfm-live-stock-dashboard.js?v=dashboard-shortcuts"></scr'+'ipt><link rel="stylesheet" href="./cfm-live-stock-dashboard.css?v=1"><script defer src="./cfm-department-first-dashboard.js?v=wo-duplicate-archive-1"></scr'+'ipt><link rel="stylesheet" href="./cfm-department-first-dashboard.css?v=more-scroll-1"><style id="cfm-order-control-more-only">#cfmFrontShortcuts > button[data-front-shortcut="orderControl"],#ocOpen{display:none!important}</style><script defer src="./cfm-morning-dashboard-v445.js?v=guarded-remark-1"></scr'+'ipt><link rel="stylesheet" href="./cfm-dispatch-command-theme.css?v=eagle-sync-header-1"></head>');
+ src=src.replace('</head>','<link rel="stylesheet" href="./cfm-factory-motion.css?v=7"><script defer src="./cfm-factory-motion.js?v=5"></scr'+'ipt><script defer src="./cfm-live-stock-dashboard.js?v=dashboard-shortcuts"></scr'+'ipt><link rel="stylesheet" href="./cfm-live-stock-dashboard.css?v=1"><script defer src="./cfm-department-first-dashboard.js?v=pending-split-1"></scr'+'ipt><link rel="stylesheet" href="./cfm-department-first-dashboard.css?v=more-scroll-1"><style id="cfm-order-control-more-only">#cfmFrontShortcuts > button[data-front-shortcut="orderControl"],#ocOpen{display:none!important}</style><script defer src="./cfm-morning-dashboard-v445.js?v=pending-split-1"></scr'+'ipt><link rel="stylesheet" href="./cfm-dispatch-command-theme.css?v=eagle-sync-header-1"></head>');
  src=src.replace('</head>','<script defer src="./cfm-manual-dispatch-v447.js?v=packing-slip-required-1"></scr'+'ipt></head>');
  src=src.replace('</head>','<script defer src="./cfm-morning-dispatch-v445.js?v=445"></scr'+'ipt><script defer src="./cfm-dispatch-flow.js?v=dispatch-check-1"></scr'+'ipt></head>');
  src=src.replace('</head>','<script defer src="./cfm-packing-history-all-v418.js?v=432"></scr'+'ipt></head>');
@@ -411,9 +411,9 @@ html,body{background:#f4faff!important;color:#13233b!important}
  src=src.replace('</head>','<script defer src="./cfm-workorder-correction-v413.js?v=wo-duplicate-archive-2"></scr'+'ipt></head>');
  // V419: verified save receipt and exact Eagle Code measurement guidance (read only).
  src=src.replace('</head>','<script defer src="./cfm-workorder-save-verification-v419.js?v=419"></scr'+'ipt></head>');
- src=src.replaceAll('./cutting-print-live.html?v=190','./cutting-print-live.html?v=design03-wo-target');
+ src=src.replaceAll('./cutting-print-live.html?v=190','./cutting-print-live.html?v=pending-split-1');
  // V400: Approved Pending Orders corporate TABLE design. Cloud-verified; legacy controls preserved.
- src=src.replace('</head>','<script defer src="./cfm-pending-corporate-table-v400.js?v=party-pending-print2"></scr'+'ipt><script defer src="./cfm-cut-target-sizes.js?v=jet-parts-v1"></scr'+'ipt><script defer src="./cfm-approved-measurements.js?v=dashboard-shortcut2"></scr'+'ipt></head>');
+ src=src.replace('</head>','<script defer src="./sync/pending-balances.js?v=1"></scr' + 'ipt><script defer src="./cfm-pending-corporate-table-v400.js?v=pending-split-1"></scr'+'ipt><script defer src="./cfm-cut-target-sizes.js?v=jet-parts-v1"></scr'+'ipt><script defer src="./cfm-approved-measurements.js?v=dashboard-shortcut2"></scr'+'ipt></head>');
 
  // A real runtime/module check: do not call the ERP LIVE merely because
  // index.html carries a newer version number.

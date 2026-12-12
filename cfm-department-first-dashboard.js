@@ -26,17 +26,19 @@ const modes=[
  ['Material Receiving / QC','MR','sop','MR']
 ];
 function orderSummary(payload){
- const pending=Array.isArray(payload?.pending)?payload.pending:null;
- if(!pending||typeof window.cfmPendingOpenOrder!=='function')return null;
- const open=pending.filter(window.cfmPendingOpenOrder);
- return {work:open.length,balance:open.reduce((t,r)=>t+Math.max(0,Number(r.orderQty)-Number(r.cutQty||0)),0)};
+ try{
+  const balances=[...window.CFM_PENDING_BALANCES.assess(payload).values()];
+  const open=balances.filter(v=>v.dispatchOpen);
+  return {work:open.length,balance:open.reduce((t,v)=>t+v.dispatch,0)};
+ }catch(_){return null}
 }
 function paint(){
  if(!card)return;
  card.querySelector('strong').textContent=lastPending?nf.format(lastPending.work)+' open WOs':cloudFailed?'Unavailable':'Checking Cloud…';
- card.querySelector('small').textContent=lastPending?nf.format(lastPending.balance)+' Nos. cutting balance'+(cloudFailed?' · Last check':''):'Verified Pending Orders';
+ card.querySelector('small').textContent=lastPending?nf.format(lastPending.balance)+' Nos. dispatch pending'+(cloudFailed?' · Last check':''):'Verified Pending Orders';
 }
 function onSnapshot(payload){lastPending=orderSummary(payload);cloudFailed=!lastPending;paint();}
+window.addEventListener('cfm:pending-balances-updated',e=>onSnapshot(e.detail));
 function fail(){cloudFailed=true;paint();}
 function ensurePersonMatchLink(report=$('cfmPersonDashboard')){
  if(!report||report.querySelector('#cfmPersonMatchShortcut'))return;

@@ -438,6 +438,7 @@ async function directPackingAppend(latest,record,docNo,newOrders=[]){
      !newOrders.every(o=>(verified.payload.packingManualOrders||[]).some(x=>x.id===o.id)))
     throw Error('Packing save not verified'+(failure?': '+failure.message:'')+'. Check history before sending again.');
   window.CFM_PACK_UNIQUE_V414.verify(verified.payload,docNo);
+  if(typeof cfmPendingAcceptBalanceSnapshot==='function')try{cfmPendingAcceptBalanceSnapshot(verified)}catch(_){}
   // Do not advance a stale local version or replace unrelated phone records.
   return verified;
  }finally{cloudBusy=false;try{if(!cloudDirty)setTimeout(()=>cloudPoll(),0)}catch(_){}}

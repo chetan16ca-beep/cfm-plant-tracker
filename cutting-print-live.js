@@ -4,7 +4,6 @@ const CLOUD_URL="https://soluxixriexliipfnznc.supabase.co", ANON="eyJhbGciOiJIUz
 const el=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const digits=s=>Number(String(s||'').match(/(\d+)$/)?.[1]||0);
-const val=n=>Number.isFinite(Number(n))?Number(n):0;
 const normal=s=>String(s??'').trim().toUpperCase();
 const all=[];const selected=new Set();const eligible=new Map();let loading=false,updated='';
 const dateToday=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
@@ -12,59 +11,22 @@ const requestedDate=new URLSearchParams(location.search).get('date')||'';
 el('day').value=/^\d{4}-\d{2}-\d{2}$/.test(requestedDate)?requestedDate:dateToday();
 if(!el('day').value)el('day').value=dateToday();
 function status(msg,error=false){el('status').textContent=msg;el('status').classList.toggle('error',error)}
-function orderKey(o){return normal(o?.workNo).replace(/^CFM[- ]*(?=\d)/,'')}
-function assessCuttingOrders(orders,slips,ledger){
- const counts=new Map(),byWO=new Map(),out=new Map();
- for(const o of orders){const k=orderKey(o);if(k)counts.set(k,(counts.get(k)||0)+1)}
- for(const slip of slips){
-  if(!slip)continue;
-  const items=Array.isArray(slip.items)&&slip.items.length?slip.items:[{workNo:slip.workNo}];
-  for(const k of new Set(items.map(orderKey).filter(Boolean))){
-   if(!byWO.has(k))byWO.set(k,[]);byWO.get(k).push(slip);
-  }
- }
- const closed=new Set(['DISPATCHED','DELIVERED','SHIPPED','ARCHIVED','COMPLETED','CLOSED','CANCELLED','CANCELED']);
- const active=new Set(['PENDING']);
- for(const o of orders){
-  const k=orderKey(o),q=Number(o.orderQty),c=Number(o.cutQty??0);let message='';
-  if(o.archived||o.dispatchDoneAt||o.deliveredMaterial===true||closed.has(normal(o.status))||closed.has(normal(o.dispatchStatus)))message='Closed / sent';
-  else if(!active.has(normal(o.status))||o.cutEntryPending)message='Not open for cutting';
-  else if(!k||counts.get(k)!==1||!Number.isSafeInteger(q)||q<=0||!Number.isFinite(c)||c<0||c>q)message='Work Order needs review';
-  else if(c===q)message='Cutting complete';
-  else {
-   try{
-    const matched=byWO.get(k)||[];
-    // Verify only this WO’s slips, not unrelated records with an invalid ID.
-    // The same ledger as Dispatch Command remains the source for actual sent.
-    const equivalent=matched.map(slip=>{
-     const convert=x=>orderKey(x)===k?{...x,workNo:o.workNo}:x;
-     return Array.isArray(slip.items)&&slip.items.length?{...slip,items:slip.items.map(convert)}:convert(slip);
-    });
-    const shipment=ledger.summarize(o,equivalent);
-    if(shipment.confirmedDispatchQty>=q)message='Fully sent';
-    else if(shipment.confirmedDispatchQty>c||(!shipment.manualVerified&&!shipment.confirmedDispatchQty&&
-      (o.dispatchDate||Number(o.dispatchQty)>0||o.deliveredMaterial)))message='Dispatch history needs review';
-   }catch(_){message='Dispatch history needs review'}
-  }
-  out.set(o,{open:!message,message,balance:message?null:Math.max(0,q-c)});
- }
- return out;
-}
-function openOrder(o){return eligible.get(o)?.open===true}
+function openOrder(o){return eligible.get(o)?.cutOpen===true}
+function reviewOrder(o){return !!eligible.get(o)?.cutReview}
 function sorted(){return all.slice().sort((a,b)=>digits(a.workNo)-digits(b.workNo))}
-function visible(){const q=normal(el('search').value);return sorted().filter(o=>(!el('onlyOpen').checked||openOrder(o))&&(!q||[o.workNo,o.party,o.poNo,o.description,o.cloth,o.itemCode].some(x=>normal(x).includes(q))))}
+function visible(){const q=normal(el('search').value);return sorted().filter(o=>(!el('onlyOpen').checked||openOrder(o)||reviewOrder(o))&&(!q||[o.workNo,o.party,o.poNo,o.description,o.cloth,o.itemCode].some(x=>normal(x).includes(q))))}
 function fmt(n){return Number.isFinite(Number(n))?Number(n).toLocaleString('en-IN',{maximumFractionDigits:2}):'-'}
 function renderChoices(){
- const records=visible();el('count').textContent=records.length+(el('onlyOpen').checked?' pending cutting':' matching')+' of '+all.length+' cloud orders • '+selected.size+' selected for print';
+ const records=visible();el('count').textContent=records.filter(openOrder).length+' cutting pending · '+records.filter(reviewOrder).length+' verify'+(el('onlyOpen').checked?'':' · '+records.length+' matching')+' of '+all.length+' cloud orders • '+selected.size+' selected for print';
  el('orders').replaceChildren();
  const fragment=document.createDocumentFragment();
  records.forEach(o=>{
   const label=document.createElement('label');label.className='choice';
-  const verdict=eligible.get(o),box=document.createElement('input');box.type='checkbox';box.disabled=!verdict?.open;box.checked=!!verdict?.open&&selected.has(o.workNo);
-  box.onchange=()=>{if(box.checked&&verdict?.open)selected.add(o.workNo);else selected.delete(o.workNo);renderChoices();renderPages()};
+  const verdict=eligible.get(o),box=document.createElement('input');box.type='checkbox';box.disabled=!openOrder(o);box.checked=openOrder(o)&&selected.has(o.workNo);
+  box.onchange=()=>{if(box.checked&&openOrder(o))selected.add(o.workNo);else selected.delete(o.workNo);renderChoices();renderPages()};
   const info=document.createElement('span');
   const b=document.createElement('b');b.textContent=String(o.workNo||'No Work No')+' • '+String(o.party||'');
-  const note=document.createElement('small');note.textContent=String(o.description||'')+' | PO '+String(o.poNo||o.customerPoNo||'—')+' | '+(verdict?.open?'Cutting pending '+fmt(verdict.balance):verdict?.message||'Not available for print');
+  const note=document.createElement('small');note.textContent=String(o.description||'')+' | PO '+String(o.poNo||o.customerPoNo||'—')+' | '+(openOrder(o)?'Cutting pending '+fmt(verdict.cutting):verdict?.cutReview||(verdict?.shipped?'Dispatched':verdict?.cutting===0?'Cutting complete':'Not available for print'));
   info.append(b,note);label.append(box,info);fragment.appendChild(label);
  });
  if(!records.length){const empty=document.createElement('p');empty.className='empty';empty.textContent='No matching Work Orders. Check filter or refresh cloud.';fragment.append(empty);}
@@ -119,7 +81,7 @@ function savedTargetSizes(o){
 }
 function summaryRow(o,n){
  const q=qtyKnown(o.orderQty)?Number(o.orderQty):null,prior=qtyKnown(o.cutQty)?Number(o.cutQty):null;
- const balance=q!==null&&prior!==null?fmt(Math.max(0,q-prior)):'—';
+ const pending=eligible.get(o)?.cutting, balance=pending!=null?fmt(pending):'—';
  const item=txt(o.description)||txt(o.description2),po=txt(o.poNo)||txt(o.customerPoNo);
  const efppl=txt(o.efpplCode)||(/^EFPPL(?:\b|[- ])/i.test(txt(o.itemCode))?txt(o.itemCode):'');
  const pair=[txt(o.party),item].filter(Boolean).join(' / ')||'—';
@@ -159,22 +121,21 @@ async function load(){
  try{
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),20000);
   let response;
-  try{response=await fetch(CLOUD_URL+'/rest/v1/cfm_shared_state?id=eq.main&select=version%2Cupdated_at%2Cpending%3Apayload-%3Epending%2CpackingSlips%3Apayload-%3EpackingSlips',
+  try{response=await fetch(CLOUD_URL+'/rest/v1/cfm_shared_state?id=eq.main&select=version%2Cupdated_at%2Cpending%3Apayload-%3Epending%2CpackingSlips%3Apayload-%3EpackingSlips%2Ccutting%3Apayload-%3Ecutting',
    {cache:'no-store',signal:controller.signal,headers:{apikey:ANON,Authorization:'Bearer '+ANON,'x-cfm-key':ACCESS,Accept:'application/json'}})}
   finally{clearTimeout(timer)}
   if(!response.ok)throw Error('Cloud HTTP '+response.status);
   const data=await response.json();const row=data?.[0];if(!Array.isArray(row?.pending))throw Error('Live Work Order list missing');
-  const ledger=window.CFM_BILL_DISPATCH_LEDGER;
   if(typeof window.CFM_TARGET_SIZES?.joinForPrint!=='function')throw Error('Target Size module not loaded. Refresh the page.');
-  if(typeof ledger?.summarize!=='function'||!Object.hasOwn(row,'packingSlips')||(row.packingSlips!=null&&!Array.isArray(row.packingSlips)))throw Error('Dispatch history could not be verified');
-  all.splice(0,all.length,...row.pending.filter(x=>x&&typeof x==='object'));
+  const assessed=window.CFM_PENDING_BALANCES.assess(row);
+  all.splice(0,all.length,...assessed.keys());
   eligible.clear();
-  for(const [w,result] of assessCuttingOrders(all,row.packingSlips||[],ledger))eligible.set(w,result);
+  for(const [w,result] of assessed)eligible.set(w,result);
   const existing=new Set(all.filter(openOrder).map(x=>x.workNo));for(const x of Array.from(selected))if(!existing.has(x))selected.delete(x);
   updated=row.updated_at?new Date(row.updated_at).toLocaleString('en-IN'):'unknown';
   const max=Math.max(0,...all.map(x=>digits(x.workNo)));
-  status('Cloud connected • '+all.filter(openOrder).length+' pending for cutting • '+all.length+' cloud Work Orders • Last CFM-'+max+' • Updated '+updated);
-  renderChoices();renderPages();
+  status('Cloud connected • '+all.filter(openOrder).length+' pending for cutting • '+all.filter(reviewOrder).length+' verify, do not re-cut • '+all.length+' cloud Work Orders • Last CFM-'+max+' • Updated '+updated);
+  renderChoices();renderPages();return true;
  }catch(e){
   status('Cloud refresh failed: '+(e?.message||e)+'. Do not print old orders until connection works.',true);
   all.length=0;selected.clear();eligible.clear();renderChoices();renderPages();
@@ -195,6 +156,17 @@ el('fillPages').onclick=()=>{
 };
 el('all').onclick=()=>{visible().filter(openOrder).forEach(o=>selected.add(o.workNo));renderChoices();renderPages()};
 el('none').onclick=()=>{selected.clear();renderChoices();renderPages()};
-el('print').onclick=()=>{if(!all.some(o=>openOrder(o)&&selected.has(o.workNo)))return alert('Select at least one open Work Order before printing.');if(loading||!all.length)return alert('Wait until the current cloud data loads.');if(!validDay(el('day').value))return alert('Select a valid plant date.');window.print()};
+el('print').onclick=async()=>{
+ if(loading)return alert('Wait until the current cloud data loads.');
+ if(!selected.size)return alert('Select at least one open Work Order before printing.');
+ if(!validDay(el('day').value))return alert('Select a valid plant date.');
+ const current=()=>JSON.stringify(sorted().filter(o=>selected.has(o.workNo)).map(o=>[o.workNo,o.party,o.poNo,o.description,o.description2,o.cloth,o.width,o.orderQty,eligible.get(o)?.cutting,eligible.get(o)?.sent,o.cuttingTargetSizes,o.measurementAuto]));
+ const previous=current();el('print').disabled=true;
+ try{
+  if(!await load())return;
+  if(previous!==current())return alert('Cutting or dispatch changed. Check the refreshed selection before printing.');
+  if(selected.size&&validDay(el('day').value))window.print();
+ }finally{el('print').disabled=false}
+};
 load();
 })();

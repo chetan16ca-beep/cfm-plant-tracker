@@ -994,7 +994,7 @@ function calculate(p,progress=null){
  return {rows,totals};
 }
 window.printDailyCuttingPlan=function(){
- const target=new URL('./cutting-print-live.html?v=design03-wo-target',document.baseURI);
+ const target=new URL('./cutting-print-live.html?v=pending-split-1',document.baseURI);
  const selected=$('printDate')?.value;
  if(selected)target.searchParams.set('date',selected);
  window.top.location.assign(target.href);
@@ -1061,7 +1061,7 @@ function mountUnifiedPrintCenter(root){
  <header><h2 id="cfmPrintCenterTitle">Print Center</h2><button type="button" id="cfmPrintMenuClose">Close</button></header>
  <main><section><h3>Production</h3><div class="cfmPrintGrid">
  <button type="button" data-print-action="wo">Work Order Summary<small>Select WO · A4 / PDF</small></button>
- <a target="_top" href="./cutting-print-live.html?v=design03-wo-target">Live Cutting Register<small>Design 03 · Target and Actual Size</small></a>
+ <a target="_top" href="./cutting-print-live.html?v=pending-split-1">Live Cutting Register<small>Design 03 · Target and Actual Size</small></a>
  <button type="button" data-print-action="person">Daily Person Work<small>Employee-wise · date and department</small></button>
  <a target="_top" href="./department-dashboard.html?rev=employee-daily#pcombined">Combined Department Plan<small>Open Daily Work → Compact A4</small></a>
  </div><div id="cfmPrintWOPicker" hidden><label for="cfmPrintWOSelect">Select Work Order</label><select id="cfmPrintWOSelect"><option value="">Select Work Order</option></select><button type="button" data-print-action="previewWo">Preview Work Order A4</button></div></section>

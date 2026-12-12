@@ -8,7 +8,7 @@
 <label>Layout <select id="perPage"><option value="4">Design 03 · 4 Work Orders</option><option value="5">Compact · 5 Work Orders</option></select></label><label>A4 Pages <select id="sheetCount" aria-label="Number of A4 pages"><option value="auto">As selected</option><option value="10">10 pages</option><option value="11">11 pages</option><option value="12">12 pages</option></select></label><button id="fillPages" type="button">Fill Selected Pages</button>
 <button id="print" type="button">🖨 Print Selected A4</button><a href="./">← Main ERP</a></div></header>
 <main><div id="status" role="status">Reading live Work Orders from cloud…</div>
-<section class="choices"><div class="controlrow"><input id="search" type="search" placeholder="Find Work No, party, PO or product"><label><input id="onlyOpen" type="checkbox" checked> Only pending cutting</label></div>
-<p id="count"></p><p class="hint">Shipped and closed orders are kept in history and cannot be selected for a new Cutting Plan.</p><div id="orders"></div></section>
+<section class="choices"><div class="controlrow"><input id="search" type="search" placeholder="Find Work No, party, PO or product"><label><input id="onlyOpen" type="checkbox" checked> Pending cutting + verify</label></div>
+<p id="count"></p><p class="hint">Only confirmed cutting balances can be selected. Verify held entries separately; do not cut them again.</p><div id="orders"></div></section>
 <section class="preview"><h2>Print Preview</h2><p class="hint">Verify any blank Target Size before cutting. Fill Actual Size in red after cutting. Paper entry does not change ERP.</p><div id="pages"></div></section>
-</main><script src="./sync/bill-dispatch-ledger.js?v=447"></script><script src="./cfm-cut-target-sizes.js?v=jet-parts-v1"></script><script src="./cutting-print-live.js?v=design03-wo-target"></script></body></html>
+</main><script src="./sync/bill-dispatch-ledger.js?v=447"></script><script src="./sync/pending-balances.js?v=1"></script><script src="./cfm-cut-target-sizes.js?v=jet-parts-v1"></script><script src="./cutting-print-live.js?v=pending-split-1"></script></body></html>

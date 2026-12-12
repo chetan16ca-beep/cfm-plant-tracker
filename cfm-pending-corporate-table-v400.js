@@ -95,11 +95,21 @@ const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const norm=x=>String(x??'').trim().toUpperCase();
 const num=x=>Math.max(0,Number(x)||0);
 const fmt=x=>new Intl.NumberFormat('en-IN',{maximumFractionDigits:2}).format(x);
-const isDispatch=r=>!!r&&(!!r.archived||!!r.dispatchDoneAt||norm(r.dispatchStatus)==='DISPATCHED'||['DISPATCHED','ARCHIVED'].includes(norm(r.status)));
-const isOpen=r=>!!r&&!isDispatch(r)&&!r.cutEntryPending&&norm(r.status)==='PENDING'&&num(r.orderQty)>num(r.cutQty);
-window.cfmPendingOpenOrder=isOpen;
 let root,board,details,original,filter,partySel,productSel,workSel,statusEl,searchEl,selected='',sig='';
-function cloud(){try{return typeof cfmPendingCloudRows!=='undefined'&&Array.isArray(cfmPendingCloudRows)?cfmPendingCloudRows:null}catch(_){return null}}
+let assessedSnapshot,assessed;
+function snapshot(){try{return cfmPendingBalanceSnapshot}catch(_){return null}}
+function results(){
+ const current=snapshot();
+ if(assessedSnapshot!==current||!assessed){
+  try{assessed=window.CFM_PENDING_BALANCES.assess(current?.payload)}catch(_){assessed=null}
+  assessedSnapshot=current;
+ }
+ return assessed;
+}
+const verdict=r=>results()?.get(r);
+const isDispatch=r=>!!verdict(r)?.shipped;
+const isOpen=r=>!!verdict(r)?.cutOpen;
+function cloud(){return results()?snapshot().payload.pending:null}
 function matchesLocal(r){
  try{
   if(typeof state==='undefined'||!Array.isArray(state.pending))return false;
@@ -120,7 +130,8 @@ function viewRows(all){
  const status=statusEl?.value||'OPEN',q=(searchEl?.value||'').trim().toLowerCase();
  return all.filter(r=>{
   const st=norm(r.status);
-  const ok=status==='ALL'||(status==='OPEN'?isOpen(r):
+  const ok=status==='ALL'||(status==='OPEN'?!!(verdict(r)?.dispatchOpen||verdict(r)?.dispatchReview):
+    status==='CUTTING'?!!(verdict(r)?.cutOpen||verdict(r)?.cutReview):
     status==='CUTENTRY'?!!r.cutEntryPending&&!isDispatch(r):
     status==='COMPLETE'?st==='COMPLETED'||st==='WORK DONE':
     status==='DISPATCHED'?isDispatch(r)&&!r.archived:
@@ -132,45 +143,81 @@ function viewRows(all){
  }).sort((a,b)=>String(b.workNo||'').localeCompare(String(a.workNo||''),undefined,{numeric:true}));
 }
 
-function partyPrintGroups(rows){
- const parties=new Map();
- for(const r of rows.filter(isOpen)){
+function partyPrintGroups(rows,balances,mode){
+ const parties=new Map(),review=[],isCut=mode==='cutting';
+ for(const r of rows){
+  const v=balances.get(r);
+  if(!v)continue;
+  const row={wo:r.workNo,po:r.poNo||r.customerPoNo,party:r.party,product:r.description};
+  const hold=isCut?v.cutReview:v.dispatchReview;
+  if(hold){review.push({...row,hold});continue}
+  if(!(isCut?v.cutOpen:v.dispatchOpen))continue;
   const name=String(r.party||'').trim()||'Party not recorded';
-  if(!parties.has(name))parties.set(name,{name,rows:[],order:0,cut:0,balance:0});
-  const g=parties.get(name),qty=num(r.orderQty),cut=num(r.cutQty),balance=Math.max(0,qty-cut);
-  g.rows.push({wo:r.workNo,po:r.poNo||r.customerPoNo,product:r.description,qty,cut,balance,stage:latestRecordedStage(r).label});
-  g.order+=qty;g.cut+=cut;g.balance+=balance;
+  if(!parties.has(name))parties.set(name,{name,rows:[],order:0,done:0,balance:0});
+  const g=parties.get(name),done=isCut?v.cut:v.sent,balance=isCut?v.cutting:v.dispatch;
+  g.rows.push({...row,qty:v.order,done,balance});
+  g.order+=v.order;g.done+=done;g.balance+=balance;
  }
- return [...parties.values()].sort((a,b)=>a.name.localeCompare(b.name));
+ return {groups:[...parties.values()].sort((a,b)=>a.name.localeCompare(b.name)),review};
 }
-function partyTotals(groups){return groups.reduce((s,g)=>({count:s.count+g.rows.length,order:s.order+g.order,cut:s.cut+g.cut,balance:s.balance+g.balance}),{count:0,order:0,cut:0,balance:0});}
-function partyPrintHtml(groups,scope,stale,stamp){
- const grand=partyTotals(groups),count=grand.count,total=grand.balance;
- const cell=x=>'<td>'+esc(x??'—')+'</td>';
- const qty=x=>'<td class="q">'+esc(fmt(x))+'</td>';
- return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Party-wise Pending Cutting</title><style>'+
+function partyPrintHtml(report,scope,mode,stamp){
+ const {groups,review}=report,isCut=mode==='cutting',name=isCut?'Cutting Pending':'Dispatch Pending',done=isCut?'Cut Qty':'Saved Dispatch Qty';
+ const grand=groups.reduce((s,g)=>({count:s.count+g.rows.length,order:s.order+g.order,done:s.done+g.done,balance:s.balance+g.balance}),{count:0,order:0,done:0,balance:0});
+ const title='Party-wise '+name;
+ const cell=x=>'<td>'+esc(x??'—')+'</td>',qty=x=>'<td class="q">'+esc(fmt(x))+'</td>';
+ return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+title+'</title><style>'+
  '@page{size:A4 landscape;margin:11mm}*{box-sizing:border-box}body{margin:0;background:#edf1f5;color:#172637;font:13px system-ui,sans-serif}.sheet{max-width:1160px;margin:16px auto;background:#fff;padding:24px}header{border-bottom:2px solid #1f3850;margin-bottom:12px;padding-bottom:8px}.brand{font-size:12px;font-weight:700;letter-spacing:.04em}h1{margin:5px 0;font-size:25px}p{margin:5px 0;overflow-wrap:anywhere}table{width:100%;border-collapse:collapse;margin:0 0 16px;table-layout:fixed}caption{text-align:left;background:#e8f0f6;font-weight:750;padding:6px 7px;border:1px solid #b6c9d9;break-after:avoid}thead{display:table-header-group}th,td{padding:5px 6px;border:1px solid #c8d3df;text-align:left;overflow-wrap:anywhere}th{background:#f1f4f7}.q{text-align:right;font-variant-numeric:tabular-nums}tr{break-inside:avoid}.sub{font-weight:750;background:#f5f7fa}.grand{break-inside:avoid;border-top:2px solid #1f3850;padding:10px 7px 0;font-weight:750}.grand strong{font-size:16px}.warn{border:1px solid #be8a30;padding:5px}.tools{margin-bottom:12px}button{padding:9px 13px;border:0;border-radius:5px;background:#12665c;color:white;font-weight:700;cursor:pointer}@media(max-width:650px){.sheet{margin:0;padding:12px}.group{overflow:auto}table{min-width:680px}}@media print{body{background:#fff;font-size:9pt}.sheet{margin:0;padding:0;max-width:none}.tools{display:none}h1{font-size:18pt}.group{overflow:visible}table{min-width:0}caption{break-after:avoid}}'+
- '</style></head><body><main class="sheet"><div class="tools"><button type="button" id="cfmPartyDoPrint">Print / Save as PDF</button></div><header><div class="brand">EAGLE FILTRATION PRODUCT PRIVATE LIMITED</div><h1>Party-wise Pending Cutting</h1><p>'+esc(scope)+'</p><p>'+esc(stamp)+' IST · '+groups.length+' '+(groups.length===1?'party':'parties')+' · '+count+' work orders · <strong>Total Cutting Balance: '+esc(fmt(total))+'</strong></p><p>Cutting Balance = Order Qty − Cut Qty. Open cutting orders only; not dispatch balance.</p>'+(stale?'<p class="warn">Last verified Cloud snapshot. The latest recheck was unavailable.</p>':'')+'</header>'+
- groups.map(g=>'<section class="group"><table><caption>'+esc(g.name)+' · '+g.rows.length+' WO · '+esc(fmt(g.balance))+' pending</caption><colgroup><col style="width:11%"><col style="width:12%"><col style="width:32%"><col style="width:9%"><col style="width:8%"><col style="width:12%"><col style="width:16%"></colgroup><thead><tr><th>Work Order</th><th>PO No.</th><th>Product</th><th class="q">Order Qty</th><th class="q">Cut Qty</th><th class="q">Cutting Bal.</th><th>Stage Status</th></tr></thead><tbody>'+
- g.rows.map(r=>'<tr>'+cell(r.wo)+cell(r.po)+cell(r.product)+qty(r.qty)+qty(r.cut)+qty(r.balance)+cell(r.stage)+'</tr>').join('')+
- '<tr class="sub"><td colspan="3">Party total</td>'+qty(g.order)+qty(g.cut)+qty(g.balance)+'<td></td></tr></tbody></table></section>').join('')+'<footer class="grand"><strong>Grand Total</strong><p>'+groups.length+' '+(groups.length===1?'party':'parties')+' · '+grand.count+' work orders</p><p>Order Qty: '+esc(fmt(grand.order))+' &nbsp; | &nbsp; Cut Qty: '+esc(fmt(grand.cut))+' &nbsp; | &nbsp; Cutting Balance: '+esc(fmt(grand.balance))+'</p></footer></main></body></html>';
+ '</style></head><body><main class="sheet"><div class="tools"><button type="button" id="cfmPartyDoPrint">Print / Save as PDF</button> <span id="cfmPartyPrintMessage" role="status"></span></div><header><div class="brand">EAGLE FILTRATION PRODUCT PRIVATE LIMITED</div><h1>'+title+'</h1><p>'+esc(scope)+'</p><p>Verified '+esc(stamp)+' IST · '+grand.count+' work orders · <strong>'+name+': '+esc(fmt(grand.balance))+'</strong></p><p>'+
+ (isCut?'Use only the Cutting Pending table to assign cutting. Verify held entries; do not cut those again.':'Order Qty minus actual saved dispatch. This is not a cutting instruction. Printing or reprinting does not deduct quantity.')+'</p></header>'+
+ groups.map(g=>'<section class="group"><table><caption>'+esc(g.name)+' · '+esc(fmt(g.balance))+' pending</caption><thead><tr><th>Work Order</th><th>PO No.</th><th>Product</th><th class="q">Order Qty</th><th class="q">'+done+'</th><th class="q">'+name+'</th></tr></thead><tbody>'+
+ g.rows.map(r=>'<tr>'+cell(r.wo)+cell(r.po)+cell(r.product)+qty(r.qty)+qty(r.done)+qty(r.balance)+'</tr>').join('')+
+ '<tr class="sub"><td colspan="3">Party total</td>'+qty(g.order)+qty(g.done)+qty(g.balance)+'</tr></tbody></table></section>').join('')+
+ '<footer class="grand">Total '+name+': '+esc(fmt(grand.balance))+'</footer>'+
+ (review.length?'<section class="group"><h2>Verify separately · not included in pending total</h2><table><thead><tr><th>Work Order</th><th>Party</th><th>Product</th><th>Check</th></tr></thead><tbody>'+
+ review.map(r=>'<tr>'+cell(r.wo)+cell(r.party)+cell(r.product)+cell(r.hold)+'</tr>').join('')+'</tbody></table></section>':'')+
+ '</main></body></html>';
 }
-function printPartyPending(printAll=false){
- const all=cloud(),status=board.querySelector(printAll?'#cfm400PrintAllStatus':'#cfm400PrintStatus');
- if(!all){status.textContent='Wait for verified Cloud data, then try again.';return;}
- const groups=partyPrintGroups(printAll?all:viewRows(all));
- if(!groups.length){status.textContent='No open cutting balance matches these filters.';return;}
+async function printPartyPending(mode='dispatch',printAll=false){
+ const status=board.querySelector(printAll?'#cfm400PrintAllStatus':'#cfm400PrintStatus');
  const out=window.open('','_blank');
- if(!out){status.textContent='Allow pop-ups for this ERP to open the print preview.';return;}
- try{
-  out.opener=null;
-  const scope=printAll?'All Parties · All Products · Open cutting orders (filters ignored)':[partySel.value||'All Parties',productSel.value||'All Products',searchEl?.value?'Search: '+searchEl.value.trim():''].filter(Boolean).join(' · ');
-  const stale=typeof cfmPendingCloudError!=='undefined'&&!!cfmPendingCloudError;
+ if(!out){status.textContent='Allow pop-ups for this ERP to open the print preview.';return}
+ out.opener=null;
+ out.document.body.textContent='Verifying latest Cloud quantities…';
+ const party=printAll?'':partySel.value,product=printAll?'':productSel.value,search=printAll?'':(searchEl?.value||'').trim();
+ const scope=[party||'All Parties',product||'All Products',search?'Search: '+search:''].filter(Boolean).join(' · ');
+ const read=async()=>{
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),20000);
+  let current;try{current=await cloudFetch(controller.signal)}finally{clearTimeout(timer)}
+  const balances=window.CFM_PENDING_BALANCES.assess(current?.payload);
+  if(snapshot()&&Number(current.version)<Number(snapshot().version))throw Error('A newer ERP update arrived. Try again.');
+  cfmPendingAcceptBalanceSnapshot(current);
+  const rows=[...balances.keys()].filter(r=>(!party||String(r.party||'')===party)&&(!product||String(r.description||'')===product)&&
+    (!search||[r.workNo,r.party,r.poNo,r.customerPoNo,r.description,r.cloth].some(v=>norm(v).includes(norm(search)))));
+  const report=partyPrintGroups(rows,balances,mode);
   const stamp=new Intl.DateTimeFormat('en-IN',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kolkata'}).format(new Date());
-  out.document.open();out.document.write(partyPrintHtml(groups,scope,stale,stamp));out.document.close();
-  out.document.getElementById('cfmPartyDoPrint').addEventListener('click',()=>out.print());
-  status.textContent='';out.focus();
- }catch(_){out.close();status.textContent='Print preview could not open. Please try again.';}
+  return {report,html:partyPrintHtml(report,scope,mode,stamp)};
+ };
+ const render=data=>{
+  out.document.open();out.document.write(data.html);out.document.close();
+  out.document.getElementById('cfmPartyDoPrint').addEventListener('click',async ev=>{
+   ev.currentTarget.disabled=true;
+   const message=out.document.getElementById('cfmPartyPrintMessage');
+   message.textContent='Checking for dispatch and cutting updates…';
+   try{
+    const fresh=await read();
+    if(JSON.stringify(fresh.report)!==JSON.stringify(data.report)){
+     render(fresh);out.document.getElementById('cfmPartyPrintMessage').textContent='Quantities changed. Check this preview, then print again.';return;
+    }
+    message.textContent='';out.print();
+   }catch(_){message.textContent='Cloud check failed. Do not print this older preview.'}
+   finally{const b=out.document.getElementById('cfmPartyDoPrint');if(b)b.disabled=false}
+  });
+ };
+ try{
+  const data=await read();
+  if(!data.report.groups.length&&!data.report.review.length){out.close();status.textContent='No '+mode+' pending matches these filters.';return}
+  render(data);status.textContent='';out.focus();
+ }catch(_){out.close();status.textContent='Live Cloud could not be verified. Reconnect before printing.'}
 }
 
 function productionStages(r){
@@ -199,7 +246,9 @@ function td(col,label,html,cls=''){
  return '<td data-col="'+col+'" data-label="'+esc(label)+'" class="'+cls+'">'+html+'</td>';
 }
 function tableRow(r){
- const qty=num(r.orderQty),cut=num(r.cutQty),balance=Math.max(0,qty-cut),stage=latestRecordedStage(r);
+ const qty=num(r.orderQty),cut=num(r.cutQty),v=verdict(r),stage=latestRecordedStage(r);
+ const badge=(value,review)=>'<span class="cfm400-q bal">'+(review?'Verify':value==null?'—':fmt(value))+'</span>';
+ const message=v?.cutReview||v?.dispatchReview||(v?.shipped?'Dispatched':stage.label);
  const wo=r.workNo||'—';
  return '<tr>'+
  td('wo','Work Order / PO','<b class="cfm400-workno">'+esc(wo)+'</b><small class="cfmPendingPO">PO: '+esc(String(r.poNo||'').trim()||String(r.customerPoNo||'').trim()||'Not recorded')+'</small>')+
@@ -207,8 +256,9 @@ function tableRow(r){
  td('product','Product',esc(r.description||'—'))+
  td('qty','Order Qty','<span class="cfm400-q">'+fmt(qty)+'</span>','cfm400-center')+
  td('cut','Cut Qty','<span class="cfm400-q cut">'+fmt(cut)+'</span>','cfm400-center')+
- td('balance','Cutting Balance','<span class="cfm400-q bal">'+fmt(balance)+'</span>','cfm400-center')+
- td('stages','Stage Status','<span class="cfmPendingStageTag '+stage.tone+'">'+esc(stage.label)+'</span>')+
+ td('balance','Cutting Pending',badge(v?.cutting,v?.cutReview),'cfm400-center')+
+ td('dispatch','Dispatch Pending',badge(v?.dispatch,v?.dispatchReview),'cfm400-center')+
+ td('stages','Stage Status','<span class="cfmPendingStageTag '+stage.tone+'">'+esc(message)+'</span>')+
  td('action','Action','<button type="button" class="cfm400-open" aria-haspopup="dialog" aria-label="Open '+esc(wo)+' details" data-cfm400-open="'+esc(r.workNo||'')+'">Open ›</button>')+
  '</tr>';
 }
@@ -218,13 +268,13 @@ function showOrderDetails(id){
  detailId=id;
  orderDialog.querySelector('#cfmPendingOrderTitle').textContent=(r.workNo||'Work Order')+' · Order Details';
  const field=(k,v)=>'<div><dt>'+esc(k)+'</dt><dd>'+esc(v||'Not recorded')+'</dd></div>';
- const qty=num(r.orderQty),cut=num(r.cutQty);
+ const qty=num(r.orderQty),cut=num(r.cutQty),v=verdict(r);
  orderDialog.querySelector('#cfmPendingDetailBody').innerHTML=
   '<dl class="cfmPendingDetailMeta">'+field('Party / Company',r.party)+field('PO No.',r.poNo||r.customerPoNo)+
   field('EFPPL / Item Code',r.efpplCode||r.itemCode||r.eagleCode)+field('Product',r.description)+
-  field('Order Qty',fmt(qty))+field('Cut Qty',fmt(cut))+field('Cutting Balance',fmt(Math.max(0,qty-cut)))+'</dl>'+targetSizePanel(r)+
+  field('Order Qty',fmt(qty))+field('Cut Qty',fmt(cut))+field('Cutting Pending',v?.cutReview||(v?.cutting==null?'—':fmt(v.cutting)))+field('Saved Dispatch Qty',v?.sent==null?'—':fmt(v.sent))+field('Dispatch Pending',v?.dispatchReview||(v?.dispatch==null?'—':fmt(v.dispatch)))+'</dl>'+targetSizePanel(r)+
   '<h3>Recorded production stages</h3>'+stageItems(r)+
-  '<p class="cfmPendingNote">Cutting Balance = Order Qty − Cut Qty. It is not the dispatch balance. A blank stage is not proof work has not started.</p>';
+  '<p class="cfmPendingNote">Cutting and Dispatch are separate. Do not repeat cutting while a register entry needs review.</p>';
  if(!orderDialog.open)orderDialog.showModal();
 }
 function nativeCard(id){
@@ -280,7 +330,7 @@ function draw(){
  if(!all){
   allLabel.textContent='Waiting for verified Cloud data';allPrint.disabled=true;
   board.querySelector('#cfm400Stats').innerHTML='';
-  board.querySelector('#cfm400Rows').innerHTML='<tr><td colspan="8" class="cfm400-empty">'+(error?'Cloud verification unavailable — reconnect and refresh.':'Verifying live Cloud Pending Orders…')+'</td></tr>';
+  board.querySelector('#cfm400Rows').innerHTML='<tr><td colspan="9" class="cfm400-empty">'+(error?'Cloud verification unavailable — reconnect and refresh.':'Verifying live Cloud Pending Orders…')+'</td></tr>';
   board.querySelector('#cfm400Status').textContent='Waiting for verified Cloud data. No local orders have been substituted.';
   return;
  }
@@ -289,18 +339,18 @@ function draw(){
  options(partySel,parties,'All Parties');
  options(productSel,products,'All Products');
  const display=viewRows(all);
- const fingerprint=JSON.stringify([all.map(x=>[x.workNo,x.poNo,x.customerPoNo,x.party,x.itemCode,x.efpplCode,x.eagleCode,x.description,x.orderQty,x.cutQty,x.status,x.dispatchStatus,x.cutEntryPending,x.archived,x.stitchingDone,x.threadCutDone,x.gunFinishDone,x.packingDone,x.cuttingTargetSizes,x.size,x.productSize,x.width]),partySel.value,productSel.value,searchEl?.value,statusEl?.value,selected,error]);
+ const fingerprint=JSON.stringify([snapshot()?.version,all.map(x=>[x.workNo,x.poNo,x.customerPoNo,x.party,x.itemCode,x.efpplCode,x.eagleCode,x.description,x.orderQty,x.cutQty,x.status,x.dispatchStatus,x.cutEntryPending,x.archived,x.stitchingDone,x.threadCutDone,x.gunFinishDone,x.packingDone,x.cuttingTargetSizes,x.size,x.productSize,x.width]),partySel.value,productSel.value,searchEl?.value,statusEl?.value,selected,error]);
  if(sig===fingerprint)return;
  sig=fingerprint;
- const opened=all.filter(isOpen),count=opened.length,ordered=opened.reduce((s,r)=>s+num(r.orderQty),0),cut=opened.reduce((s,r)=>s+num(r.cutQty),0),balance=opened.reduce((s,r)=>s+Math.max(0,num(r.orderQty)-num(r.cutQty)),0);
+ const checked=[...results().values()],opened=all.filter(isOpen),ship=checked.filter(v=>v.dispatchOpen),cut=checked.filter(v=>v.cutOpen);
+ const sum=(rows,key)=>rows.reduce((t,v)=>t+v[key],0);
  board.querySelector('#cfm400Stats').innerHTML=[
- ['▱','Open Orders',count],['✂','Total Order Qty',ordered],['▥','Total Cut Qty',cut],['▤','Cutting Balance',balance]
+ ['▱','Dispatch Pending WOs',ship.length],['▤','Dispatch Pending Qty',sum(ship,'dispatch')],['✂','Cutting Pending Qty',sum(cut,'cutting')],['⚠','WOs to Verify',checked.filter(v=>v.cutReview||v.dispatchReview).length]
  ].map(v=>'<div class="cfm400-kpi"><span class="cfm400-kicon">'+v[0]+'</span><span><small>'+v[1]+'</small><strong>'+fmt(v[2])+'</strong></span></div>').join('');
- const grand=partyTotals(partyPrintGroups(opened));
- allLabel.textContent='All Parties · '+grand.count+' WO · '+fmt(grand.balance)+' cutting balance';allPrint.disabled=!grand.count;
+ allLabel.textContent='All Parties · '+ship.length+' WO · '+fmt(sum(ship,'dispatch'))+' dispatch pending';allPrint.disabled=false;
  const visible=display.slice(0,250);
- board.querySelector('#cfm400Rows').innerHTML=visible.length?visible.map(tableRow).join(''):'<tr><td colspan="8" class="cfm400-empty">No verified Work Orders match the selected filters.</td></tr>';
- board.querySelector('#cfm400Status').textContent=(error?'Last verified Cloud snapshot • recheck unavailable':'Verified Cloud Pending • no data changed')+' · '+display.length+' results'+(display.length>250?' · First 250 shown; use Search to narrow':'')+' · Cutting Balance = Order Qty − Cut Qty · Not dispatch balance';
+ board.querySelector('#cfm400Rows').innerHTML=visible.length?visible.map(tableRow).join(''):'<tr><td colspan="9" class="cfm400-empty">No verified Work Orders match the selected filters.</td></tr>';
+ board.querySelector('#cfm400Status').textContent=(error?'Last verified Cloud snapshot • recheck unavailable':'Verified Cloud Pending • no data changed')+' · '+display.length+' results'+(display.length>250?' · First 250 shown; use Search to narrow':'')+' · Packing Slip save updates Dispatch Pending only';
  selectOptions(opened);
  allocation();
 }
@@ -332,10 +382,10 @@ function init(){
  const style=document.createElement('style');style.id='cfmPendingFinal400Css';style.textContent=CSS;document.head.appendChild(style);
  root.classList.add('cfm400-ready');
  board=document.createElement('section');board.id='cfmPendingFinal400';board.className='cfm400';
- board.innerHTML='<div class="cfm400-head"><div class="cfm400-heading"><span class="cfm400-icon">▤</span><div><h2>Pending Orders</h2><p>Open Production Orders (Cutting to Packing)</p></div></div><details class="cfm400-quick"><summary>⚡ Quick Actions ▾</summary><div class="cfm400-quick-panel"></div></details></div>'+
+ board.innerHTML='<div class="cfm400-head"><div class="cfm400-heading"><span class="cfm400-icon">▤</span><div><h2>Pending Orders</h2><p>Cutting Pending and Dispatch Pending are separate</p></div></div><details class="cfm400-quick"><summary>⚡ Quick Actions ▾</summary><div class="cfm400-quick-panel"></div></details></div>'+
  '<div class="cfm400-kpis" id="cfm400Stats"></div><div class="cfm400-filterhost"></div><div class="cfm400-status" id="cfm400Status">Verifying Cloud Orders…</div>'+
- '<div class="cfm400-tablebox"><table class="cfm400-table"><thead><tr><th scope="col">Work Order / PO No.</th><th scope="col">Party / Company</th><th scope="col">Product</th><th scope="col">Order Qty</th><th scope="col">Cut Qty</th><th scope="col">Cutting Balance</th><th scope="col">Stage Status</th><th scope="col">Action</th></tr></thead><tbody id="cfm400Rows"></tbody></table></div>'+
- '<div class="cfm400-printall" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0;padding:10px 12px;border:1px solid #d1e1ed;border-radius:10px;background:#eef6f8"><strong id="cfm400AllSummary" aria-live="polite">Waiting for verified Cloud data</strong><button type="button" id="cfm400PrintAll" class="btn btn-sm" disabled>Print All Parties</button><small id="cfm400PrintAllStatus" role="status" style="color:#8a3a13"></small></div>'+
+ '<div class="cfm400-tablebox"><table class="cfm400-table"><thead><tr><th scope="col">Work Order / PO No.</th><th scope="col">Party / Company</th><th scope="col">Product</th><th scope="col">Order Qty</th><th scope="col">Cut Qty</th><th scope="col">Cutting Pending</th><th scope="col">Dispatch Pending</th><th scope="col">Stage Status</th><th scope="col">Action</th></tr></thead><tbody id="cfm400Rows"></tbody></table></div>'+
+ '<div class="cfm400-printall" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0;padding:10px 12px;border:1px solid #d1e1ed;border-radius:10px;background:#eef6f8"><strong id="cfm400AllSummary" aria-live="polite">Waiting for verified Cloud data</strong><button type="button" id="cfm400PrintAll" class="btn btn-sm" disabled>Print Dispatch Pending · All</button><button type="button" id="cfm400PrintAllCutting" class="btn btn-sm">Print Cutting Pending · All</button><small id="cfm400PrintAllStatus" role="status" style="color:#8a3a13"></small></div>'+
  '<div class="cfm400-bottom"><section class="cfm400-panel"><h3>▥ SRL Controls</h3><div class="cfm400-selected"><label for="cfm400WorkSelect">Work Order:</label><select id="cfm400WorkSelect"><option value="">Select Work Order</option></select></div><div class="cfm400-actions"><button type="button" data-cfm400-control="reserve">📌 Reserve SRL</button><button type="button" data-cfm400-control="best">🎯 Best SRL</button><button type="button" data-cfm400-control="sop">☑ Work Order SOP</button><button type="button" data-cfm400-control="track">📍 Track Work / Batch</button></div></section><section class="cfm400-panel"><h3>▱ Smart Cloth Allocation</h3><div class="cfm400-chiprow" id="cfm400Allocation"><span class="cfm400-chip">Select a Work Order</span></div></section></div>';
  header.before(board);
  orderDialog=document.createElement('dialog');orderDialog.id='cfmPendingOrderDetail';orderDialog.setAttribute('aria-labelledby','cfmPendingOrderTitle');
@@ -356,9 +406,16 @@ function init(){
  partySel=document.createElement('select');partySel.id='cfm400Party';partySel.setAttribute('aria-label','Filter by party');
  productSel=document.createElement('select');productSel.id='cfm400Product';productSel.setAttribute('aria-label','Filter by product');
  filter.append(productSel,partySel);
- const print=document.createElement('button');print.type='button';print.id='cfm400PrintParty';print.className='btn btn-sm';print.textContent='Print Party Pending';print.title='A4 print of the open cutting balance for the selected party and filters';
- print.addEventListener('click',()=>printPartyPending(false));filter.append(print);
- board.querySelector('#cfm400PrintAll').addEventListener('click',()=>printPartyPending(true));
+ if(statusEl){
+  const open=statusEl.querySelector('option[value=OPEN]');if(open)open.textContent='Dispatch Pending';
+  statusEl.add(new Option('Cutting Pending / Verify','CUTTING'),1);
+ }
+ for(const [mode,title] of [['dispatch','Print Dispatch Pending'],['cutting','Print Cutting Pending']]){
+  const print=document.createElement('button');print.type='button';print.id=mode==='dispatch'?'cfm400PrintParty':'cfm400PrintPartyCutting';print.className='btn btn-sm';print.textContent=title;
+  print.addEventListener('click',()=>printPartyPending(mode));filter.append(print);
+ }
+ board.querySelector('#cfm400PrintAll').addEventListener('click',()=>printPartyPending('dispatch',true));
+ board.querySelector('#cfm400PrintAllCutting').addEventListener('click',()=>printPartyPending('cutting',true));
  const printStatus=document.createElement('p');printStatus.id='cfm400PrintStatus';printStatus.setAttribute('role','status');printStatus.style.cssText='margin:5px 0;color:#8a3a13;font-weight:650';filter.after(printStatus);
 
  const refresh=document.createElement('button');refresh.className='cfm400-filter-refresh';refresh.type='button';refresh.textContent='↻';refresh.title='Recheck verified Cloud Pending Orders';refresh.setAttribute('aria-label','Refresh verified Pending Orders');filter.appendChild(refresh);
@@ -375,8 +432,13 @@ function init(){
   const action=b.getAttribute('data-cfm400-control');if(action)control(action);
  });
  refresh.addEventListener('click',()=>{if(typeof window.cfmPendingVerifyCloud==='function')Promise.resolve(window.cfmPendingVerifyCloud()).finally(()=>{sig='';draw()});else{sig='';draw()}});
- document.addEventListener('visibilitychange',()=>{if(!document.hidden){sig='';draw()}});
- setInterval(()=>{if(root.classList.contains('active'))draw()},3000);
+ window.addEventListener('cfm:pending-balances-updated',()=>{sig='';draw()});
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&root.classList.contains('active')){sig='';draw();window.cfmPendingVerifyCloud?.()}});
+ setInterval(()=>{
+  if(!root.classList.contains('active')||document.hidden)return;
+  if(typeof cfmPendingLastChecked!=='undefined'&&Date.now()-cfmPendingLastChecked>60000)window.cfmPendingVerifyCloud?.();
+  draw();
+ },3000);
  draw();
  if(typeof window.cfmPendingVerifyCloud==='function')Promise.resolve(window.cfmPendingVerifyCloud()).finally(()=>{sig='';draw()});
 }

@@ -1,0 +1,93 @@
+/* Read-only report balances. Packing Slip counts only saved actual shipment.
+   Never add register components to the Work Order's linked cutting quantity. */
+(function(root){
+'use strict';
+const norm=v=>String(v??'').trim().toUpperCase();
+function wo(row){
+ const key=norm(row?.workNo),match=key.match(/^(?:CFM[ /-]*)?(\d+)$/);
+ return match?match[1]:key;
+}
+const closed=new Set(['DISPATCHED','DELIVERED','SHIPPED']);
+const removed=new Set(['ARCHIVED','CANCELLED','CANCELED','VOID','VOIDED']);
+const productionClosed=new Set(['COMPLETED','WORK DONE','CLOSED']);
+const array=v=>Array.isArray(v)?v:[];
+function assess(payload,ledger=root.CFM_BILL_DISPATCH_LEDGER){
+ if(!Array.isArray(payload?.pending)||!Array.isArray(payload?.cutting)||
+    !Object.hasOwn(payload,'packingSlips')||(payload.packingSlips!=null&&!Array.isArray(payload.packingSlips))||
+    typeof ledger?.summarize!=='function')throw Error('Work Orders, Cutting Register or Packing Slip history could not be verified');
+ const orders=payload.pending.filter(r=>r&&typeof r==='object'),counts=new Map(),slipsByWO=new Map(),cutsByWO=new Map(),result=new Map();
+ const add=(map,k,row)=>{if(!map.has(k))map.set(k,[]);map.get(k).push(row)};
+ for(const o of orders){const k=wo(o);if(k)counts.set(k,(counts.get(k)||0)+1)}
+ for(const slip of array(payload.packingSlips)){
+  if(!slip||slip.archived||slip.deleted||slip.voided||slip.cancelled||slip.canceled||
+     removed.has(norm(slip.status))||['DRAFT','PREVIEW'].includes(norm(slip.status)))continue;
+  const items=array(slip.items).length?slip.items:[slip];
+  for(const k of new Set(items.map(wo).filter(Boolean)))add(slipsByWO,k,slip);
+ }
+ for(const row of payload.cutting){
+  if(row&&!row.wastage&&!row.archived&&!row.deleted&&!removed.has(norm(row.status))&&Number(row.cutQty)>0&&wo(row))add(cutsByWO,wo(row),row);
+ }
+ for(const o of orders){
+  const k=wo(o),q=Number(o.orderQty),cut=Number(o.cutQty??0),st=norm(o.status),ds=norm(o.dispatchStatus);
+  const excluded=!!o.archived||removed.has(st)||removed.has(ds);
+  const sentStatus=!!o.dispatchDoneAt||o.deliveredMaterial===true||closed.has(st)||closed.has(ds);
+  const v={order:q,cut,sent:null,dispatch:null,cutting:null,dispatchReview:'',cutReview:'',dispatchOpen:false,cutOpen:false,shipped:false,excluded};
+  result.set(o,v);
+  if(excluded)continue;
+  if(!k||counts.get(k)!==1||!Number.isSafeInteger(q)||q<=0){
+   if(!sentStatus){v.dispatchReview='Work Order needs review';if(st==='PENDING')v.cutReview='Work Order needs review'}
+   continue;
+  }
+  try{
+   const docNos=new Set();
+   const related=(slipsByWO.get(k)||[]).map(slip=>{
+    if(!String(slip.slipNo||'').trim()||/^assigned on save$/i.test(slip.slipNo))throw Error('Shipment is not from a saved numbered slip');
+    if(docNos.has(norm(slip.slipNo)))throw Error('Duplicate Packing Slip number');
+    docNos.add(norm(slip.slipNo));
+    if(slip.party&&o.party&&norm(slip.party)!==norm(o.party))throw Error('Packing Slip party mismatch');
+    const convert=item=>{
+     if(wo(item)!==k)return item;
+     if(item.poNo&&o.poNo&&norm(item.poNo)!==norm(o.poNo))throw Error('Packing Slip PO mismatch');
+     if(item.orderQty!=null&&Number(item.orderQty)!==q)throw Error('Packing Slip order quantity mismatch');
+     return {...item,workNo:o.workNo};
+    };
+    const items=array(slip.items);
+    if(items.length&&items.filter(item=>wo(item)===k).length!==1)throw Error('Duplicate Work Order on Packing Slip');
+    return items.length?{...slip,items:items.map(convert)}:convert(slip);
+   });
+   const shipment=ledger.summarize(o,related);
+   v.sent=shipment.confirmedDispatchQty;
+   v.dispatch=shipment.balanceQty;
+   if(v.dispatch===0)v.shipped=true;
+   else if(sentStatus){
+    // Keep previously closed legacy history out of the work queue. If a saved
+    // quantity contradicts that status, surface the discrepancy separately.
+    v.shipped=true;v.dispatch=null;
+    if(v.sent)v.dispatchReview='Partial saved dispatch conflicts with closed WO';
+    else v.sent=null;
+   }else if(!v.sent&&!shipment.manualVerified&&(productionClosed.has(st)||o.dispatchDate||Number(o.dispatchQty)>0)){
+    v.sent=null;v.dispatch=null;v.dispatchReview='Dispatch history needs review';
+   }else v.dispatchOpen=true;
+  }catch(_){
+   v.sent=null;v.dispatch=null;
+   if(sentStatus)v.shipped=true;else v.dispatchReview='Dispatch history needs review';
+  }
+  if(v.shipped||st!=='PENDING'||productionClosed.has(st))continue;
+  if(o.cutEntryPending){v.cutReview='Cutting done · entry pending (do not re-cut)';continue}
+  if(!Number.isSafeInteger(cut)||cut<0||cut>q){v.cutReview='Cutting quantity needs review (do not re-cut)';continue}
+  if(cut===q){v.cutting=0;continue}
+  // A physical register entry not reflected in the WO may be a part or
+  // overlap a manual total. Never guess its balance or issue another cut.
+  const cuts=cutsByWO.get(k)||[];
+  const linked=cuts.filter(x=>x._autoPendingLinked===true);
+  if(cuts.some(x=>x._autoPendingLinked!==true)||linked.reduce((t,x)=>t+Number(x.cutQty),0)>cut){
+   v.cutReview='Cutting entry verify karo (do not re-cut)';continue;
+  }
+  if(v.dispatchReview){v.cutReview=v.dispatchReview+' (do not re-cut)';continue}
+  if(v.sent>cut){v.cutReview='Sent qty exceeds linked cutting (do not re-cut)';continue}
+  v.cutting=q-cut;v.cutOpen=v.cutting>0;
+ }
+ return result;
+}
+root.CFM_PENDING_BALANCES={assess};
+})(typeof window==='undefined'?globalThis:window);
