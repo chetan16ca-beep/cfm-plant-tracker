@@ -37,7 +37,8 @@ const RAW=[
 ['6000','SFP-19X43','Sparkler Filter Cloth Pad 19" x 43"'],
 ['6001','SFP-15X43','Sparkler Filter Cloth Pad 15" x 43"'],
 ['6002','SFP-25X55','Sparkler Filter Cloth Pad 25" x 55"'],
-['7000','SFC','Spiral Filter Cloth']
+['7000','SFC','Spiral Filter Cloth'],
+['8000','PP-SPUN-CARTRIDGE','PP Spun Cartridge']
 ];
 const MASTER=RAW.map(x=>Object.freeze({itemNo:x[0],code:'EFPPL-'+x[0]+'-'+x[1],oldCode:'EFPPL-'+x[1],description:x[2]}));
 const BYCODE=new Map(MASTER.map(x=>[x.code,x]));
@@ -51,6 +52,8 @@ function findCode(value){
  if(m&&BYNUMBER.has(m[1]))return BYNUMBER.get(m[1]);
  // Exact variants take precedence over generic family or dimension matches.
  const terms=s.replace(/[\u2010-\u2015]/g,'-');
+ if(/\b(?:PP|POLYPROPYLENE)[\s-]+SPUN\b/.test(terms)&&/\bCARTRIDGES?\b/.test(terms)&&
+    !/\b(?:WOUND|PLEATED)\b/.test(terms))return BYNUMBER.get('8000');
  const fbd=/\bF\s*\.?\s*B\s*\.?\s*D\b/.test(terms);
  const jet=/\bJET[\s-]*MILL\b/.test(terms);
  const variantMatches=[
