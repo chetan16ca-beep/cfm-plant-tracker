@@ -309,7 +309,7 @@ function build(){
  '<p class="help">Auto from selected Work Order. Details use medium-weight text and auto-fit each box; too-long values block printing instead of getting cut. Print at 100% Actual Size, Fit to Page OFF.</p>'+
  '</div><div class="preview"><strong>LIVE PRINT PREVIEW</strong><canvas id="woLabelCanvas" width="2008" height="1063"></canvas><span id="woLabelNotice" role="status">Select Work Order</span></div></div>'+
  '<div class="tools"><button id="woLabelPrint" class="primary">🖨 Print 85 × 45</button><button id="woLabelA4">🖨 A4 (10)</button>'+
- '<button id="woLabelGenerate">↻ Preview</button><button id="woLabelSave">↓ Save PNG</button><button id="woLabelCopy">⧉ Copy Image</button></div>';
+ '<button id="woLabelGenerate">↻ Preview</button><button id="woLabelSave">↓ Save PNG</button><button id="woLabelCopy">⧉ Copy Image</button><button id="woLabelElectra" type="button">Electra DXF</button></div>';
  document.body.append(d);
  $('woLabelClose').onclick=()=>d.close();
  $('woLabelRefresh').onclick=refresh;$('woLabelSelect').onchange=selectWork;$('woLabelPaste').onclick=pasteMatter;
@@ -341,6 +341,17 @@ function build(){
   document.body.append(a);a.click();a.remove();note('PNG saved.');
  };
  $('woLabelPrint').onclick=()=>printLabel(false);$('woLabelA4').onclick=()=>printLabel(true);
+ $('woLabelElectra').onclick=()=>{
+  const data={created:Date.now(),workNo:val('woLabelNo'),itemCode:val('woLabelCode'),product:val('woLabelHeading'),micron:val('woLabelMicron')};
+  try{
+   const id=crypto.randomUUID(),key='cfm-electra-label-handoff:'+id;
+   const u=new URL('./electra/layout.html?format=wo&rev=r459',window.top.location.href);u.hash='cfm-label='+id;
+   localStorage.setItem(key,JSON.stringify(data));
+   const a=document.createElement('a');a.href=u.href;a.target='_blank';a.rel='noopener noreferrer';document.body.append(a);a.click();a.remove();
+   setTimeout(()=>{try{localStorage.removeItem(key)}catch(_){}},120000);
+   note('Electra DXF opened with these label values. Enter pieces and verify before cutting.');
+  }catch(e){note('Electra handoff unavailable. Open More Tools > Electra DXF / CNC and enter label manually.')}
+ };
  draw();
 }
 function findPackingSection(dash){
