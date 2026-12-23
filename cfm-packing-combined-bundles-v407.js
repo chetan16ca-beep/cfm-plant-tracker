@@ -460,8 +460,8 @@ function documentHtml(record,work,photos,attachment=null){
  const script='<script>function printVerified(){var sheets=document.querySelectorAll(".cfm407-sheet"),slips=document.querySelectorAll(".cfm407-slip");'+
  'if(sheets.length!=='+n+'||slips.length!=='+n+'){alert("Bundle packing slip count mismatch; do not print");return}'+
  'if('+(!p.bundle.verified)+'){alert("Bundle Qty is not verified. Complete physical Bundle quantities before printing.");return}'+
- 'for(var i=0;i<sheets.length;i++){var sheet=sheets[i],x=slips[i];if(sheet.scrollHeight>sheet.clientHeight+4||sheet.scrollWidth>sheet.clientWidth+4||x.scrollHeight>x.clientHeight+4||x.scrollWidth>x.clientWidth+4){alert("A4 page "+(i+1)+" content overflows. Please shorten the description before printing.");return}}window.print()}</scr'+'ipt>';
- return head+'<div class="cfm407-toolbar"><span>'+n+' BUNDLE PACKING SLIP(S) · ONE PER A4 LANDSCAPE PAGE · 100% scale</span><div><button onclick="printVerified()" type="button">Print / Save PDF</button> <button onclick="window.close()" type="button">Close</button></div></div>'+
+ 'for(var i=0;i<sheets.length;i++){var sheet=sheets[i],x=slips[i];x.style.transform="none";x.style.width="100%";x.style.height="auto";x.style.minHeight="194mm";x.style.overflow="visible";var w=Math.max(x.offsetWidth,x.scrollWidth),h=Math.max(x.offsetHeight,x.scrollHeight);var scale=Math.min(1,(sheet.clientWidth-1)/w,(sheet.clientHeight-1)/h);if(!isFinite(scale)||scale<=0){alert("Print layout could not be measured. Reopen the preview.");return}x.style.transformOrigin="top left";x.style.transform="scale("+scale+")";}window.print()}</scr'+'ipt>';
+ return head+'<div class="cfm407-toolbar"><span>'+n+' BUNDLE PACKING SLIP(S) · ONE PER A4 LANDSCAPE PAGE · Auto fit</span><div><button onclick="printVerified()" type="button">Print / Save PDF</button> <button onclick="window.close()" type="button">Close</button></div></div>'+
  '<div class="cfm407-scroll">'+pages+'</div>'+script+'</body></html>';
 }
 function open(record,options={}){
