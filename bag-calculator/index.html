@@ -70,6 +70,18 @@ function profiles(){try{return JSON.parse(localStorage.getItem(storeKey)||'{}')}
 function measureProfiles(){try{return JSON.parse(localStorage.getItem(measureKey)||'{}')}catch{return {}}}
 function saveMeasurement(p){const all=measureProfiles();all[key()]={meters:p.meters,waste:p.waste,source:p.source,parts:p.parts,fingers:p.fingers,customFingers:p.customFingers};localStorage.setItem(measureKey,JSON.stringify(all))}
 function meterTotals(p,qty){const bag=p.meters>0?p.meters:null;const total=bag!==null&&Number.isInteger(qty)&&qty>0?bag*qty:null;return {bag,total,withWaste:total!==null&&p.waste!==null?total*(1+p.waste/100):null};}
+function productSizeOptions(product){
+ const cf=product==='CF Bag Ordinary'||product==='CF Bag Top L/T';
+ const suggestions=cf?['12"','18"','24"','36"','48"','60"']:product==='FBD Finger Bag'?['12 Finger','19 Finger','24 Finger','31 Finger','37 Finger']:product==='ANFD Filter Cloth'?['2 KL','3 KL','5 KL','10 KL','15 KL']:[];
+ const hints=cf?'Select CF size in inch':product==='FBD Finger Bag'?'Select finger count':product==='ANFD Filter Cloth'?'Select tank size (KL)':product==='Dust Collector Bag'||product==='Candle Filter Bag'?'Dia × length (mm or inch)':product==='Filter Press Cloth'?'Plate L × W (inch or mm)':product==='Sparkler Filter Cloth Pad'?'Disc diameter (inch or mm)':'Enter actual product size';
+ return {suggestions,hints};
+}
+function applyProductSizeOptions(){
+ const product=id('product').value,{suggestions,hints}=productSizeOptions(product);
+ const sizes=new Set(suggestions);for(const k of Object.keys({...profiles(),...measureProfiles()})){try{const [family,size]=JSON.parse(k);if(family===product&&size)sizes.add(size)}catch{}}
+ id('sizes').replaceChildren(...[...sizes].map(value=>{const opt=document.createElement('option');opt.value=value;return opt}));id('size').placeholder=hints;
+}
+function resetProductFields(){id('size').value='';id('width').value='';id('variant').value='';id('cloth').value='';applyProductSizeOptions();setProfile();}
 function setProfile(){
  loading=true;const cost=profiles()[key()],measurement=measureProfiles()[key()],p=cost||measurement?{...cost,...measurement}:null;source=p?.source||'MANUAL';
  for(const k of inputs)id(k).value=p?.[k]??(k==='profitMode'?'markup':'');
@@ -145,10 +157,10 @@ id('partrows').addEventListener('input',e=>{if(e.target.classList.contains('acti
 id('partrows').addEventListener('change',e=>{if(e.target.classList.contains('active'))e.target.closest('.part').querySelectorAll('.grid input,.grid select').forEach(x=>x.disabled=e.target.value==='no');autoMeter(true)});
 id('save').onclick=()=>{const p=read();if(!profileValid(p)){id('message').textContent='Fill roll width, material consumption, every labour stage, expenses and profit. Use 0 only when confirmed.';return}try{const all=profiles();all[key()]=p;localStorage.setItem(storeKey,JSON.stringify(all));saveMeasurement(p);id('profileStatus').textContent='Saved product setup. Next time enter current cloth rate.';id('message').textContent='Saved in this browser.';id('setup').open=false}catch(e){id('message').textContent='Could not save to browser: '+e.message}render()};
 id('clear').onclick=()=>{setProfile();id('setup').open=true;id('message').textContent='Reloaded saved setup (if any).'};
-document.addEventListener('change',e=>{if(e.target.id==='width'&&key()!==lastKey){if(profiles()[key()]||measureProfiles()[key()])setProfile();else{lastKey=key();autoMeter(true);id('profileStatus').textContent='Roll width changed. Check cutting layout / yield, then save updated measurements.';}}else if(['product','size','variant'].includes(e.target.id)&&key()!==lastKey)setProfile();else if(e.target.name==='labourMode'){labourUI();STAGES.forEach((_,i)=>{id('l'+i).value='';id('o'+i).value=''});render()}else render()});
+document.addEventListener('change',e=>{if(e.target.id==='width'&&key()!==lastKey){if(profiles()[key()]||measureProfiles()[key()]||(cf48Standard()&&!partValues().some(p=>p.l>0||p.w>0)))setProfile();else{lastKey=key();autoMeter(true);id('profileStatus').textContent='Roll width changed. Check cutting layout / yield, then save updated measurements.';}}else if(e.target.id==='product'&&key()!==lastKey)resetProductFields();else if(['size','variant'].includes(e.target.id)&&key()!==lastKey)setProfile();else if(e.target.name==='labourMode'){labourUI();STAGES.forEach((_,i)=>{id('l'+i).value='';id('o'+i).value=''});render()}else render()});
 document.addEventListener('input',e=>{if(e.target.id==='meters')source='MANUAL';if(e.target.id==='width'){autoMeter(true);return}if(!['product','size','variant'].includes(e.target.id))render()});
 id('print').onclick=()=>window.print();
-labourUI();setProfile();
+applyProductSizeOptions();labourUI();setProfile();
 window.CFM_BAG_CALC_TEST={calculate,materialMtr,meterTotals,PARTS};
 </script><script>
 (()=>{let installEvent=null;const button=document.getElementById('installApp'),panel=document.getElementById('installPanel'),help=document.getElementById('installHelp');const installed=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;if(installed())panel.hidden=true;
