@@ -6,7 +6,7 @@
 <main><section class="no-print"><h2>1. Select product & enter cloth rate</h2><div class="grid">
 <label>Product<select id="product"><option>CF Bag Ordinary</option><option>CF Bag Top L/T</option><option>FBD Finger Bag</option><option>Filter Press Cloth</option><option>ANFD Filter Cloth</option><option>RNF Filter Bag</option><option>Jet Mill / Micronizer</option><option>SNF Bag</option><option>Basket Filter Bag</option><option>Dust Collector Bag</option><option>Candle Filter Bag</option><option>RVPD Bag</option><option>FBD Balloon Bag</option><option>Sparkler Filter Cloth Pad</option><option>Other Bag</option></select></label>
 <label>Size / specification<input id="size" list="sizes" value="48&quot;" placeholder="48&quot; / 19 finger / custom"><datalist id="sizes"><option value='24"'><option value='36"'><option value='48"'><option value='60"'></datalist></label>
-<label>Roll width (inch)<input type="number" id="width" min="1" max="200" step="0.1" placeholder="e.g. 52"></label>
+<label>Roll width (inch)<input type="number" id="width" min="1" max="200" step="0.1" value="50" placeholder="e.g. 52"></label>
 <label>Cloth rate (₹/MTR)<input id="cloth" type="number" min="0" step=".01" placeholder="Enter rate"></label>
 <label>Order quantity (bag / pcs)<input id="qty" type="number" min="1" step="1" value="1"></label>
 <label>Variant (layer / quality, optional)<input id="variant" placeholder="e.g. double layer"></label>
@@ -37,6 +37,7 @@ function calculate(p,rate,qty){
 const fmt=x=>Number.isFinite(x)?x.toLocaleString('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:2,minimumFractionDigits:2}):'—';
 const inputs=['meters','waste','consumables','overhead','other','profit','profitMode'];
 let loading=false,source='MANUAL',lastKey=key();
+function cf48Standard(){return id('product').value==='CF Bag Ordinary'&&/^48(?:\s*(?:["″]|INCH))?$/i.test(txt(id('size').value))&&Number(id('width').value)===50&&['','STANDARD','SINGLE','SINGLE LAYER'].includes(txt(id('variant').value).toUpperCase());}
 const PARTS={
   'CF Bag Ordinary':['COL','BOT','FIL','PATTA / Rope'],
   'CF Bag Top L/T':['COL','BOT','FIL','PATTA / Rope'],
@@ -72,8 +73,8 @@ function setProfile(){
  document.querySelector('input[name=labourMode][value="'+(p?.mode==='daily'?'daily':'piece')+'"]').checked=true;labourUI();
  STAGES.forEach((_,i)=>{id('l'+i).value=p?.labourInputs?.[i]?.rate??'';id('o'+i).value=p?.labourInputs?.[i]?.output??''});
  loadParts(p);
- if(p?.source==='AREA_ESTIMATE'&&p?.parts?.length)autoMeter(true);
- id('profileStatus').textContent=p?'Saved setup loaded. Enter current cloth rate.':'No cost setup for this product/width yet. Confirm values below.';
+ if((p?.source==='AREA_ESTIMATE'&&p?.parts?.length)||(!p&&cf48Standard()))autoMeter(true);
+ id('profileStatus').textContent=p?'Saved setup loaded. Enter current cloth rate.':cf48Standard()?'CF 48 standard dimensions confirmed (CFM-809, 50-inch roll). Auto meter ready; complete labour and other cost setup once.':'No verified standard for this product/width yet. Confirm values below.';
  id('setup').open=!p;id('message').textContent='';loading=false;lastKey=key();render();
 }
 function profileValid(p){return txt(id('size').value)&&num(id('width').value)>0&&calculate(p,0,1)!==null}
@@ -101,6 +102,9 @@ function loadParts(p){
  id('partrows').replaceChildren();
  const product=id('product').value;id('fingerBox').classList.toggle('hidden',product!=='FBD Finger Bag');id('fingers').value=p?.fingers??'';id('customFingers').value=p?.customFingers??'';id('customFingerBox').classList.toggle('hidden',id('fingers').value!=='custom');
  if(Array.isArray(p?.parts)&&p.parts.length){p.parts.forEach(addPart)}
+ else if(!p&&cf48Standard()){
+  [{name:'COL',l:50,w:50,pcs:2,layers:1},{name:'BOT',l:50,w:50,pcs:1,layers:1},{name:'FIL',l:155,w:25,pcs:1,layers:1},{name:'PATTA / Rope',active:false}].forEach(addPart);
+ }
  else for(const name of PARTS[product]||PARTS['Other Bag']){
   const accessory=/rope|rubber|snap band/i.test(name);
   addPart({name,active:!accessory,pcs:/^Finger$|^Topla$/.test(name)?'':(['Front cloth','Back cloth','Single cloth','Single DIA cloth'].includes(name)?1:'')});
