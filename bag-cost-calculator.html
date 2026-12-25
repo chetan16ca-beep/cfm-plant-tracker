@@ -1,0 +1,82 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Bag Cost Calculator | CFM</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eef3f2;color:#163a32;font:15px system-ui,sans-serif}header{background:#174639;color:white;padding:18px 20px}header small{color:#c7dfd4;text-transform:uppercase;letter-spacing:1px;font-size:11px}h1{font-size:25px;margin:4px 0}main{max-width:1000px;margin:auto;padding:14px}section,details{background:#fff;border:1px solid #ccdcd5;border-radius:13px;padding:16px;margin:0 0 13px}h2{font-size:17px;margin:0 0 12px}label{font-weight:700;font-size:13px;display:block;color:#294a40}input,select{display:block;width:100%;border:1px solid #a8c1b5;border-radius:8px;padding:10px 12px;background:#fff;font:16px system-ui;color:#173e33;margin-top:5px}input:focus,select:focus{outline:2px solid #3fa787}button,a.action{border:none;border-radius:8px;background:#17593f;color:white;padding:11px 13px;font-weight:750;font-size:14px;cursor:pointer;text-decoration:none;display:inline-block}button.secondary{background:#e1eee8;color:#194f39}button:disabled{opacity:.45;cursor:not-allowed}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px}.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}.result{background:#174639;color:white;border-color:#174639}.result .sub{color:#d2e5dc}.kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:8px}.kpi{background:#e9f6ee;border-radius:10px;padding:13px;color:#214839}.kpi strong{font-size:22px;display:block}.kpi.quote{background:#d7f4df}.note{font-size:13px;color:#576f65;line-height:1.5}.result .note{color:#d8e9e0}details summary{font-size:16px;font-weight:800;cursor:pointer}details[open] summary{margin-bottom:15px}.row{display:grid;grid-template-columns:1.2fr 1fr 1fr;align-items:end;gap:8px;margin:8px 0}.stage{font-size:13px;font-weight:700;padding-bottom:11px}.line{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #dae5de;gap:10px}.line:last-child{border-bottom:0}.muted{opacity:.8}.warn{background:#fff3cc;color:#705311;padding:10px;border-radius:8px;font-size:13px}.controls{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}#message{min-height:20px;font-weight:650}.seg{display:flex;gap:12px;margin-bottom:12px}.seg label{display:flex;align-items:center;gap:6px}.seg input{width:auto;margin:0}.two-col{display:grid;grid-template-columns:1fr 1fr;gap:12px}.big{font-size:26px!important}.cost-box{background:#f0f8f3;border-radius:10px;padding:12px;margin-top:12px}.hidden{display:none!important}@media(max-width:660px){.grid,.grid2{grid-template-columns:repeat(2,minmax(0,1fr))}.two-col{display:block}.kpis{grid-template-columns:1fr 1fr}.kpi.quote{grid-column:1/-1}.row{grid-template-columns:1fr 1fr 1fr}.stage{font-size:12px}.kpi strong{font-size:19px}main{padding:10px}section,details{padding:12px}}@media print{body{background:white}header{background:white;color:black;padding:5px 0}header small,.note{color:#333}.no-print,details,.controls{display:none!important}main{padding:0;max-width:none}section{break-inside:avoid;border:1px solid #aaa}.result{background:white;color:black}.result .sub,.result .note{color:#333}.kpi{border:1px solid #aaa;background:white!important;color:black}.kpis{grid-template-columns:repeat(3,1fr)}}
+</style></head><body>
+<header><small>Eagle / CFM ERP • Quote tools</small><h1>Bag Cost Calculator</h1><div>Cost per bag · selling price · quotation value (basic, excl. GST)</div></header>
+<main><section class="no-print"><h2>1. Select product & enter cloth rate</h2><div class="grid">
+<label>Product<select id="product"><option>CF Bag Ordinary</option><option>CF Bag Top L/T</option><option>FBD Finger Bag</option><option>Filter Press Cloth</option><option>ANFD Filter Cloth</option><option>RNF Filter Bag</option><option>Jet Mill / Micronizer</option><option>Other Bag</option></select></label>
+<label>Size / specification<input id="size" list="sizes" value="48&quot;" placeholder="48&quot; / 19 finger / custom"><datalist id="sizes"><option value='24"'><option value='36"'><option value='48"'><option value='60"'></datalist></label>
+<label>Roll width (inch)<input type="number" id="width" min="1" max="200" step="0.1" placeholder="e.g. 52"></label>
+<label>Cloth rate (₹/MTR)<input id="cloth" type="number" min="0" step=".01" placeholder="Enter rate"></label>
+<label>Order quantity (bag / pcs)<input id="qty" type="number" min="1" step="1" value="1"></label>
+<label>Variant (layer / quality, optional)<input id="variant" placeholder="e.g. double layer"></label>
+</div><p class="note">Product + size + roll width + variant identifies your saved cost setup. Same setup means only enter the latest cloth rate and quantity.</p><div id="profileStatus" class="warn">Create a confirmed cost setup first.</div></section>
+<details id="setup" open><summary>2. One-time cost setup (per bag)</summary>
+<div class="grid"><label>Cloth consumption (MTR per bag)<input type="number" id="meters" min=".001" step=".001" placeholder="Actual / confirmed MTR"></label><label>Extra cloth wastage (%)<input type="number" id="waste" min="0" max="100" step=".1" placeholder="Enter 0 if included"></label><label>Consumables (₹ / bag)<input type="number" id="consumables" min="0" step=".01" placeholder="Rope, thread etc."></label></div>
+<details class="no-print"><summary>Optional: estimate material from cutting dimensions</summary><p class="note">Estimate uses inches, pieces per bag, layers, and actual roll width. It is an area equivalent, not a nesting/physical-yield guarantee.</p><div id="partrows"></div><div class="controls"><button type="button" class="secondary" id="addpart">+ Cutting part</button><button type="button" id="useestimate">Use estimated MTR</button></div><div id="estimateMsg" class="note"></div></details>
+<h2>Labour calculation</h2><div class="seg"><label><input type="radio" name="labourMode" value="piece" checked>₹ per bag</label><label><input type="radio" name="labourMode" value="daily">Daily wages ÷ normal output</label></div>
+<div id="labourrows"></div>
+<p class="note">Enter 0 if a stage has no separate labour cost. Daily wages are total crew wages for that stage; output = completed equivalent bags/day for the same crew.</p>
+<div class="grid"><label>Overhead (₹/bag)<input type="number" id="overhead" min="0" step=".01" placeholder="Electricity, rent etc."></label><label>Transport/other (₹/bag)<input type="number" id="other" min="0" step=".01" placeholder="0 if not included"></label><label>Profit (%)<input type="number" id="profit" min="0" step=".1" placeholder="Required profit"></label><label>Profit method<select id="profitMode"><option value="markup">Markup on cost</option><option value="margin">Margin on selling price</option></select></label></div>
+<div class="controls"><button type="button" id="save">Save product setup</button><button type="button" class="secondary" id="clear">Clear form</button></div><div id="message" class="note" role="status"></div><p class="note">Setup saved only in this browser. Nothing is written to ERP stock, Work Orders, dispatch or billing. No automatic quotation is sent.</p></details>
+<section class="result" aria-live="polite"><h2>Calculated quotation</h2><p class="sub" id="resultVariant">CF Bag Ordinary | 48"</p><div class="kpis"><div class="kpi"><span>Material / bag</span><strong id="mCost">—</strong></div><div class="kpi"><span>Labour / bag</span><strong id="lCost">—</strong></div><div class="kpi quote"><span>Quote rate / bag</span><strong id="qRate" class="big">—</strong></div></div><p class="note" id="resultStatus">Enter confirmed cost and cloth rate.</p><div class="controls no-print"><button type="button" id="print" disabled>Print calculation</button></div></section>
+<section><h2>Cost breakdown (per bag)</h2><div id="breakdown"><p class="note">Waiting for setup.</p></div><div class="line"><strong>Total basic quotation (order value)</strong><strong id="qTotal">—</strong></div></section>
+</main><script>
+'use strict';
+const STAGES=['Cutting','Stitching','Thread Cutting','Gun Finishing','Bag Check / QC','Packing'];
+const id=x=>document.getElementById(x), txt=x=>String(x??'').trim(), key=()=>JSON.stringify([id('product').value,txt(id('size').value).toUpperCase(),txt(id('width').value),txt(id('variant').value).toUpperCase()]);
+const storeKey='cfm-bag-quote-plans-v1';
+function num(v){if(txt(v)==='')return null;const n=Number(v);return Number.isFinite(n)&&n>=0?n:null}
+function calculate(p,rate,qty){
+ if(!(p.meters>0)||rate==null||!Number.isInteger(qty)||qty<1||p.waste==null||p.waste>100||p.consumables==null||p.other==null||p.overhead==null||p.profit==null||p.profit>10000||!Array.isArray(p.labour)||p.labour.length!==STAGES.length||p.labour.some(v=>v==null)||!['markup','margin'].includes(p.profitMode)||p.profitMode==='margin'&&p.profit>=100)return null;
+ const m=p.meters*(1+p.waste/100),material=m*rate,labour=p.labour.reduce((s,v)=>s+v,0),cost=material+labour+p.consumables+p.overhead+p.other,raw=p.profitMode==='margin'?cost/(1-p.profit/100):cost*(1+p.profit/100);
+ if(![m,material,labour,cost,raw].every(Number.isFinite))return null;
+ const quote=Math.ceil((raw-1e-10)*100)/100;
+ return {m,material,labour,cost,quote,profit:quote-cost,total:Math.round(quote*qty*100)/100};
+}
+const fmt=x=>Number.isFinite(x)?x.toLocaleString('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:2,minimumFractionDigits:2}):'—';
+const inputs=['meters','waste','consumables','overhead','other','profit','profitMode'];
+let loading=false,source='MANUAL',lastKey=key();
+const mode=()=>document.querySelector('input[name=labourMode]:checked').value;
+function labourUI(){
+ const old=STAGES.map((_,i)=>[id('l'+i)?.value??'',id('o'+i)?.value??'']);
+ id('labourrows').innerHTML=STAGES.map((s,i)=>'<div class="row"><span class="stage">'+s+'</span><label>'+(mode()==='piece'?'₹ / bag':'Crew wages ₹/day')+'<input id="l'+i+'" type="number" min="0" step=".01" placeholder="0 or rate"></label><label class="'+(mode()==='piece'?'hidden':'')+'">Bags / day<input id="o'+i+'" type="number" min="0" step=".01" placeholder="Output"></label></div>').join('');
+ for(let i=0;i<STAGES.length;i++){id('l'+i).value=old[i][0];id('o'+i).value=old[i][1]}
+}
+function read(){
+ const p=Object.fromEntries(inputs.map(k=>[k,k==='profitMode'?id(k).value:num(id(k).value)]));p.mode=mode();p.source=source;
+ p.labourInputs=STAGES.map((_,i)=>({rate:num(id('l'+i).value),output:num(id('o'+i).value)}));
+ p.labour=p.labourInputs.map(x=>x.rate==null?null:p.mode==='piece'?x.rate:x.rate===0?0:x.output>0?x.rate/x.output:null);return p;
+}
+function profiles(){try{return JSON.parse(localStorage.getItem(storeKey)||'{}')}catch{return {}}}
+function setProfile(){
+ loading=true;const p=profiles()[key()];source=p?.source||'MANUAL';
+ for(const k of inputs)id(k).value=p?.[k]??(k==='profitMode'?'markup':'');
+ document.querySelector('input[name=labourMode][value="'+(p?.mode==='daily'?'daily':'piece')+'"]').checked=true;labourUI();
+ STAGES.forEach((_,i)=>{id('l'+i).value=p?.labourInputs?.[i]?.rate??'';id('o'+i).value=p?.labourInputs?.[i]?.output??''});
+ id('profileStatus').textContent=p?'Saved setup loaded. Enter current cloth rate.':'No cost setup for this product/width yet. Confirm values below.';
+ id('setup').open=!p;id('message').textContent='';loading=false;lastKey=key();render();
+}
+function profileValid(p){return txt(id('size').value)&&num(id('width').value)>0&&calculate(p,0,1)!==null}
+function render(){
+ if(loading)return;const p=read(),rate=num(id('cloth').value),qty=num(id('qty').value),v=calculate(p,rate,qty);
+ id('resultVariant').textContent=id('product').value+' | '+txt(id('size').value)+' | Roll '+(txt(id('width').value)||'—')+'" | '+(txt(id('variant').value)||'standard')+' | Qty '+(qty??'—');
+ const valid=profileValid(p)&&v!==null;
+ id('mCost').textContent=p.meters>0&&p.waste!=null&&rate!=null?fmt(p.meters*(1+p.waste/100)*rate):'—';
+ id('lCost').textContent=p.labour.every(x=>x!=null)?fmt(p.labour.reduce((a,b)=>a+b,0)):'—';
+ id('qRate').textContent=valid?fmt(v.quote):'—';id('qTotal').textContent=valid?fmt(v.total):'—';id('print').disabled=!valid;
+ id('resultStatus').textContent=valid?(p.source==='AREA_ESTIMATE'?'ESTIMATE • Check actual cloth yield before final quotation.':'Calculated using entered values; verify actual yield and costs.'):'Complete product setup, cloth rate and quantity. Missing costs are not treated as zero.';
+ const items=valid?[['Cloth use incl. wastage',v.m.toFixed(3)+' MTR'],['Cloth material',fmt(v.material)],...STAGES.map((s,i)=>[s,fmt(p.labour[i])]),['Consumables',fmt(p.consumables)],['Overhead',fmt(p.overhead)],['Other / transport',fmt(p.other)],['Total manufacturing cost',fmt(v.cost)],['Profit per bag',fmt(v.profit)],['Suggested selling price',fmt(v.quote)]]:[];
+ id('breakdown').replaceChildren(...items.map(([a,b])=>{const d=document.createElement('div');d.className='line';const l=document.createElement('span'),val=document.createElement('strong');l.textContent=a;val.textContent=b;d.append(l,val);return d}));
+}
+function addPart(){const d=document.createElement('div');d.className='grid part';d.style.margin='8px 0';d.innerHTML='<label>Part L (inch)<input type="number" min=".1" step=".1" class="pl"></label><label>Part W (inch)<input type="number" min=".1" step=".1" class="pw"></label><label>PCS × layers<input type="number" min="1" step="1" class="pn"></label>';id('partrows').append(d)}
+id('addpart').onclick=addPart;addPart();
+id('useestimate').onclick=()=>{const width=num(id('width').value),parts=[...document.querySelectorAll('.part')].map(d=>['.pl','.pw','.pn'].map(s=>num(d.querySelector(s).value)));if(!(width>0)||parts.some(p=>p.some(n=>n==null||n<=0)||!Number.isInteger(p[2]))){id('estimateMsg').textContent='Enter roll width and every part dimension/count.';return}const value=parts.reduce((n,[l,w,q])=>n+l*w*q,0)/width/39.37;id('meters').value=value.toFixed(3);source='AREA_ESTIMATE';id('estimateMsg').textContent='Area estimate: '+value.toFixed(3)+' MTR per bag. Confirm actual cutting yield.';render()};
+id('save').onclick=()=>{const p=read();if(!profileValid(p)){id('message').textContent='Fill roll width, material consumption, every labour stage, expenses and profit. Use 0 only when confirmed.';return}try{const all=profiles();all[key()]=p;localStorage.setItem(storeKey,JSON.stringify(all));id('profileStatus').textContent='Saved product setup. Next time enter current cloth rate.';id('message').textContent='Saved in this browser.';id('setup').open=false}catch(e){id('message').textContent='Could not save to browser: '+e.message}render()};
+id('clear').onclick=()=>{setProfile();id('setup').open=true;id('message').textContent='Reloaded saved setup (if any).'};
+document.addEventListener('change',e=>{if(['product','size','width','variant'].includes(e.target.id)&&key()!==lastKey)setProfile();else if(e.target.name==='labourMode'){labourUI();STAGES.forEach((_,i)=>{id('l'+i).value='';id('o'+i).value=''});render()}else render()});
+document.addEventListener('input',e=>{if(e.target.id==='meters')source='MANUAL';if(!['product','size','width','variant'].includes(e.target.id))render()});
+id('print').onclick=()=>window.print();
+labourUI();setProfile();
+window.CFM_BAG_CALC_TEST={calculate};
+</script></body></html>

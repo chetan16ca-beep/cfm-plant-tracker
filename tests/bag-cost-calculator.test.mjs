@@ -1,0 +1,10 @@
+import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import vm from 'node:vm';
+const html=fs.readFileSync(new URL('../bag-cost-calculator.html',import.meta.url),'utf8');
+const code=html.match(/function calculate\(p,rate,qty\)\{[\s\S]*?\n\}/)[0];
+const ctx={STAGES:['Cutting','Stitching','Thread Cutting','Gun Finishing','Bag Check / QC','Packing']};vm.createContext(ctx);vm.runInContext(code,ctx);
+const p={meters:1.5,waste:10,labour:[10,30,5,5,3,7],consumables:10,overhead:20,other:0,profit:20,profitMode:'markup'};
+test('precise manufacturing cost and markup',()=>{const v=ctx.calculate(p,200,5);assert.equal(v.material,330);assert.equal(v.labour,60);assert.equal(v.cost,420);assert.equal(v.quote,504);assert.equal(v.total,2520)});
+test('margin differs from markup',()=>{const v=ctx.calculate({...p,profitMode:'margin'},200,5);assert.equal(v.quote,525);assert.equal(v.total,2625)});
+test('missing stage is not silently zero',()=>assert.equal(ctx.calculate({...p,labour:[null,30,5,5,3,7]},200,5),null));
+test('invalid margin, missing rate, quantity',()=>{assert.equal(ctx.calculate({...p,profitMode:'margin',profit:100},200,5),null);assert.equal(ctx.calculate(p,null,5),null);assert.equal(ctx.calculate(p,200,0),null)});
+test('calculator uses local setup only; stock writes absent',()=>{assert.match(html,/localStorage\.setItem/);assert.doesNotMatch(html,/cloudFetch|cfm_shared_state|\/rest\/v1|fetch\(/);assert.match(fs.readFileSync(new URL('../index.html',import.meta.url),'utf8'),/cfm-bag-cost-launch\.js/)});
