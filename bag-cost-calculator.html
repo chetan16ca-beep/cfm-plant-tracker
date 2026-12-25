@@ -4,7 +4,7 @@
 </style></head><body>
 <header><small>Eagle / CFM ERP • Quote tools</small><h1>Bag Cost Calculator</h1><div>Cost per bag · selling price · quotation value (basic, excl. GST)</div></header>
 <main><section class="no-print"><h2>1. Select product & enter cloth rate</h2><div class="grid">
-<label>Product<select id="product"><option>CF Bag Ordinary</option><option>CF Bag Top L/T</option><option>FBD Finger Bag</option><option>Filter Press Cloth</option><option>ANFD Filter Cloth</option><option>RNF Filter Bag</option><option>Jet Mill / Micronizer</option><option>Other Bag</option></select></label>
+<label>Product<select id="product"><option>CF Bag Ordinary</option><option>CF Bag Top L/T</option><option>FBD Finger Bag</option><option>Filter Press Cloth</option><option>ANFD Filter Cloth</option><option>RNF Filter Bag</option><option>Jet Mill / Micronizer</option><option>SNF Bag</option><option>Basket Filter Bag</option><option>Dust Collector Bag</option><option>Candle Filter Bag</option><option>RVPD Bag</option><option>FBD Balloon Bag</option><option>Sparkler Filter Cloth Pad</option><option>Other Bag</option></select></label>
 <label>Size / specification<input id="size" list="sizes" value="48&quot;" placeholder="48&quot; / 19 finger / custom"><datalist id="sizes"><option value='24"'><option value='36"'><option value='48"'><option value='60"'></datalist></label>
 <label>Roll width (inch)<input type="number" id="width" min="1" max="200" step="0.1" placeholder="e.g. 52"></label>
 <label>Cloth rate (₹/MTR)<input id="cloth" type="number" min="0" step=".01" placeholder="Enter rate"></label>
@@ -12,8 +12,8 @@
 <label>Variant (layer / quality, optional)<input id="variant" placeholder="e.g. double layer"></label>
 </div><p class="note">Product + size + roll width + variant identifies your saved cost setup. Same setup means only enter the latest cloth rate and quantity.</p><div id="profileStatus" class="warn">Create a confirmed cost setup first.</div></section>
 <details id="setup" open><summary>2. One-time cost setup (per bag)</summary>
-<div class="grid"><label>Cloth consumption (MTR per bag)<input type="number" id="meters" min=".001" step=".001" placeholder="Actual / confirmed MTR"></label><label>Extra cloth wastage (%)<input type="number" id="waste" min="0" max="100" step=".1" placeholder="Enter 0 if included"></label><label>Consumables (₹ / bag)<input type="number" id="consumables" min="0" step=".01" placeholder="Rope, thread etc."></label></div>
-<details class="no-print"><summary>Optional: estimate material from cutting dimensions</summary><p class="note">Estimate uses inches, pieces per bag, layers, and actual roll width. It is an area equivalent, not a nesting/physical-yield guarantee.</p><div id="partrows"></div><div class="controls"><button type="button" class="secondary" id="addpart">+ Cutting part</button><button type="button" id="useestimate">Use estimated MTR</button></div><div id="estimateMsg" class="note"></div></details>
+<div class="grid"><label>Cloth consumption (auto MTR per bag / actual override)<input type="number" id="meters" min=".001" step=".001" placeholder="Auto from parts / measured MTR"></label><label>Extra cloth wastage (%)<input type="number" id="waste" min="0" max="100" step=".1" placeholder="Enter 0 if included"></label><label>Consumables (₹ / bag)<input type="number" id="consumables" min="0" step=".01" placeholder="Rope, thread etc."></label></div>
+<details class="no-print" id="partSetup" open><summary>Automatic material MTR • product parts</summary><p class="note">The product selects all relevant parts. Confirm cutting dimensions once (inches or mm). The meter calculation updates immediately and the parts are saved with your setup. Use actual measured consumption if nesting/wastage changes the area-equivalent calculation.</p><div id="fingerBox" class="hidden"><label>Fingers per bag<select id="fingers"><option value="">Select finger count</option><option>12</option><option>19</option><option>24</option><option>31</option><option>37</option><option value="custom">Custom count</option></select></label><label id="customFingerBox" class="hidden">Custom fingers<input id="customFingers" type="number" min="1" step="1"></label></div><div id="partrows"></div><div class="controls"><button type="button" class="secondary" id="addpart">+ Cutting part</button><button type="button" id="useestimate">Use auto meter</button></div><div id="estimateMsg" class="note"></div></details>
 <h2>Labour calculation</h2><div class="seg"><label><input type="radio" name="labourMode" value="piece" checked>₹ per bag</label><label><input type="radio" name="labourMode" value="daily">Daily wages ÷ normal output</label></div>
 <div id="labourrows"></div>
 <p class="note">Enter 0 if a stage has no separate labour cost. Daily wages are total crew wages for that stage; output = completed equivalent bags/day for the same crew.</p>
@@ -37,6 +37,23 @@ function calculate(p,rate,qty){
 const fmt=x=>Number.isFinite(x)?x.toLocaleString('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:2,minimumFractionDigits:2}):'—';
 const inputs=['meters','waste','consumables','overhead','other','profit','profitMode'];
 let loading=false,source='MANUAL',lastKey=key();
+const PARTS={
+  'CF Bag Ordinary':['COL','BOT','FIL','PATTA / Rope'],
+  'CF Bag Top L/T':['COL','BOT','FIL','PATTA / Rope'],
+  'FBD Finger Bag':['DIA','Finger','Topla','Patta'],
+  'Jet Mill / Micronizer':['1st layer','2nd layer','3rd layer','Pipe','Rope'],
+  'Filter Press Cloth':['Front cloth','Back cloth','Barrel'],
+  'ANFD Filter Cloth':['Single cloth'],
+  'RNF Filter Bag':['DIA','DIWAL','KONA','COL'],
+  'SNF Bag':['Bottom','DIWAL','KONA'],
+  'Basket Filter Bag':['DIA','DIWAL-1','DIWAL-2','COL'],
+  'Dust Collector Bag':['Body cloth','Bottom DIA','Top collar / patti','Snap band / rubber'],
+  'Candle Filter Bag':['Body cloth','Bottom DIA','Top collar / rope'],
+  'RVPD Bag':['Body cloth','DIA','Collar','Patti / rope'],
+  'FBD Balloon Bag':['Balloon body','DIA','Collar','Patta / rope'],
+  'Sparkler Filter Cloth Pad':['Single DIA cloth'],
+  'Other Bag':['Cloth part']
+};
 const mode=()=>document.querySelector('input[name=labourMode]:checked').value;
 function labourUI(){
  const old=STAGES.map((_,i)=>[id('l'+i)?.value??'',id('o'+i)?.value??'']);
@@ -44,7 +61,7 @@ function labourUI(){
  for(let i=0;i<STAGES.length;i++){id('l'+i).value=old[i][0];id('o'+i).value=old[i][1]}
 }
 function read(){
- const p=Object.fromEntries(inputs.map(k=>[k,k==='profitMode'?id(k).value:num(id(k).value)]));p.mode=mode();p.source=source;
+ const p=Object.fromEntries(inputs.map(k=>[k,k==='profitMode'?id(k).value:num(id(k).value)]));p.mode=mode();p.source=source;p.parts=partValues();p.fingers=id('fingers').value;p.customFingers=id('customFingers').value;
  p.labourInputs=STAGES.map((_,i)=>({rate:num(id('l'+i).value),output:num(id('o'+i).value)}));
  p.labour=p.labourInputs.map(x=>x.rate==null?null:p.mode==='piece'?x.rate:x.rate===0?0:x.output>0?x.rate/x.output:null);return p;
 }
@@ -54,6 +71,8 @@ function setProfile(){
  for(const k of inputs)id(k).value=p?.[k]??(k==='profitMode'?'markup':'');
  document.querySelector('input[name=labourMode][value="'+(p?.mode==='daily'?'daily':'piece')+'"]').checked=true;labourUI();
  STAGES.forEach((_,i)=>{id('l'+i).value=p?.labourInputs?.[i]?.rate??'';id('o'+i).value=p?.labourInputs?.[i]?.output??''});
+ loadParts(p);
+ if(p?.source==='AREA_ESTIMATE'&&p?.parts?.length)autoMeter(true);
  id('profileStatus').textContent=p?'Saved setup loaded. Enter current cloth rate.':'No cost setup for this product/width yet. Confirm values below.';
  id('setup').open=!p;id('message').textContent='';loading=false;lastKey=key();render();
 }
@@ -69,14 +88,51 @@ function render(){
  const items=valid?[['Cloth use incl. wastage',v.m.toFixed(3)+' MTR'],['Cloth material',fmt(v.material)],...STAGES.map((s,i)=>[s,fmt(p.labour[i])]),['Consumables',fmt(p.consumables)],['Overhead',fmt(p.overhead)],['Other / transport',fmt(p.other)],['Total manufacturing cost',fmt(v.cost)],['Profit per bag',fmt(v.profit)],['Suggested selling price',fmt(v.quote)]]:[];
  id('breakdown').replaceChildren(...items.map(([a,b])=>{const d=document.createElement('div');d.className='line';const l=document.createElement('span'),val=document.createElement('strong');l.textContent=a;val.textContent=b;d.append(l,val);return d}));
 }
-function addPart(){const d=document.createElement('div');d.className='grid part';d.style.margin='8px 0';d.innerHTML='<label>Part L (inch)<input type="number" min=".1" step=".1" class="pl"></label><label>Part W (inch)<input type="number" min=".1" step=".1" class="pw"></label><label>PCS × layers<input type="number" min="1" step="1" class="pn"></label>';id('partrows').append(d)}
-id('addpart').onclick=addPart;addPart();
-id('useestimate').onclick=()=>{const width=num(id('width').value),parts=[...document.querySelectorAll('.part')].map(d=>['.pl','.pw','.pn'].map(s=>num(d.querySelector(s).value)));if(!(width>0)||parts.some(p=>p.some(n=>n==null||n<=0)||!Number.isInteger(p[2]))){id('estimateMsg').textContent='Enter roll width and every part dimension/count.';return}const value=parts.reduce((n,[l,w,q])=>n+l*w*q,0)/width/39.37;id('meters').value=value.toFixed(3);source='AREA_ESTIMATE';id('estimateMsg').textContent='Area estimate: '+value.toFixed(3)+' MTR per bag. Confirm actual cutting yield.';render()};
+function addPart(data={}){
+ const d=document.createElement('div');d.className='part';d.style.cssText='padding:9px 0;border-top:1px solid #dde7e0';
+ d.innerHTML='<div class="grid2"><label>Part name<input class="partname" placeholder="Part"></label><label>Use cloth?<select class="active"><option value="yes">Yes</option><option value="no">No / accessory</option></select></label></div><div class="grid"><label>Length<input type="number" min=".001" step="any" class="pl"></label><label>Width<input type="number" min=".001" step="any" class="pw"></label><label>Dimension unit<select class="unit"><option value="in">inch</option><option value="mm">mm</option></select></label><label>PCS per bag<input type="number" min="1" step="1" class="pn"></label><label>Layers<input type="number" min="1" step="1" class="layer" value="1"></label><label>Roll width (inch) override<input type="number" min="1" step=".1" class="rw" placeholder="Use main width"></label></div>';
+ id('partrows').append(d);
+ const vals={partname:data.name??'',active:data.active===false?'no':'yes',pl:data.l??'',pw:data.w??'',unit:data.unit??'in',pn:data.pcs??'',layer:data.layers??'1',rw:data.rollWidth??''};
+ for(const [k,v] of Object.entries(vals))d.querySelector('.'+k).value=v;
+ if(data.active===false)d.querySelectorAll('.grid input,.grid select').forEach(e=>e.disabled=true);
+}
+function partValues(){return [...document.querySelectorAll('.part')].map(d=>{let v=k=>d.querySelector('.'+k).value;return {name:v('partname'),active:v('active')==='yes',l:num(v('pl')),w:num(v('pw')),unit:v('unit'),pcs:num(v('pn')),layers:num(v('layer')),rollWidth:num(v('rw'))}})}
+function loadParts(p){
+ id('partrows').replaceChildren();
+ const product=id('product').value;id('fingerBox').classList.toggle('hidden',product!=='FBD Finger Bag');id('fingers').value=p?.fingers??'';id('customFingers').value=p?.customFingers??'';id('customFingerBox').classList.toggle('hidden',id('fingers').value!=='custom');
+ if(Array.isArray(p?.parts)&&p.parts.length){p.parts.forEach(addPart)}
+ else for(const name of PARTS[product]||PARTS['Other Bag']){
+  const accessory=/rope|rubber|snap band/i.test(name);
+  addPart({name,active:!accessory,pcs:/^Finger$|^Topla$/.test(name)?'':(['Front cloth','Back cloth','Single cloth','Single DIA cloth'].includes(name)?1:'')});
+ }
+ id('estimateMsg').textContent='';
+ if(product==='FBD Finger Bag'&&!p?.fingers){const explicit=txt(id('size').value).match(/^(12|19|24|31|37)(?:\s*finger(?:s)?)?$/i);if(explicit){id('fingers').value=explicit[1];setFingerCount()}}
+}
+function materialMtr(parts,width){
+ const rows=parts.filter(p=>p.active);if(!(width>0)||!rows.length)return null;
+ let total=0;
+ for(const p of rows){const rw=p.rollWidth??width;if(!p.name||!(rw>0)||!(p.l>0)||!(p.w>0)||!Number.isInteger(p.pcs)||p.pcs<1||!Number.isInteger(p.layers)||p.layers<1||!['in','mm'].includes(p.unit))return null;let u=p.unit==='mm'?25.4:1;total+=(p.l/u)*(p.w/u)*p.pcs*p.layers/(rw*39.37);}
+ return Number.isFinite(total)&&total>0?total:null;
+}
+function autoMeter(force){
+ const parts=partValues(),width=num(id('width').value),m=materialMtr(parts,width);
+ if(m===null){id('estimateMsg').textContent='Missing dimensions, PCS, layers or roll width for active parts. No unverified meter value will be used.';if(source==='AREA_ESTIMATE'){id('meters').value='';render()}return false}
+ if(force||source==='AREA_ESTIMATE'||id('meters').value===''){id('meters').value=m.toFixed(3);source='AREA_ESTIMATE';}
+ id('estimateMsg').textContent='Auto area equivalent: '+m.toFixed(3)+' MTR/bag. Confirm actual cutting yield and wastage.';render();return true;
+}
+function setFingerCount(){const raw=id('fingers').value;id('customFingerBox').classList.toggle('hidden',raw!=='custom');const n=raw==='custom'?num(id('customFingers').value):num(raw);if(!Number.isInteger(n)||n<1)return;
+ for(const d of document.querySelectorAll('.part'))if(/^(Finger|Topla)$/.test(d.querySelector('.partname').value))d.querySelector('.pn').value=String(n);
+ autoMeter(true);
+}
+id('addpart').onclick=()=>addPart();id('useestimate').onclick=()=>autoMeter(true);
+id('fingers').onchange=setFingerCount;id('customFingers').oninput=setFingerCount;
+id('partrows').addEventListener('input',e=>{if(e.target.classList.contains('active'))e.target.closest('.part').querySelectorAll('.grid input,.grid select').forEach(x=>x.disabled=e.target.value==='no');autoMeter(true)});
+id('partrows').addEventListener('change',e=>{if(e.target.classList.contains('active'))e.target.closest('.part').querySelectorAll('.grid input,.grid select').forEach(x=>x.disabled=e.target.value==='no');autoMeter(true)});
 id('save').onclick=()=>{const p=read();if(!profileValid(p)){id('message').textContent='Fill roll width, material consumption, every labour stage, expenses and profit. Use 0 only when confirmed.';return}try{const all=profiles();all[key()]=p;localStorage.setItem(storeKey,JSON.stringify(all));id('profileStatus').textContent='Saved product setup. Next time enter current cloth rate.';id('message').textContent='Saved in this browser.';id('setup').open=false}catch(e){id('message').textContent='Could not save to browser: '+e.message}render()};
 id('clear').onclick=()=>{setProfile();id('setup').open=true;id('message').textContent='Reloaded saved setup (if any).'};
 document.addEventListener('change',e=>{if(['product','size','width','variant'].includes(e.target.id)&&key()!==lastKey)setProfile();else if(e.target.name==='labourMode'){labourUI();STAGES.forEach((_,i)=>{id('l'+i).value='';id('o'+i).value=''});render()}else render()});
 document.addEventListener('input',e=>{if(e.target.id==='meters')source='MANUAL';if(!['product','size','width','variant'].includes(e.target.id))render()});
 id('print').onclick=()=>window.print();
 labourUI();setProfile();
-window.CFM_BAG_CALC_TEST={calculate};
+window.CFM_BAG_CALC_TEST={calculate,materialMtr,PARTS};
 </script></body></html>
