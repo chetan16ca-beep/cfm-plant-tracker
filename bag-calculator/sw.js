@@ -1,5 +1,5 @@
 'use strict';
-const CACHE='cfm-bag-calculator-install-v6';
+const CACHE='cfm-bag-calculator-install-v7';
 const SHELL=['./','./index.html','./manifest.webmanifest','./icon-192.png','./icon-512.png','../cfm-fast-eagle-measurements-v417.js','../bag-cost-master.js','../bag-rate-import.js'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('cfm-bag-calculator-install-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
