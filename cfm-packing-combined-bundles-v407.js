@@ -344,12 +344,6 @@ function documentHtml(record,work,photos,attachment=null){
  const p=prep(record,work),n=p.bundle.count;
  if(attachment&&(!str(attachment.billNo)||p.draft||p.legacy||!p.bundle.verified||n>12))throw Error('Bill attachment requires a verified saved slip, Bill No. and at most 12 bundles. Use individual Bundle Packing Slips for larger shipments.');
  if(n>200)throw Error('Bundle count exceeds 200; cannot prepare print.');
- const extraPages=[];
- for(let start=1;start<n;start+=2){
-  extraPages.push('<div class="cfm407-sheet cfm407-extra"><div class="cfm407-extra-header">PACKING LABELS · '+
-  esc(show(p.party))+' · '+esc(show(p.slip))+' · '+n+' Bundles</div>'+
-  '<div class="cfm407-extra-labels">'+label(p,start)+(start+1<n?label(p,start+1):'')+'</div></div>');
- }
  const css=[
  '@page{size:A4 landscape;margin:8mm}',
  '*{box-sizing:border-box}',
@@ -460,7 +454,7 @@ function documentHtml(record,work,photos,attachment=null){
  const script='<script>function printVerified(){var sheets=document.querySelectorAll(".cfm407-sheet"),slips=document.querySelectorAll(".cfm407-slip");'+
  'if(sheets.length!=='+n+'||slips.length!=='+n+'){alert("Bundle packing slip count mismatch; do not print");return}'+
  'if('+(!p.bundle.verified)+'){alert("Bundle Qty is not verified. Complete physical Bundle quantities before printing.");return}'+
- 'for(var i=0;i<sheets.length;i++){var sheet=sheets[i],x=slips[i];x.style.transform="none";x.style.width="100%";x.style.height="auto";x.style.minHeight="194mm";x.style.overflow="visible";var w=Math.max(x.offsetWidth,x.scrollWidth),h=Math.max(x.offsetHeight,x.scrollHeight);var scale=Math.min(1,(sheet.clientWidth-1)/w,(sheet.clientHeight-1)/h);if(!isFinite(scale)||scale<=0){alert("Print layout could not be measured. Reopen the preview.");return}x.style.transformOrigin="top left";x.style.transform="scale("+scale+")";}window.print()}</scr'+'ipt>';
+ 'var scales=[];for(var i=0;i<slips.length;i++){var x=slips[i];x.style.transform="none";x.style.width="100%";x.style.height="auto";x.style.minHeight="194mm";x.style.overflow="visible";}for(var i=0;i<sheets.length;i++){var sheet=sheets[i],x=slips[i];var w=Math.max(x.offsetWidth,x.scrollWidth),h=Math.max(x.offsetHeight,x.scrollHeight);var scale=Math.min(1,(sheet.clientWidth-1)/w,(sheet.clientHeight-1)/h);if(!isFinite(scale)||scale<=0){alert("Print layout could not be measured. Reopen the preview.");return}scales.push(scale);}for(var i=0;i<slips.length;i++){slips[i].style.transformOrigin="top left";slips[i].style.transform="scale("+scales[i]+")";}window.print()}</scr'+'ipt>';
  return head+'<div class="cfm407-toolbar"><span>'+n+' BUNDLE PACKING SLIP(S) · ONE PER A4 LANDSCAPE PAGE · Auto fit</span><div><button onclick="printVerified()" type="button">Print / Save PDF</button> <button onclick="window.close()" type="button">Close</button></div></div>'+
  '<div class="cfm407-scroll">'+pages+'</div>'+script+'</body></html>';
 }

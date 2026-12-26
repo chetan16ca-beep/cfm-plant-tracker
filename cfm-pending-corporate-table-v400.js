@@ -94,7 +94,8 @@ const CSS=[
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const norm=x=>String(x??'').trim().toUpperCase();
 const num=x=>Math.max(0,Number(x)||0);
-const fmt=x=>new Intl.NumberFormat('en-IN',{maximumFractionDigits:2}).format(x);
+const printNumberFormat=new Intl.NumberFormat('en-IN',{maximumFractionDigits:2});
+const fmt=x=>printNumberFormat.format(x);
 let root,board,details,original,filter,partySel,productSel,workSel,statusEl,searchEl,selected='',sig='';
 let assessedSnapshot,assessed;
 function snapshot(){try{return cfmPendingBalanceSnapshot}catch(_){return null}}
@@ -195,7 +196,7 @@ async function printPartyPending(mode='dispatch',printAll=false){
     (!search||[r.workNo,r.party,r.poNo,r.customerPoNo,r.description,r.cloth].some(v=>norm(v).includes(norm(search)))));
   const report=partyPrintGroups(rows,balances,mode);
   const stamp=new Intl.DateTimeFormat('en-IN',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kolkata'}).format(new Date());
-  return {report,html:partyPrintHtml(report,scope,mode,stamp)};
+  return {report,html:partyPrintHtml(report,scope,mode,stamp),revision:{version:current.version,updated_at:current.updated_at}};
  };
  const render=data=>{
   out.document.open();out.document.write(data.html);out.document.close();
@@ -204,6 +205,9 @@ async function printPartyPending(mode='dispatch',printAll=false){
    const message=out.document.getElementById('cfmPartyPrintMessage');
    message.textContent='Checking for dispatch and cutting updates…';
    try{
+    const unchanged=typeof window.CFM_PRINT_FRESHNESS?.unchanged==='function'&&
+      await window.CFM_PRINT_FRESHNESS.unchanged(data.revision,signal=>cloudFetchMeta(signal));
+    if(unchanged&&!(Number(snapshot()?.version)>Number(data.revision.version))){message.textContent='';out.print();return;}
     const fresh=await read();
     if(JSON.stringify(fresh.report)!==JSON.stringify(data.report)){
      render(fresh);out.document.getElementById('cfmPartyPrintMessage').textContent='Quantities changed. Check this preview, then print again.';return;

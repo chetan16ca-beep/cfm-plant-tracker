@@ -8,14 +8,16 @@ const byId=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const str=v=>String(v??'').trim();
 let rows=[],pending=[],loading=false;
+const packDateFormat=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'});
+const packTimeFormat=new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:true});
 function localDate(raw){
  if(!raw)return '';
  const d=new Date(raw);
- return Number.isNaN(d.valueOf())?'':new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(d);
+ return Number.isNaN(d.valueOf())?'':packDateFormat.format(d);
 }
 function localTime(raw){
  const d=new Date(raw||'');
- return Number.isNaN(d.valueOf())?'—':new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:true}).format(d);
+ return Number.isNaN(d.valueOf())?'—':packTimeFormat.format(d);
 }
 function qty(x){return Number.isFinite(Number(x))?Number(x):0}
 function label(x){return str(x)||'—'}
@@ -63,6 +65,7 @@ function makeDialog(){
  byId('cfmBillPendingToggle').onclick=()=>{const panel=byId('cfmBillPendingRows');panel.hidden=!panel.hidden;if(!panel.hidden)renderBillPending()};
  byId('cfm418Rows').addEventListener('click',event=>{
   const b=event.target.closest('button[data-cfm418-id]');if(!b)return;
+  if(loading){byId('cfm418Status').textContent='Wait for the latest saved slips to load.';return;}
   const slip=rows.find(x=>str(x.id)===b.dataset.cfm418Id);
   if(!slip){byId('cfm418Status').textContent='Slip not found; press Refresh Cloud.';return}
   const printer=window.CFM_PACK_COMBINED_V407?.open;
@@ -126,10 +129,21 @@ async function refresh(){
  byId('cfm418Status').textContent='Checking Live Cloud saved Packing Slips…';
  try{
   if(typeof cloudFetch!=='function')throw Error('Cloud connection not available');
-  const snap=await cloudFetch();
-  if(!snap||!Array.isArray(snap.payload?.packingSlips))throw Error('Invalid Cloud history response');
-  rows=[...snap.payload.packingSlips].sort((a,b)=>str(b.createdAt).localeCompare(str(a.createdAt)));
-  pending=Array.isArray(snap.payload.pending)?snap.payload.pending:[];
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
+  let partial;
+  try{
+   const url=CLOUD_URL+'/rest/v1/cfm_shared_state?id=eq.main&select=version%2Cupdated_at%2Cpending%3Apayload-%3Epending%2CpackingSlips%3Apayload-%3EpackingSlips';
+   const res=await fetch(url,{headers:cloudHeaders(),cache:'no-store',signal:controller.signal});
+   if(!res.ok)throw Error('Cloud history HTTP '+res.status);
+   partial=(await res.json())?.[0];
+  }catch(e){console.warn('Projected history unavailable; checking full Cloud history',e);}
+  finally{clearTimeout(timer);}
+  // A legacy API without JSON projection can still use the original read path.
+  let payload=Array.isArray(partial?.pending)&&Array.isArray(partial?.packingSlips)?partial:null;
+  if(!payload){const ctrl=new AbortController(),timeout=setTimeout(()=>ctrl.abort(),20000);try{const snap=await cloudFetch(ctrl.signal);payload=snap?.payload;}finally{clearTimeout(timeout);}}
+  if(!Array.isArray(payload?.packingSlips)||!Array.isArray(payload.pending))throw Error('Invalid Cloud history response');
+  rows=[...payload.packingSlips].sort((a,b)=>str(b.createdAt).localeCompare(str(a.createdAt)));
+  pending=payload.pending;
  }catch(e){rows=[];pending=[];byId('cfmBillPendingRows').hidden=true;byId('cfm418Status').textContent='Cloud not available: '+String(e.message||e);byId('cfm418Rows').textContent='No changes were made to ERP data.';loading=false;return}
  loading=false;
  render();
