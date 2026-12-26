@@ -37,12 +37,12 @@ const labelCss=`
 .srlLabel{width:90mm;max-width:100%;height:85mm;padding:3.3mm;border:1px solid #171717;border-radius:2mm;background:#fff;color:#101010;font:10px Arial,sans-serif;display:flex;flex-direction:column;overflow:hidden}
 .srlLabelBrand{display:flex;align-items:center;gap:2mm;padding-bottom:2mm;border-bottom:1px solid #161616;min-height:9mm}
 .srlLabelBrand svg{flex:none}.srlLabelBrand strong{font-size:11px;display:block}.srlLabelBrand span{font-size:7px;display:block}.srlLabelBrand em{margin-left:auto;text-align:right;font-size:7px;font-style:normal;font-weight:bold;max-width:19mm}
-.srlLabelSerial{padding:1.5mm 0;display:flex;align-items:center;justify-content:space-between;gap:1mm;min-height:20mm}.srlLabelSerial>div{min-width:0;flex:1}.srlLabelSerial .qr{width:19mm;height:19mm;flex:none}.srlLabelSerial strong{display:block;font-size:25px;letter-spacing:.15px;overflow-wrap:anywhere;line-height:1.08}
-.srlLabel small{display:block;font-size:8px;color:#343434;font-weight:700;letter-spacing:.3px;margin-bottom:1mm}
+.srlLabelSerial{padding:.6mm 0;display:flex;align-items:center;justify-content:space-between;gap:1mm;min-height:19mm}.srlLabelSerial>div{min-width:0;flex:1}.srlLabelSerial .qr{width:19mm;height:19mm;flex:none}.srlLabelSerial strong{display:block;font-size:25px;letter-spacing:.15px;overflow-wrap:anywhere;line-height:1.08}
+.srlLabel small{display:block;font-size:8px;color:#343434;font-weight:700;letter-spacing:.3px;margin-bottom:.4mm}
 .srlLabelMain,.srlLabelRefs{display:grid;grid-template-columns:1.18fr 1fr;border-top:1px solid #222}
-.srlLabelMain>div,.srlLabelRefs>div{padding:1.8mm 1mm 1.7mm 0;min-width:0;border-bottom:1px solid #c3c3c3;overflow-wrap:anywhere}
+.srlLabelMain>div,.srlLabelRefs>div{padding:.65mm 1mm .65mm 0;min-width:0;border-bottom:1px solid #c3c3c3;overflow-wrap:anywhere}
 .srlLabelMain>div:nth-child(even),.srlLabelRefs>div:nth-child(even){padding-left:2mm;border-left:1px solid #c3c3c3}
-.srlLabelMain b{font-size:13px}.srlLabelRefs b{font-size:10px}.srlLabelRefs{margin-top:3mm}
+.srlLabelMain b{font-size:11px}.srlLabelRefs b{font-size:9px}.srlLabelRefs{margin-top:1mm}
 .srlSheet{display:grid;grid-template-columns:repeat(2,minmax(0,90mm));gap:5mm;justify-content:start;margin:0 auto;width:fit-content;max-width:100%}.srlSheet>.srlLabel{margin:0}.srlSheet>.srlLabel{min-width:0}@page{size:A4 portrait;margin:10mm}@media screen and (max-width:740px){.srlSheet{grid-template-columns:minmax(0,90mm)}}@media print{html,body{margin:0!important;padding:0!important;background:#fff!important}.srlSheet{grid-template-columns:repeat(2,90mm);grid-auto-rows:85mm;gap:5mm;width:185mm;max-width:none!important;margin:0;break-inside:avoid}.srlSheet>.srlLabel{width:90mm;max-width:none!important;break-inside:avoid}.srlSheet+.srlSheet{break-before:page;page-break-before:always}} @media screen{.srlSheet+.srlSheet{margin-top:12px}} 
 #cfmAllSRL{margin:10px 0 14px;border:1px solid #b9ccd4;border-radius:10px;padding:8px;background:#fff;color:#173b4b}
 #cfmAllSRL summary{font:750 15px system-ui;cursor:pointer;padding:5px}
