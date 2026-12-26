@@ -28,7 +28,7 @@ function labelHtml(row, demo=false){
  const rollStatus=norm(row.status||row.excelTrackerStatus),marked=demo?'SAMPLE · NOT FOR USE':row._physicalReconStatus==='NOT_PHYSICAL'?'NOT IN STOCK':['HOLD','BLOCKED','CLOSED','ZERO'].includes(rollStatus)?(rollStatus==='ZERO'?'CLOSED':rollStatus)+' · DO NOT ISSUE':'MATERIAL / ROLL';
  const references=(invoice?detail('BILL / INVOICE NO.',text(invoice)):detail('BILL / DOC NO.',text(row.billNo)))+(challan?detail('DELIVERY CHALLAN NO.',text(challan)):'');
  return '<article class="srlLabel"><div class="srlLabelBrand">'+logo+'<div><strong>EAGLE FILTRATION</strong><span>PRODUCT PVT. LTD. · SINCE 1992</span></div><em>'+esc(marked)+'</em></div>'+
- '<div class="srlLabelSerial"><small>SRL NO.</small><strong>'+esc(row.srlNo)+'</strong></div>'+
+ '<div class="srlLabelSerial"><div><small>SRL NO.</small><strong>'+esc(row.srlNo)+'</strong></div>'+(!demo&&window.CFM_CLOTH_QR&&canonicalScan(row.srlNo)?window.CFM_CLOTH_QR.svg(rollLink(row.srlNo)):"")+'</div>'+
  '<div class="srlLabelMain">'+detail('CLOTH / QUALITY',text(row.quality||row.description))+detail('STORE CLOTH CODE',text(row.efpplCode))+detail('WIDTH',text(row.width,'″'))+detail('OPENING MTR',text(row.openingMtr,' MTR'))+(clothRateLabelCode(row)?detail('CLOTH RATE MASTER CODE',text(clothRateLabelCode(row))):'')+'</div>'+
  '<div class="srlLabelRefs">'+detail('ROLL NO.',text(row.rollNo))+references+detail('SUPPLIER (SHORT)',text(shortSupplierLabel(row)))+detail('ENTRY DATE',text(date))+'</div></article>';
 }
@@ -37,7 +37,7 @@ const labelCss=`
 .srlLabel{width:90mm;max-width:100%;height:85mm;padding:3.3mm;border:1px solid #171717;border-radius:2mm;background:#fff;color:#101010;font:10px Arial,sans-serif;display:flex;flex-direction:column;overflow:hidden}
 .srlLabelBrand{display:flex;align-items:center;gap:2mm;padding-bottom:2mm;border-bottom:1px solid #161616;min-height:9mm}
 .srlLabelBrand svg{flex:none}.srlLabelBrand strong{font-size:11px;display:block}.srlLabelBrand span{font-size:7px;display:block}.srlLabelBrand em{margin-left:auto;text-align:right;font-size:7px;font-style:normal;font-weight:bold;max-width:19mm}
-.srlLabelSerial{padding:3.5mm 0 3mm}.srlLabelSerial strong{display:block;font-size:25px;letter-spacing:.15px;overflow-wrap:anywhere;line-height:1.08}
+.srlLabelSerial{padding:1.5mm 0;display:flex;align-items:center;justify-content:space-between;gap:1mm;min-height:20mm}.srlLabelSerial>div{min-width:0;flex:1}.srlLabelSerial .qr{width:19mm;height:19mm;flex:none}.srlLabelSerial strong{display:block;font-size:25px;letter-spacing:.15px;overflow-wrap:anywhere;line-height:1.08}
 .srlLabel small{display:block;font-size:8px;color:#343434;font-weight:700;letter-spacing:.3px;margin-bottom:1mm}
 .srlLabelMain,.srlLabelRefs{display:grid;grid-template-columns:1.18fr 1fr;border-top:1px solid #222}
 .srlLabelMain>div,.srlLabelRefs>div{padding:1.8mm 1mm 1.7mm 0;min-width:0;border-bottom:1px solid #c3c3c3;overflow-wrap:anywhere}
@@ -826,6 +826,127 @@ function openFullStockRegister(){
  document.body.append(dlg);dlg.showModal();dlg.refreshStock();
 }
 
+/* CFM cloth-only SRL lifecycle. Lookup uses existing Cloud stock/balance functions.
+   Scan has no write side effect. New inward, cutting and adjustment retain their existing save guards. */
+function canonicalScan(value){
+ let raw=S(value);
+ if(/^https?:\/\//i.test(raw)){
+  try{const url=new URL(raw), base=new URL('https://chetan16ca-beep.github.io/cfm-plant-tracker/');
+   if(url.origin!==base.origin||url.pathname!==base.pathname)return null;
+   raw=S(url.searchParams.get('clothSrl'));
+  }catch(_){return null;}
+ }
+ let m=raw.match(/^EFPPL03\/(\d{1,4})$/i)||raw.match(/^E?(\d{1,4})$/i);
+ return m?'EFPPL03/'+m[1].padStart(4,'0'):null;
+}
+function rollLink(srl){const u=new URL('https://chetan16ca-beep.github.io/cfm-plant-tracker/');u.searchParams.set('clothSrl',canonicalScan(srl));return u.href;}
+function scanRollModel(payload, input){
+ const serial=canonicalScan(input);
+ if(!serial)throw Error('Enter SRL (E625 / EFPPL03/0625) or scan a CFM cloth QR.');
+ const matches=payload.store.filter(r=>norm(r.srlNo)===serial);
+ if(matches.length!==1)throw Error(matches.length?'Duplicate SRL. Ask Store to verify.':'SRL not found in live CFM Store.');
+ const row=matches[0], live=window.CFM_LIVE_STOCK_DASH.readRows(payload).find(r=>norm(r.serial)===serial);
+ if(!live)throw Error('Roll balance unavailable.');
+ const baselineDate=S(row._physicalCountDate||row._physicalEstimateBaselineDate);
+ const phys=['COUNTED','ESTIMATED','METER_PENDING'].includes(row._physicalReconStatus);
+ const history=payload.cutting.filter(r=>norm(r.srlNo)===serial).map(r=>{
+  const dt=S(r.date||r.cutDate), pending=r._redPenPendingStock===true;
+  const mtr=pending||r.wastage?null:cuttingUsedMtr(r,payload);
+  const prior=phys&&baselineDate&&dt<=baselineDate;
+  const basis=pending?'Review · not deducted':r.wastage?'Wastage entry · excluded':prior?'Included in earlier physical count':r._stockUsageEstimated?'Calculated estimate':'ERP cutting record';
+  return {date:dt,wo:S(r.workNo),party:S(r.party),part:S(r.sizeLine||r.description),person:S(r.cuttingBy),mtr,basis};
+ }).sort((a,b)=>b.date.localeCompare(a.date));
+ const used=live.included&&live.qty!=null?physicalStockPostCountUsed(row,payload):null;
+ const base=live.included?physicalStockBaseline(row):null;
+ const good=live.included&&Number.isFinite(live.qty)&&live.badge!=='review';
+ return {row,live,serial,history,used,base,baselineDate,good};
+}
+function showClothScan(initial=''){
+ let dlg=$('cfmClothScan');
+ if(!dlg){
+  dlg=document.createElement('dialog');dlg.id='cfmClothScan';dlg.setAttribute('aria-label','Cloth SRL tracking');
+  dlg.innerHTML='<div class="scanTop"><div><small>CFM · CLOTH ONLY</small><h2>Cloth Roll Scan</h2></div><button type="button" class="btn" data-scan="close">Close</button></div>'+
+  '<p>Scan a roll QR using your phone camera, or enter the SRL. Scanning does not change stock.</p>'+
+  '<form data-scan="lookup"><label>SRL / QR<input data-scan="input" required placeholder="E625 or EFPPL03/0625" autocomplete="off"></label><button class="btn btn-primary">Find roll</button><button type="button" class="btn" data-scan="camera">Camera</button></form>'+
+  '<video data-scan="video" hidden playsinline muted></video><p data-scan="status" role="status"></p>'+
+  '<button type="button" class="btn" data-scan="new">+ Cloth IN / Add SRL</button><div data-scan="result"></div>';
+  document.body.append(dlg);
+  const g=k=>dlg.querySelector('[data-scan="'+k+'"]');let seq=0, stream=null, raf=0, current=null;
+  function stopCamera(){cancelAnimationFrame(raf);if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;g('video').srcObject=null;g('video').hidden=true;}
+  const fmt=n=>Number.isFinite(n)?stockFmt.format(n)+' MTR':'—';
+  function render(m,version){
+   const {row,live,history,used,base,baselineDate,serial,good}=m;
+   const cell=(k,v)=>'<div><small>'+esc(k)+'</small><strong>'+esc(v||'—')+'</strong></div>';
+   const details=cell('Original IN',fmt(Number.isFinite(Number(row.openingMtr))&&S(row.openingMtr)!==''?Number(row.openingMtr):null))+cell('Current stock baseline',fmt(base))+cell('Consumption from baseline',fmt(used))+cell('ERP balance',fmt(live.qty))+cell('Inward date',S(row.entryDate||row.openingDate))+cell('Baseline date',baselineDate||'Legacy / inward')+cell('Supplier',S(row.supplier||row.party||row.vendor))+cell('Bill / challan',S(row.supplierInvoiceNo||row.billNo||row.deliveryNoteNo))+cell('Quality',S(row.quality||row.description))+cell('Width',S(row.width)+'″')+cell('Assigned WO / worker', [S(row.assignedWorkNo),S(row.issuedTo)].filter(Boolean).join(' / '))+cell('Closing date',S(row.closeDate||row.closingDate));
+   g('result').innerHTML='<section class="scanResult"><h3>'+esc(serial)+'</h3><p><b>'+esc(live.status)+'</b> · Cloud version '+esc(version)+'</p><div class="scanGrid">'+details+'</div>'+
+    '<div class="scanActions"><button class="btn" type="button" data-roll="label">Print QR label</button><button class="btn" type="button" data-roll="store">Open Store / issue</button>'+
+    '<button class="btn btn-primary" type="button" data-roll="cut" '+(!good||live.qty<=0?'disabled':'')+'>Cutting entry</button><button class="btn" type="button" data-roll="closing">Closing / Stock Register</button></div>'+
+    (good?'<div class="scanCompare"><label>Actual balance (MTR)<input type="number" step="0.01" min="0" data-roll="actual" placeholder="Physical count"></label><b data-roll="diff">Enter physical count to compare</b><small>Comparison only. Confirm any correction in Stock Register.</small></div>':'<p>Verify this roll before issuing or adjusting.</p>')+
+    '<h3>Cutting / consumption history ('+history.length+')</h3><div class="scanHistory"><table><thead><tr><th>Date / WO</th><th>Part / person</th><th>Used MTR / basis</th></tr></thead><tbody>'+history.map(h=>'<tr><td>'+esc(h.date)+'<br>'+esc(h.wo)+'<br>'+esc(h.party)+'</td><td>'+esc(h.part)+'<br>'+esc(h.person)+'</td><td>'+esc(fmt(h.mtr))+'<br><small>'+esc(h.basis)+'</small></td></tr>').join('')+'</tbody></table></div>'+
+    '<p><small>Historical cutting before the baseline is already included; no duplicate deduction. ERP balance uses CFM’s existing calculation.</small></p></section>';
+   const b=k=>g('result').querySelector('[data-roll="'+k+'"]');
+   b('label').onclick=()=>{dlg.close();showLabel(serial);};
+   b('store').onclick=()=>{dlg.close();window.showView?.('store');const f=$('storeSearch');if(f){f.value=serial;f.dispatchEvent(new Event('input',{bubbles:true}));}};
+   b('cut').onclick=()=>{
+    if(!current?.good||current.live.qty<=0)return;
+    if(typeof cloudReady==='undefined'||!cloudReady||cloudDirty||cloudBusy){g('status').textContent='Wait for Cloud Connected and other saves to finish.';return;}
+    dlg.close();window.showView?.('cutting');window.openCuttingForm?.();
+    const grid=$('cfmCompactCutGrid');
+    // The standard batch grid waits for a WO; never overwrite an existing draft.
+    if(grid){
+     let bar=$('cfmScanCutPrefill');
+     if(!bar){bar=document.createElement('div');bar.id='cfmScanCutPrefill';bar.style.cssText='padding:10px;margin:10px 0;background:#e5f5f3;border:1px solid #adcac7;border-radius:8px';grid.prepend(bar);}
+     const label=document.createElement('strong');label.textContent='Scanned cloth: '+serial+' · ';
+     const hint=document.createElement('small');hint.textContent=' Select a Work Order and use an empty SRL row.';
+     const apply=button('Use scanned SRL','btn btn-primary',()=>{
+      const visible=$('ccgEntry')&&!$('ccgEntry').hidden;
+      const field=visible?[...grid.querySelectorAll('#ccgRows input[data-k="srl"]')].find(x=>!S(x.value)):null;
+      if(!field){hint.textContent=' Select a Work Order and add a blank row first.';return;}
+      field.value=serial;field.dispatchEvent(new Event('input',{bubbles:true}));field.dispatchEvent(new Event('change',{bubbles:true}));hint.textContent=' SRL filled. Enter actual cut dimensions and qty; confirm through normal Cutting save.';
+     });
+     bar.replaceChildren(label,apply,hint);
+    }else{const field=$('editForm')?.elements.namedItem('srlNo');if(field&&!S(field.value)){field.value=serial;field.dispatchEvent(new Event('input',{bubbles:true}));field.dispatchEvent(new Event('change',{bubbles:true}));}}
+   };
+   b('closing').onclick=()=>{dlg.close();openFullStockRegister();const reg=$('cfmFullStockRegister');if(reg){reg.querySelector('[data-sr="roll-view"]')?.click();reg.querySelector('[data-sr="reset"]')?.click();const f=reg.querySelector('[data-sr="query"]');if(f){f.value=serial;f.dispatchEvent(new Event('input',{bubbles:true}));}}};
+   if(b('actual'))b('actual').oninput=()=>{const raw=S(b('actual').value),n=Number(raw);if(!raw||!Number.isFinite(n)||n<0){b('diff').textContent='Enter valid physical count';return;}const delta=Math.round((n-live.qty)*100)/100;b('diff').textContent=delta===0?'MATCHED · 0.00 MTR':(delta>0?'Excess: ':'Shortage: ')+fmt(Math.abs(delta));};
+  }
+  async function lookup(value){
+   stopCamera();current=null;g('result').replaceChildren();const req=++seq;g('status').textContent='Checking live CFM stock…';
+   try{const result=await cloudFetch(AbortSignal.timeout(12000));if(req!==seq||!dlg.open)return;
+    if(!Array.isArray(result?.payload?.store)||!Array.isArray(result?.payload?.cutting))throw Error('Incomplete Cloud stock.');
+    current=scanRollModel(result.payload,value);g('input').value=current.serial;g('status').textContent='Live stock checked.';render(current,result.version);
+   }catch(err){if(req===seq&&dlg.open)g('status').textContent=err.message||'Cloud unavailable. Try again.';}
+  }
+  dlg.lookup=lookup;
+  g('lookup').onsubmit=e=>{e.preventDefault();lookup(g('input').value);};
+  g('close').onclick=()=>dlg.close();
+  dlg.addEventListener('close',()=>{seq++;current=null;stopCamera();});
+  g('new').onclick=()=>{dlg.close();window.showView?.('store');window.openStoreForm?.();};
+  g('camera').onclick=async()=>{
+   stopCamera();
+   if(typeof BarcodeDetector==='undefined'||!navigator.mediaDevices?.getUserMedia){g('status').textContent='Use your phone’s normal camera to scan the printed CFM QR, or type the SRL above.';return;}
+   try{const det=new BarcodeDetector({formats:['qr_code']});const request=++seq;stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
+    if(request!==seq||!dlg.open){stopCamera();return;}g('video').srcObject=stream;g('video').hidden=false;await g('video').play();g('status').textContent='Point at a CFM cloth QR.';
+    async function frame(){if(!stream||!dlg.open)return;try{const hits=await det.detect(g('video'));const hit=hits.find(x=>canonicalScan(x.rawValue));if(hit){lookup(hit.rawValue);return;}}catch(_){}raf=requestAnimationFrame(frame);}frame();
+   }catch(_){stopCamera();g('status').textContent='Camera unavailable. Use normal phone camera or type SRL.';}
+  };
+ }
+ if(!dlg.open)dlg.showModal();
+ if(initial){dlg.querySelector('[data-scan="input"]').value=initial;dlg.lookup(initial);}
+}
+const clothScanCss=`
+#cfmClothScan{width:min(780px,96vw);max-height:92vh;overflow:auto;padding:16px;background:white;color:#173b43;border:1px solid #b1c7ca;border-radius:16px}
+#cfmClothScan .scanTop,#cfmClothScan .scanActions,#cfmClothScan form{display:flex;align-items:end;gap:8px;flex-wrap:wrap}
+#cfmClothScan .scanTop{justify-content:space-between;align-items:center}#cfmClothScan h2,#cfmClothScan h3{margin:5px 0}
+#cfmClothScan label{display:grid;gap:4px;font-weight:700;font-size:12px;flex:1;min-width:150px}
+#cfmClothScan input{padding:10px;min-height:42px;border:1px solid #aebfc2;border-radius:8px;font-size:16px}
+#cfmClothScan video{max-width:100%;max-height:240px}#cfmClothScan .scanResult{margin-top:14px;padding:12px;background:#f1f7f7;border-radius:10px}
+#cfmClothScan .scanGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0}#cfmClothScan .scanGrid div{background:white;padding:8px;border-radius:8px;overflow-wrap:anywhere}#cfmClothScan .scanGrid small{display:block;color:#506970}
+#cfmClothScan .scanCompare{display:grid;gap:7px;padding:10px;background:white;margin:12px 0;border-radius:8px}
+#cfmClothScan .scanHistory{overflow:auto;max-height:34vh}#cfmClothScan table{width:100%;font-size:12px;border-collapse:collapse}#cfmClothScan th,#cfmClothScan td{padding:7px;border-bottom:1px solid #ccd9dc;vertical-align:top;text-align:left}
+`;
+window.CFM_CLOTH_SCAN=Object.freeze({parse:canonicalScan,rollLink,model:scanRollModel,open:showClothScan});
+
 function polishNewSrlEntry(){
  const dlg=$('editDialog'),form=$('editForm');
  if(!dlg||!form)return;
@@ -844,7 +965,7 @@ function polishNewSrlEntry(){
 function setup(){
  if(!$('view-store')||!$('view-srltracker')||$('cfmSrlPreview'))return;
  polishNewSrlEntry();
- const style=document.createElement('style');style.textContent=labelCss+stockRegisterCss;document.head.append(style);
+ const style=document.createElement('style');style.textContent=labelCss+stockRegisterCss+clothScanCss;document.head.append(style);
  const dlg=document.createElement('dialog');
  dlg.id='cfmSrlPreview';dlg.setAttribute('aria-labelledby','cfmSrlPreviewTitle');
  dlg.innerHTML='<header><h2 id="cfmSrlPreviewTitle">SRL Label Preview</h2></header><div id="cfmSrlPreviewBody" role="status"></div><footer><span>A4 · 6 labels per page · 90 × 85 mm each</span></footer>';
@@ -866,7 +987,7 @@ function setup(){
   const panel=document.createElement('div');panel.className='cfmSrlSheetBar';
   panel.innerHTML='<div><strong>A4 Label Sheet</strong> <span class="cfmSrlSelectedCount" aria-live="polite"></span><small class="cfmSrlSelectedNames"></small></div>';
   panel.append(button('Print A4 Labels','btn btn-primary',()=>{if(selected.size)showLabel([...selected.values()]);}),button('Clear selection','btn',()=>{selected.clear();updateSelection();}));
-  if(key==='store'){bar.append(button('Stock Register / Print','btn btn-primary',openFullStockRegister));bar.append(button('Next Purchase Plan','btn btn-primary',openPurchasePlan));mountStockRegister(v,bar);mountAllSRL(v,list);}else bar.after(panel);
+  if(key==='store'){bar.append(button('Scan Cloth SRL','btn btn-primary',()=>showClothScan()));bar.append(button('Stock Register / Print','btn btn-primary',openFullStockRegister));bar.append(button('Next Purchase Plan','btn btn-primary',openPurchasePlan));mountStockRegister(v,bar);mountAllSRL(v,list);}else bar.after(panel);
   if(key==='srltracker'){
    const nav=document.createElement('div');nav.className='card-actions';
    nav.append(button('Back to Store','btn',()=>showView('store')));head.append(nav);
@@ -875,7 +996,8 @@ function setup(){
   new MutationObserver(()=>decorate(list)).observe(list,{childList:true});
  });
  const dash=$('view-dashboard'), physicalDash=$('cfmPhysicalStockDashboard');
- if(dash){if(physicalDash?.nextSibling && physicalDash.nextSibling.nodeType===1)mountStockRegister(dash,physicalDash.nextSibling);else mountStockRegister(dash);}
+ if(dash){const quick=button('Cloth Roll Scan','btn btn-primary',()=>showClothScan());quick.id='cfmClothScanShortcut';(dash.querySelector('.section-head')||dash).append(quick);if(physicalDash?.nextSibling && physicalDash.nextSibling.nodeType===1)mountStockRegister(dash,physicalDash.nextSibling);else mountStockRegister(dash);}
+ try{const deep=new URL(window.parent.location.href).searchParams.get('clothSrl');if(canonicalScan(deep)){window.showView?.('store');showClothScan(deep);}}catch(_){}
  window.addEventListener('cfm:store-srl-confirmed',ev=>{
   const r=ev.detail;if(!S(r?.srlNo))return;
   const view=$('view-store');
