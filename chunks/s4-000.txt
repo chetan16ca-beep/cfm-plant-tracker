@@ -555,7 +555,7 @@ function restoreUiResumeState(){
   }catch(e){console.warn('UI resume restore',e)}
 }
 
-function renderAll(){syncDerivedState();renderDashboard();renderPending();renderStore();renderCutting();renderDocs();renderExcelView();renderPlanning();renderDeptWork();renderDeviceLabel();if($('globalSearch')?.value)renderGlobalSearch();renderNotificationStatus();if($('printDate')&&!$('printDate').value)$('printDate').value=todayISO();if($('planningDate')&&!$('planningDate').value)$('planningDate').value=settings.planningDate||tomorrowISO();if($('deptWorkDate')&&!$('deptWorkDate').value)$('deptWorkDate').value=todayISO();if($('monthlyMonth')&&!$('monthlyMonth').value)$('monthlyMonth').value=todayISO().slice(0,7)}
+function renderAll(){return withCfmLedgerIndex(()=>{syncDerivedState();renderDashboard();renderPending();renderStore();renderCutting();renderDocs();renderExcelView();renderPlanning();renderDeptWork();renderDeviceLabel();if($('globalSearch')?.value)renderGlobalSearch();renderNotificationStatus();if($('printDate')&&!$('printDate').value)$('printDate').value=todayISO();if($('planningDate')&&!$('planningDate').value)$('planningDate').value=settings.planningDate||tomorrowISO();if($('deptWorkDate')&&!$('deptWorkDate').value)$('deptWorkDate').value=todayISO();if($('monthlyMonth')&&!$('monthlyMonth').value)$('monthlyMonth').value=todayISO().slice(0,7)});}
 load();
 (function recoverConfirmedWorkBeforeCloud(){
  const N=v=>String(v==null?'':v).trim().toUpperCase();

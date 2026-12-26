@@ -128,9 +128,9 @@ function setCloudBadge(msg,mode='green'){
  }
 }
 function cloudStatePayload(){const d=clone(state);delete d.measurements;delete d.srlTracker;delete d.issueRegister;delete d.srlOpenClose;delete d.productMaster;return d}
-async function cloudFetchMeta(){
+async function cloudFetchMeta(signal=null){
   const u=CLOUD_URL+'/rest/v1/cfm_shared_state?id=eq.main&select=version,updated_at';
-  const r=await fetch(u,{headers:cloudHeaders(),cache:'no-store'});if(!r.ok)throw new Error('Cloud meta '+r.status);const a=await r.json();return a[0]||null;
+  const r=await fetch(u,{headers:cloudHeaders(),cache:'no-store',...(signal?{signal}:{})});if(!r.ok)throw new Error('Cloud meta '+r.status);const a=await r.json();return a[0]||null;
 }
 async function cloudFetch(signal=null){
   const u=CLOUD_URL+'/rest/v1/cfm_shared_state?id=eq.main&select=payload,version,updated_at';
@@ -430,7 +430,9 @@ async function cloudPush(force=false){
     if(Array.isArray(remote.payload.orderInbox))snapshot.orderInbox=clone(remote.payload.orderInbox);
     if(Array.isArray(remote.payload.accountsQtyRequests))snapshot.accountsQtyRequests=clone(remote.payload.accountsQtyRequests);
     // Preserve manually verified historical dispatch audit records in legacy saves.
-    for(const r of snapshot.pending){const server=remote.payload.pending.find(x=>normalize(x.workNo)===normalize(r.workNo));if(Array.isArray(server?.manualDispatchHistory))r.manualDispatchHistory=clone(server.manualDispatchHistory);}
+    const serverFirstByWorkNo=new Map();
+    for(const item of remote.payload.pending){const key=normalize(item.workNo);if(!serverFirstByWorkNo.has(key))serverFirstByWorkNo.set(key,item);}
+    for(const r of snapshot.pending){const server=serverFirstByWorkNo.get(normalize(r.workNo));if(Array.isArray(server?.manualDispatchHistory))r.manualDispatchHistory=clone(server.manualDispatchHistory);}
     // Compare-and-swap: require this exact Cloud version for the write.
     const nextVersion=baseVersion+1;
     const u=CLOUD_URL+'/rest/v1/cfm_shared_state?id=eq.main&version=eq.'+baseVersion;
@@ -444,7 +446,7 @@ async function cloudPush(force=false){
         method:'PATCH',
         signal:controller.signal,
         headers:{...cloudHeaders(),'Prefer':'return=representation','x-cfm-base-version':String(baseVersion)},
-        body:JSON.stringify({payload:(()=>{const d=clone(snapshot);delete d.measurements;delete d.srlTracker;delete d.issueRegister;delete d.srlOpenClose;delete d.productMaster;return d})(),version:nextVersion,updated_at:new Date().toISOString()})
+        body:JSON.stringify({payload:(()=>{const d={...snapshot};delete d.measurements;delete d.srlTracker;delete d.issueRegister;delete d.srlOpenClose;delete d.productMaster;return d})(),version:nextVersion,updated_at:new Date().toISOString()})
       });
       if(!r.ok)throw new Error('Cloud save '+r.status+' • stale device or safety protection');
       a=await r.json();
@@ -664,16 +666,25 @@ async function cloudPoll(){
   // V339: never auto-refresh the entire ERP while ANY editor is open or
   // an atomic PO save is in flight. This used to race the Cloud write and
   // rebuild every module while Android displayed "Saving…".
-  if(cloudBusy||cloudDirty||document.hidden||
+  if(cloudBusy||cloudDirty||document.hidden||cloudPoll.inFlight||
      document.getElementById('editDialog')?.open||
      (typeof cfmPOCloudVerificationRunning!=='undefined'&&cfmPOCloudVerificationRunning))return;
+  cloudPoll.inFlight=true;
+  const seq=localMutationSeq,versionAtStart=cloudVersion;
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),20000);
+  const unchanged=()=>!cloudBusy&&!cloudDirty&&!document.hidden&&!document.getElementById('editDialog')?.open&&
+    !(typeof cfmPOCloudVerificationRunning!=='undefined'&&cfmPOCloudVerificationRunning)&&
+    localMutationSeq===seq&&cloudVersion===versionAtStart;
   try{
-    const meta=await cloudFetchMeta();if(!meta)return;const v=num(meta.version)||0;
-    if(v>cloudVersion){const row=await cloudFetch();if(row&&validState(row.payload)){
-      if(!await cfmAllowCloudReplacement(row.payload,'Automatic Cloud Refresh')){cfmShowRestoredWorkNumbersWithoutOverwrite(row.payload);return;}
+    const meta=await cloudFetchMeta(controller.signal);if(!meta||!unchanged())return;const v=num(meta.version)||0;
+    if(v>cloudVersion){const row=await cloudFetch(controller.signal);if(row&&validState(row.payload)&&unchanged()&&num(row.version)>cloudVersion){
+      const allowed=await cfmAllowCloudReplacement(row.payload,'Automatic Cloud Refresh');
+      if(!unchanged())return;
+      if(!allowed){cfmShowRestoredWorkNumbersWithoutOverwrite(row.payload);return;}
       try{await window.parent.cfmSaveBackup?.()}catch(_){}
+      if(!unchanged())return;
       const prevRaw=JSON.stringify(state);
-      state=clone(row.payload);ensureExcelMasterData();syncDerivedState();cloudVersion=v;cloudUpdatedAt=row.updated_at||'';
+      state=clone(row.payload);ensureExcelMasterData();syncDerivedState();cloudVersion=num(row.version);cloudUpdatedAt=row.updated_at||'';
       const nextRaw=JSON.stringify(state);
       let phoneCacheOkay=true;
       try{safeStorage.setItem(STORAGE_KEY,nextRaw)}
@@ -687,7 +698,8 @@ async function cloudPoll(){
       catch(e){console.warn('Cloud notice failed; records still loaded',e)}
     }}
     else if(cloudReady)setCloudBadge('☁️ 3-4 Mobile LIVE','green');
-  }catch(e){setCloudBadge('☁️ Offline – will retry','red');}
+  }catch(e){if(unchanged())setCloudBadge('☁️ Offline – will retry','red');}
+  finally{clearTimeout(timer);cloudPoll.inFlight=false;}
 }
 
 
@@ -815,6 +827,7 @@ function save(doRender=true,options=null){
     }else throw e;
   }
   try{safeStorage.setItem(SETTINGS_KEY,JSON.stringify(settings))}catch(e){}
+  queueCloudPush();
   // A dashboard-only rendering exception must never turn an already
   // persisted Work Order into "PO NOT SAVED" or prevent Cloud backup.
   try{if(doRender)renderAll()}
@@ -822,7 +835,6 @@ function save(doRender=true,options=null){
     console.error('ERP UI render failed AFTER local save; syncing saved records',renderError);
     try{toast('Saved locally • Dashboard refresh issue • Cloud sync queued')}catch(_){}
   }
-  queueCloudPush();
   if(changed){
     const notice=nextUpdateNotification||genericUpdateNotification(prev,next);
     nextUpdateNotification=null;
@@ -841,7 +853,7 @@ function nextWorkNo(){
 }
 function deviceLabel(){return String(settings.deviceLabel||'Mobile 1').trim()||'Mobile 1'}
 function stampRecord(r){r.updatedAt=new Date().toISOString();r.updatedBy=deviceLabel();return r}
-function syncDerivedState(){
+function syncDerivedState(){return withCfmLedgerIndex(()=>{
   if(!Array.isArray(state.customParties))state.customParties=[];
   if(!Array.isArray(state.departmentWork))state.departmentWork=[];
   if(!Array.isArray(state.customPersons))state.customPersons=[];
@@ -852,7 +864,7 @@ function syncDerivedState(){
     if(!['HOLD','ON HOLD','BLOCKED'].includes(s))r.status=!hasOrderQty(r)?'QTY REQUIRED':(pendingQty(r)<=0?'COMPLETED':'PENDING');
   });
   state.store.forEach(r=>{
-    const cuts=state.cutting.filter(c=>normalize(c.srlNo)===normalize(r.srlNo)&&!c.wastage&&normalize(c.srlNo)!=='W').slice().sort((a,b)=>String(a.date||'').localeCompare(String(b.date||'')));
+    const cuts=cfmCutsLookup(state,r.srlNo).filter(c=>!c.wastage&&normalize(c.srlNo)!=='W').slice().sort((a,b)=>String(a.date||'').localeCompare(String(b.date||'')));
     const used=srlUsedMtr(r.srlNo), bal=srlBalance(r);
     if(cuts.length&&!r.issueDate)r.issueDate=cuts[0].date||todayISO();
     if(r.openingMtr!==''&&bal<=0){r.status='CLOSED';if(!r.closeDate)r.closeDate=(cuts.at(-1)?.date||todayISO());r._autoClosed=true;}
@@ -861,14 +873,35 @@ function syncDerivedState(){
       if(!['BLOCKED','HOLD'].includes(normalize(r.status)))r.status=used>0?'OPEN':'READY';
     }
   });
-}
+});}
 window.saveDeviceLabel=function(){const v=String($('deviceLabelInput')?.value||'').trim();if(!v)return toast('Mobile label enter karo');settings.deviceLabel=v;safeStorage.setItem(SETTINGS_KEY,JSON.stringify(settings));renderDeviceLabel();toast('Mobile label saved')}
 window.setQuickDeviceLabel=function(v){settings.deviceLabel=v;safeStorage.setItem(SETTINGS_KEY,JSON.stringify(settings));renderDeviceLabel();toast(v+' selected • audit ready')}
 function renderDeviceLabel(){const i=$('deviceLabelInput'),s=$('deviceLabelStatus');if(i)i.value=deviceLabel();if(s)s.textContent=`Current device: ${deviceLabel()} • har save ke saath audit hoga`;}
 
-function getPending(workNo){return state.pending.find(r=>normalize(r.workNo)===normalize(workNo))}
-function getStore(srlNo){return state.store.find(r=>normalize(r.srlNo)===normalize(srlNo))}
+function getPending(workNo){const k=normalize(workNo);return cfmLedgerReadIndex?.source===state?cfmLedgerReadIndex.orderByNo.get(k):state.pending.find(r=>normalize(r.workNo)===k)}
+function getStore(srlNo){return cfmStoreLookup(state,srlNo)}
 function stockBalanceSource(source){return source&&Array.isArray(source.store)&&Array.isArray(source.cutting)?source:state;}
+// R462: use one ephemeral index per synchronous calculation pass. No cached
+// quantities, no persisted index, no stale lookups across edits or awaits.
+let cfmLedgerReadIndex=null;
+function withCfmLedgerIndex(fn){
+  if(cfmLedgerReadIndex?.source===state)return fn();
+  const previous=cfmLedgerReadIndex, source=state;
+  const storeBySrl=new Map(), cutsBySrl=new Map(), orderByNo=new Map();
+  for(const row of source.store||[]){const k=normalize(row.srlNo);if(!storeBySrl.has(k))storeBySrl.set(k,row);}
+  for(const row of source.pending||[]){const k=normalize(row.workNo);if(!orderByNo.has(k))orderByNo.set(k,row);}
+  for(const row of source.cutting||[]){const k=normalize(row.srlNo);if(!cutsBySrl.has(k))cutsBySrl.set(k,[]);cutsBySrl.get(k).push(row);}
+  cfmLedgerReadIndex={source,storeBySrl,cutsBySrl,orderByNo};
+  try{return fn();}finally{cfmLedgerReadIndex=previous;}
+}
+function cfmStoreLookup(source,srlNo){
+  const key=normalize(srlNo);
+  return cfmLedgerReadIndex?.source===source?cfmLedgerReadIndex.storeBySrl.get(key):(source.store||[]).find(x=>normalize(x.srlNo)===key);
+}
+function cfmCutsLookup(source,srlNo){
+  const key=normalize(srlNo);
+  return cfmLedgerReadIndex?.source===source?(cfmLedgerReadIndex.cutsBySrl.get(key)||[]):(source.cutting||[]).filter(x=>normalize(x.srlNo)===key);
+}
 function cuttingUsedMtr(r,source=state){
   source=stockBalanceSource(source);
   if(!r || r.wastage || normalize(r.srlNo)==='W') return 0;
@@ -876,15 +909,15 @@ function cuttingUsedMtr(r,source=state){
   if(r._redPenPendingStock===true)return 0;
   if(r._redPenVerified===true && Number.isFinite(Number(r._redPenUsedMtr)) && Number(r._redPenUsedMtr)>=0)return Number(r._redPenUsedMtr);
   const q=num(r.cutQty), l=num(r.length), h=num(r.height), layer=Math.max(1,num(r.layer)||1);
-  const s=(source.store||[]).find(x=>normalize(x.srlNo)===normalize(r.srlNo));
+  const s=cfmStoreLookup(source,r.srlNo);
   // V242: Operator confirmed ERP Store SRL roll width is authoritative.
   // Planned width describes the Work Order, not the cloth roll.
   const width=num(s?.width)||num(r.plannedWidth);
   if(!(q>0&&l>0&&h>0&&width>0)) return 0;
   return (l*h*q*layer/width/39.37);
 }
-function srlNewUsedMtr(srlNo,source=state){return source.cutting.filter(r=>normalize(r.srlNo)===normalize(srlNo)&&!r.wastage&&(r._autoPendingLinked===true||r._trackSrl===true)).reduce((a,r)=>a+cuttingUsedMtr(r,source),0)}
-function srlUsedMtr(srlNo,source=state){const st=source.store.find(x=>normalize(x.srlNo)===normalize(srlNo));if(st&&st.excelLiveBalanceMtr!==''&&st.excelLiveBalanceMtr!=null){return Math.max(0,num(st.openingMtr)-num(st.excelLiveBalanceMtr))+srlNewUsedMtr(srlNo,source)}return source.cutting.filter(r=>normalize(r.srlNo)===normalize(srlNo)&&!r.wastage).reduce((a,r)=>a+cuttingUsedMtr(r,source),0)}
+function srlNewUsedMtr(srlNo,source=state){return cfmCutsLookup(source,srlNo).filter(r=>!r.wastage&&(r._autoPendingLinked===true||r._trackSrl===true)).reduce((a,r)=>a+cuttingUsedMtr(r,source),0)}
+function srlUsedMtr(srlNo,source=state){const st=cfmStoreLookup(source,srlNo);if(st&&st.excelLiveBalanceMtr!==''&&st.excelLiveBalanceMtr!=null){return Math.max(0,num(st.openingMtr)-num(st.excelLiveBalanceMtr))+srlNewUsedMtr(srlNo,source)}return cfmCutsLookup(source,srlNo).filter(r=>!r.wastage).reduce((a,r)=>a+cuttingUsedMtr(r,source),0)}
 // V247: A single source of truth powers Dashboard, Physical SRL Tracker,
 // Store, Cutting, Width Report and Stock Summary. Historical cutting before
 // the 27-Oct physical count must not be deducted from that count a second time.
@@ -899,7 +932,7 @@ function physicalStockPostCountUsed(r,source=state){
   if(!r||!['COUNTED','ESTIMATED','METER_PENDING'].includes(r._physicalReconStatus))return srlUsedMtr(r?.srlNo,source);
   const cutDate=String(r._physicalCountDate||r._physicalEstimateBaselineDate||'2026-10-27');
   const srl=normalize(r.srlNo);
-  return (source.cutting||[]).filter(x=>normalize(x.srlNo)===srl&&!x.wastage&&String(x.date||x.cutDate||'')>cutDate)
+  return cfmCutsLookup(source,srl).filter(x=>!x.wastage&&String(x.date||x.cutDate||'')>cutDate)
     .reduce((sum,x)=>sum+cuttingUsedMtr(x,source),0);
 }
 function physicalStockBaseline(r){
