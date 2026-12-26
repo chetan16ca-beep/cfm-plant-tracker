@@ -7,7 +7,7 @@ const SHELL=[BASE+'electra/drawing-ui.js',BASE+'electra/drawing.html',BASE+'elec
 
 self.addEventListener('install',event=>{
   event.waitUntil(caches.open(CACHE).then(async cache=>{
-    for(const url of SHELL){try{await cache.add(new Request(url,{cache:'no-store'}))}catch(e){}}
+    for(let i=0;i<SHELL.length;i+=6){await Promise.all(SHELL.slice(i,i+6).map(async url=>{try{await cache.add(new Request(url,{cache:'no-store'}))}catch(e){}}));}
   }));
   // Do not take over open forms. A new worker activates when prior ERP tabs close.
 });
