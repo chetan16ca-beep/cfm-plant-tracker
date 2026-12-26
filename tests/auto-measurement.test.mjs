@@ -1,0 +1,18 @@
+import {readFileSync} from 'node:fs';
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+const ctx={};vm.createContext(ctx);
+for(const f of ['cfm-cut-target-sizes.js','cfm-auto-measurement.js'])vm.runInContext(readFileSync(new URL('../'+f,import.meta.url),'utf8'),ctx);
+const M=ctx.CFM_AUTO_MEASUREMENT,T=ctx.CFM_TARGET_SIZES;
+const order={party:'Lokus L',description:'CF BAG 48" ORDINARY',description2:'5 micron AS',cloth:'333 AS',width:50};
+const sizes=[{slot:0,part:'COL',lengthIn:'50',widthIn:'50'},{slot:1,part:'FIL',lengthIn:'155',widthIn:'25'}];
+const history={...order,workNo:'CFM-100',cuttingTargetSizes:sizes};
+test('exact same full product and material auto fills without Eagle code',()=>{const r=M.repeat(order,[history],T.normalizeRows);assert.equal(r.status,'ready');assert.equal(r.workNo,'CFM-100');assert.equal(r.rows.length,2)});
+test('wrong party, micron, cloth and width are never reused',()=>{for(const diff of [{party:'Loukas H'},{description2:'1 micron AS'},{cloth:'333 PL'},{width:52}])assert.equal(M.repeat({...order,...diff},[history],T.normalizeRows).status,'empty')});
+test('conflicting target dimensions are blocked',()=>assert.equal(M.repeat(order,[history,{...history,workNo:'CFM-101',cuttingTargetSizes:[{...sizes[0],lengthIn:'51'},sizes[1]]}],T.normalizeRows).status,'conflict'));
+test('master automatically selects a unique exact company and full product',()=>{const m={party:'Lokus L',code:'EFP-P111',product:'CF BAG 48 ORDINARY | 5 MICRON AS',status:'READY',measurement:'COL: 50 x 50'};assert.equal(M.resolveMaster(order,[m]).code,'EFP-P111');assert.equal(M.resolveMaster({...order,description2:'1 MICRON AS'},[m]).status,'REQUIRED')});
+test('reused Eagle code with conflicting dimensions is not first-result wins',()=>{const a={code:'EFP-P111',party:'A',status:'READY',measurement:'COL: 50 x 50'},b={...a,party:'B',measurement:'COL: 60 x 60'};assert.equal(M.resolveMaster({...order,eagleCode:a.code},[a,b]).status,'VERIFY')});
+test('old cutting reference never becomes saved targets automatically',()=>{const a={...order,workNo:'CFM-549',length:20,height:155};assert.equal(M.cuttingRefs(order,[a]).length,1);assert.equal(M.repeat(order,[a],T.normalizeRows).status,'empty')});
+test('alias part conflicts are detected',()=>assert.equal(M.consistent([{part:'Collar',lengthIn:50,widthIn:50}],[{part:'COL',lengthIn:51,widthIn:50}]),false));
+test('save uses resolved measurement not code-only lookup',()=>{const src=readFileSync(new URL('../fast-work-order.html',import.meta.url),'utf8');assert.match(src,/row\.cfmResolvedMeasurement\|\|updateMeasurement\(row\)/);assert.match(src,/updateMeasurement\(row\);const item=/)});
