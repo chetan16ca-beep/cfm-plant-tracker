@@ -57,8 +57,10 @@ function transition(payload,req,day,at){
   
   const rollWidth=hit.width,length=dim(x.length)?Number(x.length):null,height=dim(x.width)?Number(x.width):null;
   const usable=hit.usable&&length&&height&&rollWidth>0&&Math.min(length,height)<=rollWidth+0.1;
-  return {date,person,part,srl:usable?hit.row.srlNo:'',note:[note,srl&&!usable?'SRL review: '+srl:'',!length||!height?'Dimensions pending':''].filter(Boolean).join(' | ').slice(0,500),qty,layer,length,height};
+  if(x.close===true&&!usable)fail('CLOSE needs an exact usable SRL and actual dimensions.');
+  return {date,person,part,srl:usable?hit.row.srlNo:'',...(x.close===true?{close:true}:{}),note:[note,srl&&!usable?'SRL review: '+srl:'',!length||!height?'Dimensions pending':''].filter(Boolean).join(' | ').slice(0,500),qty,layer,length,height};
  });
+ for(let i=0;i<prepared.length;i++){if(prepared[i].close&&prepared.slice(i+1).some(x=>N(x.srl)===N(prepared[i].srl)))throw Error('Mark CLOSE only on the last cutting line for the same SRL.');}
  const fingerprint=JSON.stringify([req.workIdentity,prepared]);
  const prior=payload.cutting.filter(r=>r._batchCutId===req.id);
  if(prior.length){
@@ -70,7 +72,7 @@ function transition(payload,req,day,at){
   date:x.date,workNo:wo.workNo,party:wo.party||'',description:wo.description||'',cloth:wo.cloth||'',plannedWidth:wo.width||'',
   entryType:'BATCH CUTTING PARTS',srlNo:x.srl,cutQty:x.qty,length:x.length,height:x.height,layer:x.layer,sizeLine:x.part+' | '+x.length+' × '+x.height,
   cuttingBy:x.person,remark:x.note,wastage:false,_redPenPart:x.part,_redPenPendingStock:true,_autoPendingLinked:false,_trackSrl:false,
-  _cutQtyUnit:'PIECES',_manualCutType:mode,_photoSRLReviewRequired:!x.srl,
+  _cutQtyUnit:'PIECES',...(x.close?{_rollCloseRequested:true}:{}),_manualCutType:mode,_photoSRLReviewRequired:!x.srl,
   _estimatedUsedMtr:x.srl?Number(running(x.length,x.height,x.qty,payload.store.find(r=>N(r.srlNo)===N(x.srl)).width,wo).toFixed(6)):null,
   _batchCutId:req.id,_batchCutFingerprint:fingerprint,_batchCutRow:i+1,_batchCutCreatedAt:at,_sopSupervisor:T(req.supervisor),_sopVerifiedAt:req.verified===true&&T(req.supervisor)?at:null
  }));
@@ -105,8 +107,8 @@ function mount(){
   <div><label for="ccgOperator">Default operator</label><input id="ccgOperator" autocomplete="off" placeholder="Enter operator"></div>
  </div>
  <p id="ccgStatus" role="status">Reading Cloud…</p><div id="ccgSummary" hidden></div>
- <div id="ccgEntry" hidden><h3>B &nbsp; CUTTING REGISTER</h3><small>Type a short SRL number (e.g. 299) or the full SRL. Actual sizes and part quantities remain manual.</small>
- <div class="ccgScroll"><table aria-label="New cutting entries"><thead><tr><th>Line</th><th>Part / Operation</th><th>SRL / Roll No.</th><th>Roll W (in)</th><th>Target L × W (in)</th><th>Actual L × W (in)</th><th>Cut Pcs</th><th>Used Mtr</th><th>Cut By / Remark</th><th></th></tr></thead><tbody id="ccgRows"></tbody></table></div>
+ <div id="ccgEntry" hidden><h3>B &nbsp; CUTTING REGISTER</h3><small>Type a short SRL number (e.g. 299) or the full SRL. Tick Roll CLOSE only on the last line if physically empty. Actual MTR must be verified before stock closes.</small>
+ <div class="ccgScroll"><table aria-label="New cutting entries"><thead><tr><th>Line</th><th>Part / Operation</th><th>SRL / Roll No.</th><th>Roll W (in)</th><th>Target L × W (in)</th><th>Actual L × W (in)</th><th>Cut Pcs</th><th>Used Mtr</th><th>Roll CLOSE ✓</th><th>Cut By / Remark</th><th></th></tr></thead><tbody id="ccgRows"></tbody></table></div>
  <datalist id="ccgParts"></datalist><datalist id="ccgRolls"></datalist>
  <div class="ccgBetween"><button type="button" class="btn btn-sm" id="ccgAdd">+ Add Row</button><strong id="ccgTotal" aria-live="polite"></strong></div>
  <p>No SRL? Save the cutting details. Stock will stay on hold.</p>
@@ -163,10 +165,10 @@ function mount(){
   const sorted=all.slice().sort((a,b)=>T(b.date).localeCompare(T(a.date)));
   const fmtPair=(l,w)=>l!==''&&l!=null&&w!==''&&w!=null?l+' × '+w:'—';
   history.innerHTML='<h3>'+esc(key)+(order?.party?' · '+esc(order.party):'')+'</h3><p>'+sorted.length+' saved entries. Part quantities are not finished bags.</p>'+
-   (sorted.length?'<div class="ccgScroll"><table aria-label="Saved cutting entries"><thead><tr><th>Date</th><th>Employee</th><th>Part</th><th>Target L × W</th><th>Actual L × W</th><th>Qty</th><th>SRL</th><th>Stock / note</th></tr></thead><tbody>'+sorted.map(r=>{
+   (sorted.length?'<div class="ccgScroll"><table aria-label="Saved cutting entries"><thead><tr><th>Date</th><th>Employee</th><th>Part</th><th>Target L × W</th><th>Actual L × W</th><th>Qty</th><th>SRL</th><th>Roll CLOSE</th><th>Stock / note</th></tr></thead><tbody>'+sorted.map(r=>{
     const part=T(r._redPenPart||r._photoPart||r.part||T(r.sizeLine).split('|')[0]), expected=target.get(partKey(part));
     const actual=fmtPair(r.length,r.height),msg=r._redPenPendingStock?'Meter pending':r._stockDeductedAt?'Verified '+T(r._redPenUsedMtr)+' m':'See record';
-    return '<tr><td>'+esc(r.date||'—')+'</td><td>'+esc(r.cuttingBy||'—')+'</td><td>'+esc(part||'—')+'</td><td>'+esc(expected||'—')+'</td><td>'+esc(actual)+'</td><td>'+esc(r.cutQty??'—')+'</td><td>'+esc(r.srlNo||'—')+'</td><td>'+esc(msg)+(r.remark?'<details><summary>Note</summary>'+esc(r.remark)+'</details>':'')+'</td></tr>';
+    return '<tr><td>'+esc(r.date||'—')+'</td><td>'+esc(r.cuttingBy||'—')+'</td><td>'+esc(part||'—')+'</td><td>'+esc(expected||'—')+'</td><td>'+esc(actual)+'</td><td>'+esc(r.cutQty??'—')+'</td><td>'+esc(r.srlNo||'—')+'</td><td>'+esc(r._rollCloseV1?'CLOSED · Short '+Number(r._rollCloseV1.shortageMtr||0).toFixed(2)+' m':r._rollCloseRequested?'Close marked · meter verify':'—')+'</td><td>'+esc(msg)+(r.remark?'<details><summary>Note</summary>'+esc(r.remark)+'</details>':'')+'</td></tr>';
    }).join('')+'</tbody></table></div>':'<p>No saved cutting entries yet.</p>');
   const names=new Set([...(window.CFM_TARGET_SIZES?.partsFor(order)||[]),...A(order?.cuttingTargetSizes).map(x=>x.part)]);
   const parts=[...new Map([...names].filter(Boolean).map(x=>[partKey(x),x])).values()];
@@ -185,8 +187,8 @@ function mount(){
    snap=s;renderRefs();work.value=queued||current;queued='';closePicker();displayWO();status.textContent='Live Cloud · saved entries are read-only in this grid.';
   }catch(_){if(id===loadId)status.textContent='Could not read Cloud. Refresh before relying on the history.';}
  }
- function fields(tr){return {date:$('ccgDate').value,operator:T(tr.querySelector('[data-k=operator]').value)||$('ccgOperator').value,layer:'1',...Object.fromEntries([...tr.querySelectorAll('[data-k]:not([data-k=operator])')].map(x=>[x.dataset.k,x.value]))};}
- function isFilled(tr){return ['qty','length','width','srl','note'].some(k=>T(tr.querySelector('[data-k="'+k+'"]')?.value));}
+ function fields(tr){return {date:$('ccgDate').value,operator:T(tr.querySelector('[data-k=operator]').value)||$('ccgOperator').value,layer:'1',...Object.fromEntries([...tr.querySelectorAll('[data-k]:not([data-k=operator])')].map(x=>[x.dataset.k,x.type==='checkbox'?x.checked:x.value]))};}
+ function isFilled(tr){return tr.querySelector('[data-k=close]')?.checked||['qty','length','width','srl','note'].some(k=>T(tr.querySelector('[data-k="'+k+'"]')?.value));}
  function updatePreview(){
   const wo=A(snap?.payload.pending).find(r=>N(r.workNo)===current),map=targetMap(wo);
   let total=0,missing=0,shown=0;
@@ -216,7 +218,7 @@ function mount(){
   if(!snap||!current||busy||pending||body.children.length>=40)return;
   const tr=document.createElement('tr');
   const inp=(k,label,attrs='')=>'<input data-k="'+k+'" aria-label="'+label+'" '+attrs+'>';
-  tr.innerHTML='<td data-line></td><td>'+inp('part','Part / Operation','list="ccgParts"')+'</td><td>'+inp('srl','Short or full SRL','list="ccgRolls" placeholder="Enter SRL no." autocomplete="off"')+'<small class="ccgRollMeta" data-roll-meta aria-live="polite"></small></td><td class="ccgDerived" data-width>—</td><td data-target>—</td><td><div class="ccgDims">'+inp('length','Actual length in inches','inputmode="decimal" placeholder="L"')+' × '+inp('width','Actual width in inches','inputmode="decimal" placeholder="W"')+'</div></td><td>'+inp('qty','Cut pieces','inputmode="numeric"')+'</td><td class="ccgDerived" data-meter>—</td><td>'+inp('operator','Cut by','placeholder="Default operator"')+inp('note','Remark','placeholder="Remark"')+'</td><td><button type="button" class="btn btn-sm" data-remove-cut-row aria-label="Remove cutting row">×</button></td>';
+  tr.innerHTML='<td data-line></td><td>'+inp('part','Part / Operation','list="ccgParts"')+'</td><td>'+inp('srl','Short or full SRL','list="ccgRolls" placeholder="Enter SRL no." autocomplete="off"')+'<small class="ccgRollMeta" data-roll-meta aria-live="polite"></small></td><td class="ccgDerived" data-width>—</td><td data-target>—</td><td><div class="ccgDims">'+inp('length','Actual length in inches','inputmode="decimal" placeholder="L"')+' × '+inp('width','Actual width in inches','inputmode="decimal" placeholder="W"')+'</div></td><td>'+inp('qty','Cut pieces','inputmode="numeric"')+'</td><td class="ccgDerived" data-meter>—</td><td><input type="checkbox" data-k="close" aria-label="Roll physically empty after this line" title="Tick only the last cutting line if physically empty"></td><td>'+inp('operator','Cut by','placeholder="Default operator"')+inp('note','Remark','placeholder="Remark"')+'</td><td><button type="button" class="btn btn-sm" data-remove-cut-row aria-label="Remove cutting row">×</button></td>';
   body.append(tr);tr.querySelector('[data-k=part]').value=part;verify.checked=false;updatePreview();
  }
  body.addEventListener('input',()=>{if(!pending&&!busy){updatePreview();verify.checked=false;}});

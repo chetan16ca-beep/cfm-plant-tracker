@@ -61,3 +61,5 @@ label{display:inline-flex;gap:6px;align-items:center}
  .sheet.cut03:last-child{break-after:auto;page-break-after:auto}
  .cut03 tr{break-inside:avoid}
 }
+
+.cut03 .close-mark{text-align:center}.cut03 .roll-close-box{display:inline-block;width:3mm;height:3mm;border:0.25mm solid #8b211b;vertical-align:middle}

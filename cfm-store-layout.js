@@ -396,11 +396,12 @@ function registerRows(payload){
   const historicUsed=S(r.excelLiveBalanceMtr)!==''&&S(r.openingMtr)!==''&&Number(r.openingMtr)>Number(r.excelLiveBalanceMtr)+0.001;
   const unused=['Open','Low'].includes(status)&&used===0&&!historicUsed&&!usedSerials.has(norm(d.serial));
   return {...d,status,unused,reason:d.status,party:S(r.party||r.supplier||r.vendor),used,
-    shortage:used===null?null:Math.max(0,used-physicalStockBaseline(r)),
+    shortage:r._rollCloseV1&&Number.isFinite(Number(r._rollCloseV1.shortageMtr))?Number(r._rollCloseV1.shortageMtr):used===null?null:Math.max(0,used-physicalStockBaseline(r)),
+    rollClose:r._rollCloseV1||null,
     openDate:registerDate(r.entryDate||r.openingDate),closeDate:status==='Closed'?(closeDate||(validArchiveClose?old.closeDate:'')):'',
     planningCode:clothRateLabelCode(r),clothCode:S(r.quality||d.cloth),efpplCode:S(r.efpplCode||r.clothRateCode),description:S(r.description),
     openWork:S(r.openWorkNo||r.openingWorkNo||r.assignedWorkNo||old?.openWork||firstCut.get(norm(d.serial))?.wo),
-    closeWork:status==='Closed'?S(r.closeWorkNo||r.closingWorkNo||(validArchiveClose?old.closeWork:'')):'',
+    closeWork:status==='Closed'?S(r._rollCloseV1?.workNo||r.closeWorkNo||r.closingWorkNo||(validArchiveClose?old.closeWork:'')):'',
     manual:Array.isArray(r._stockManualLedger)?r._stockManualLedger:[]};
  });
 }
@@ -410,6 +411,7 @@ function stockAdjustment(payload,srl,delta,reason,id,at,by){
  const matches=payload.store.filter(r=>norm(r?.srlNo)===norm(srl));
  if(matches.length!==1)throw Error('SRL missing or duplicated. No stock changed.');
  const r=matches[0],log=Array.isArray(r._stockManualLedger)?r._stockManualLedger:[];
+ if(r._rollCloseV1)throw Error('Audited roll closure: verify a correction before adjusting.');
  const existing=log.find(a=>a.id===id);
  if(existing)return existing;
  const kind=r._physicalReconStatus;
@@ -731,13 +733,13 @@ function openFullStockRegister(){
    return '<tr data-status="'+r.status.toLowerCase()+'"><td><strong>'+esc(r.serial)+'</strong>'+tag+action+'</td>'+
     cell(date(r.openDate))+cell(r.clothCode)+cell(r.efpplCode)+cell(r.description)+cell(r.width)+
     '<td><b>'+fm(r.qty)+'</b>'+(r.badge==='estimate'?'<small>Estimated</small>':'')+caution+'</td>'+
-    cell(r.shortage==null?'—':fm(r.shortage))+cell(r.openWork)+cell(r.closeWork)+cell(date(r.closeDate))+'</tr>';
+    '<td>'+esc(r.shortage==null?'—':fm(r.shortage))+(r.rollClose?'<small>Verified close shortage</small>':'')+'</td>'+cell(r.openWork)+cell(r.closeWork)+cell(date(r.closeDate))+'</tr>';
   }).join('');
  }
  function counts(rows=data){
   const open=rows.filter(r=>r.status==='Open'||r.status==='Low'),low=open.filter(r=>r.status==='Low');
   const close=rows.filter(r=>r.status==='Closed').length, verify=rows.filter(r=>r.status==='Verify').length, unused=rows.filter(r=>r.unused).length;
-  return 'Open '+open.length+'  |  Closed '+close+'  |  Low '+low.length+' (of Open)  |  Unused '+unused+' (of Open)  |  Verify '+verify+'  |  Available '+fm(open.reduce((a,r)=>a+r.qty,0))+' m';
+  return 'Open '+open.length+'  |  Closed '+close+'  |  Low '+low.length+' (of Open)  |  Unused '+unused+' (of Open)  |  Verify '+verify+'  |  Available '+fm(open.reduce((a,r)=>a+r.qty,0))+' m  |  Verified close shortage '+fm(rows.reduce((a,r)=>a+(r.rollClose?Number(r.rollClose.shortageMtr)||0:0),0))+' m';
  }
  function paint(){
   el('summary').textContent=readAt?counts()+'  •  '+(fresh?'Cloud ':'Last Cloud check ')+readAt:'No Cloud stock loaded';

@@ -175,6 +175,7 @@ window.openPendingForm=function(i=null){
 }
 
 window.openStoreForm=function(i=null){
+  if(i!=null&&state.store[i]?._rollCloseV1){toast('Audited roll closure: verify correction before editing this SRL.');return;}
   const r=i==null?{entryDate:todayISO(),billNo:'',srlNo:'',efpplCode:'',quality:'',process:'STANDARD',description:'',width:'',openingMtr:'',rack:'',rollNo:'',issueDate:'',closeDate:'',verifiedBy:'STORE ENTRY',status:'READY',supplier:'',assignedWorkNo:'',issuedTo:'',physicalMtr:'',storeRemark:''}:clone(state.store[i]);
   const workOptions=[...new Set((state.pending||[]).map(x=>x.workNo).filter(Boolean))];
   const html=field('srlNo','Full SRL No.',r.srlNo)+field('efpplCode','EFPPL Code',r.efpplCode)+field('entryDate','Entry Date',r.entryDate,'date')+field('billNo','Bill No.',r.billNo)+field('quality','Quality / Cloth',r.quality)+field('process','Process',r.process)+field('width','Width',r.width,'number')+field('openingMtr','Opening MTR',r.openingMtr,'number')+field('rollNo','Roll No.',r.rollNo||'')+field('rack','Rack / Location',r.rack)+field('assignedWorkNo','Reserved / Work No.',r.assignedWorkNo||'','text',false,['',...workOptions])+field('issuedTo','Issued To / Worker',r.issuedTo||'')+field('physicalMtr','Physical MTR (Verification)',r.physicalMtr??'','number')+field('issueDate','Issue Date',r.issueDate||'','date')+field('closeDate','Close Date',r.closeDate||'','date')+field('supplier','Supplier / Party',r.supplier)+field('status','Status',r.status,'text',false,['READY','OPEN','RESERVED','CLOSED','ZERO','BLOCKED','HOLD'])+field('verifiedBy','Verified By',r.verifiedBy)+field('description','Description',r.description,'textarea',true)+field('storeRemark','Store / Movement Remark',r.storeRemark||'','textarea',true);
@@ -190,6 +191,7 @@ window.openStoreForm=function(i=null){
 
 function resolveSRL(short){const v=String(short||'').trim();if(!v)return v;if(v.toUpperCase()==='W')return 'W';if(v.includes('/'))return v;const digits=(v.match(/(\d{2,4})$/)||[])[1];if(!digits)return v;const target=digits.padStart(4,'0');const matches=state.store.filter(s=>String(s.srlNo||'').endsWith('/'+target));if(matches.length===1)return matches[0].srlNo;if(matches.length>1)return '__AMBIGUOUS__';return v}
 window.openCuttingForm=function(i=null,preset=null){
+  if(i!=null&&(state.cutting[i]?._rollCloseV1||getStore(state.cutting[i]?.srlNo)?._rollCloseV1)){toast('Audited roll closure: verify correction before editing Cutting.');return;}
   const old=i==null?null:clone(state.cutting[i]);
   const p=preset||null;
   const r=i==null?{date:todayISO(),entryType:'ADDITIONAL CUTTING',workNo:p?.workNo||'',party:p?.party||'',description:p?.description||'',cloth:p?.cloth||'',plannedWidth:p?.width||'',srlNo:'',cutQty:0,length:'',height:'',layer:1,sizeLine:'',remark:'',wastage:false,cuttingBy:''}:clone(state.cutting[i]);
@@ -198,6 +200,7 @@ window.openCuttingForm=function(i=null,preset=null){
   openDialog(i==null?'Add Cutting Entry':`Edit ${r.workNo}`,html,o=>{
     o.srlNo=resolveSRL(o.srlNo);
     if(o.srlNo==='__AMBIGUOUS__'){toast('Same short SRL multiple rolls me mila. Full SRL select/enter karo.');return;}
+    if(getStore(o.srlNo)?._rollCloseV1){toast('Roll physically closed; use a different verified SRL.');return false;}
     ['cutQty','length','height','layer','plannedWidth'].forEach(k=>o[k]=o[k]===''?'':num(o[k]));
     o.layer=o.layer||1;o.wastage=o.wastage==='YES'||normalize(o.srlNo)==='W';if(o.wastage)o.srlNo='W';
     const pending=getPending(o.workNo);if(pending){if(!o.party)o.party=pending.party||'';if(!o.description)o.description=pending.description||'';if(!o.cloth)o.cloth=pending.cloth||'';if(!o.plannedWidth)o.plannedWidth=pending.width||'';}
@@ -618,7 +621,7 @@ window.cfmRenderPhotoStockReconciliation=function(){
   const part=String(r._photoPart||r._redPenPart||String(r.sizeLine||'').split('|')[0]||'PART');
   return '<div style="background:#fff;border:1px solid #d5e6f0;padding:10px 12px;margin:7px 0;border-radius:10px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:9px">'+
    '<div style="font-size:12px;line-height:1.55;min-width:180px;flex:1"><b>'+esc(r.workNo||'')+' • '+esc(r.date||'')+'</b><div>'+esc(String(r.srlNo||'SRL UNKNOWN'))+' • '+esc(part)+' • '+esc(r.length)+' × '+esc(r.height)+' in • '+esc(r.cutQty)+' pieces</div>'+
-   '<div style="color:#7f5937">Before: '+esc(before)+esc(issue)+'</div></div>'+
+   '<div style="color:#7f5937">Before: '+esc(before)+esc(issue)+(r._rollCloseRequested?' • Roll CLOSE marked — verify actual MTR after other lines':'')+'</div></div>'+
    '<button type="button" class="btn btn-primary" onclick="window.cfmOpenPhotoStockDeduction('+x.i+')" style="font-size:12px;padding:9px 11px">Verify &amp; Minus MTR</button></div>'
  }).join('');
 };
@@ -641,12 +644,13 @@ window.cfmOpenPhotoStockDeduction=function(index){
   '<div id="cfmPhotoStockPreview" style="background:#f1f8fc;padding:12px;border:1px solid #c9e0f0;border-radius:8px;font-size:13px;line-height:1.7;margin-bottom:10px">Checking physical SRL…</div>'+
   '<label style="display:block;font-weight:bold;font-size:13px;margin:10px 0">Actual USED MTR on this Cutting line'+
   '<input id="cfmPhotoStockUsed" type="number" min="0.001" step="0.001" placeholder="Enter meter used, NOT pieces" style="width:100%;box-sizing:border-box;padding:11px;border:1px solid #9ab6c9;border-radius:8px;margin-top:5px"/></label>'+
+  '<label style="display:flex;gap:9px;font-size:12px;line-height:1.5;padding:10px 0"><input id="cfmPhotoStockClose" type="checkbox" '+(r._rollCloseRequested===true?'checked':'')+'/>Roll CLOSE: I confirm the physical roll is completely empty after this line. Any unused ERP balance is recorded separately as shortage.</label>'+
   '<label style="display:flex;gap:9px;font-size:12px;line-height:1.5;padding:10px 0"><input id="cfmPhotoStockConfirmed" type="checkbox" style="width:21px;min-width:21px"/>I checked the physical roll SRL, cloth quality, dimensions, actual used meter and balance. Deduct this amount ONCE.</label>'+
   '<div id="cfmPhotoStockValidation" role="alert" style="color:#a33228;font-size:12px;min-height:20px"></div>'+
   '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px"><button type="button" data-act="deduct" class="btn btn-primary">✓ Minus from Physical SRL Stock</button><button type="button" data-act="cancel" class="btn">Cancel</button></div>';
  document.body.append(dialog);
  const ser=dialog.querySelector('#cfmPhotoStockSrl'),used=dialog.querySelector('#cfmPhotoStockUsed'),box=dialog.querySelector('#cfmPhotoStockPreview');
- const error=dialog.querySelector('#cfmPhotoStockValidation'),check=dialog.querySelector('#cfmPhotoStockConfirmed');
+ const error=dialog.querySelector('#cfmPhotoStockValidation'),check=dialog.querySelector('#cfmPhotoStockConfirmed'),closeFlag=dialog.querySelector('#cfmPhotoStockClose');
  function details(){
   const id=resolveSRL(ser.value.trim()),stock=getStore(id);
   if(!stock){box.textContent='⚠️ Exact SRL not found in Physical Store. Check complete SRL before deducting.';return}
@@ -659,10 +663,11 @@ window.cfmOpenPhotoStockDeduction=function(index){
   const actualPreview=Number(used.value);
   if(used.value.trim()&&Number.isFinite(actualPreview)&&actualPreview>0&&before!==null)
     box.textContent+='\nBEFORE '+fmt(before)+' − ENTERED '+fmt(actualPreview)+' = PREVIEW AFTER '+fmt(before-actualPreview)+' MTR'+(actualPreview>before?' • NOT ENOUGH STOCK':'');
+  if(closeFlag.checked&&actualPreview>0&&before!==null&&actualPreview<=before)box.textContent+='\nPHYSICAL CLOSE: shortage '+fmt(before-actualPreview)+' MTR • final balance 0 MTR (not cutting use)';
   box.style.whiteSpace='pre-wrap';
  }
  ser.addEventListener('input',details);
- used.addEventListener('input',details);
+ used.addEventListener('input',details);closeFlag.addEventListener('change',details);
  details();
  const initial=cfmPhotoStockStripEstimate(r,getStore(resolved));
  if(initial&&cfmPhotoStockKnownBalance(getStore(resolved))&&initial.meters<=srlBalance(getStore(resolved))+0.00001){
@@ -701,14 +706,16 @@ window.cfmOpenPhotoStockDeduction=function(index){
   if(!cloudReady||cloudDirty||cloudBusy){error.textContent='Cloud sync not ready. Sync/refresh old ERP before stock deduction.';return}
   const before=srlBalance(stock);
   if(actual>before+0.00001){error.textContent='Only '+fmt(before)+' MTR available; cannot deduct '+actual+' MTR.';return}
-  if(!confirm('Physical stock deduction:\n'+r.workNo+' / '+stock.srlNo+'\nBEFORE '+fmt(before)+' MTR\nUSED '+fmt(actual)+' MTR\nAFTER '+fmt(before-actual)+' MTR\n\nConfirm actual measured usage?'))return;
+  const physicallyClosed=closeFlag.checked;
+  if(physicallyClosed&&typeof window.CFM_ROLL_CLOSE?.close!=='function'){error.textContent='Roll-close module not ready. Refresh ERP first.';return}
+  if(!confirm('Physical stock deduction:\n'+r.workNo+' / '+stock.srlNo+'\nBEFORE '+fmt(before)+' MTR\nUSED '+fmt(actual)+' MTR\n'+(physicallyClosed?'PHYSICALLY EMPTY • SHORTAGE '+fmt(before-actual)+' MTR\nFINAL BALANCE 0 MTR':'AFTER '+fmt(before-actual)+' MTR')+'\n\nConfirm actual measured usage'+(physicallyClosed?' and physical closure':'')+'?'))return;
   button.disabled=true;button.textContent='Saving & syncing…';
   try{
    const meta=await cloudFetchMeta();
    if(num(meta?.version)!==num(cloudVersion))throw Error('Cloud changed on another device. Refresh Cloud and retry.');
    const current=state.cutting[index];
    if(current!==r||current._redPenPendingStock!==true)throw Error('Cutting record changed; refresh to prevent duplicate stock subtraction.');
-   const beforeCopy=clone(current);
+   const beforeCopy=clone(current),storeIndex=state.store.indexOf(stock),stockCopy=physicallyClosed?clone(stock):null;
    const now=new Date().toISOString();
    current.srlNo=stock.srlNo;
    current._photoPaperSrl=current._photoPaperSrl||beforeCopy.srlNo;
@@ -724,14 +731,21 @@ window.cfmOpenPhotoStockDeduction=function(index){
    current._stockDeductedAt=now;
    current._stockDeductedBy=deviceLabel();
    current.remark=(String(current.remark||'')+' | Physical stock meter verified: '+actual+' MTR on '+stock.srlNo).slice(0,1000);
-   const after=srlBalance(stock);
-   if(Math.abs(after-(before-actual))>0.02){state.cutting[index]=beforeCopy;throw Error('Computed stock balance mismatch. No deduction saved.')}
-   try{save();clearTimeout(cloudPushTimer)}catch(e){state.cutting[index]=beforeCopy;throw e}
+   let after=srlBalance(stock),closeEntry=null;
+   try{
+    if(Math.abs(after-(before-actual))>0.02)throw Error('Computed stock balance mismatch. No deduction saved.');
+    if(physicallyClosed){
+     closeEntry=window.CFM_ROLL_CLOSE.close(state,current,stock,before,actual,now,deviceLabel(),{used:physicalStockPostCountUsed,balance:srlBalance});
+     after=srlBalance(stock);if(after!==0)throw Error('Roll closure balance did not reach zero; no deduction saved.');
+     current.remark=(String(current.remark)+' | Closed physically; shortage '+fmt(closeEntry.shortageMtr)+' MTR').slice(0,1000);
+    }
+    save();clearTimeout(cloudPushTimer);
+   }catch(e){state.cutting[index]=beforeCopy;if(stockCopy&&storeIndex>=0)state.store[storeIndex]=stockCopy;throw e}
    const pushed=await cloudPush(true);
    window.cfmRenderPhotoStockReconciliation();
    close();
    const receipt=$('cfmPhotoStockReceipt');
-   const info='SRL '+stock.srlNo+' • '+r.workNo+' • BEFORE '+fmt(before)+' − USED '+fmt(actual)+' = BALANCE '+fmt(after)+' MTR';
+   const info='SRL '+stock.srlNo+' • '+r.workNo+' • BEFORE '+fmt(before)+' − USED '+fmt(actual)+' = BALANCE '+fmt(after)+' MTR'+(closeEntry?' • CLOSED • shortage '+fmt(closeEntry.shortageMtr)+' MTR (not consumption)':'');
    if(receipt){receipt.textContent=(pushed?'✅ Cloud confirmed: ':'⚠️ Saved on device only; Cloud sync not confirmed: ')+info;receipt.style.cssText='padding:10px;border-radius:8px;background:'+(pushed?'#e8faed':'#fff2e0')+';color:'+(pushed?'#155c35':'#8a5320')+';margin-top:10px;font-size:12px;font-weight:bold'}
    if(!pushed)alert('Stock deducted on this device but CLOUD SYNC FAILED. Do not enter the same deduction again. Use Sync Now and verify.');
   }catch(e){
@@ -743,6 +757,7 @@ window.cfmOpenPhotoStockDeduction=function(index){
 };
 
 window.deleteRecord=function(type,i){
+  if(type==='store'&&state.store[i]?._rollCloseV1||type==='cutting'&&(state.cutting[i]?._rollCloseV1||getStore(state.cutting[i]?.srlNo)?._rollCloseV1)){toast('Audited roll closure: correction must be verified before deletion.');return;}
   if(!confirm('Delete this record?'))return;
   if(type==='cutting'){const r=state.cutting[i];if(r?._autoPendingLinked)applyPendingDelta(r.workNo,-num(r.cutQty));}
   state[type].splice(i,1);save();toast('Deleted')

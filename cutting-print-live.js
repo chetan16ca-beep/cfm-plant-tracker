@@ -99,19 +99,19 @@ function registerRows(o,n){
   const part=rows?.[line]?.part??parts[line]??'',size=rows?.[line]?.size??target.get(normal(part))??'';
   return '<tr>'+(line===0?'<th scope="rowgroup" rowspan="5" class="ref bigref">'+ref(n)+'</th>':'')+
    '<td class="line-index">'+(line+1)+'</td><td>'+esc(part)+'</td><td class="hand"></td><td class="hand"></td>'+
-   '<td class="target">'+esc(size)+'</td><td class="hand"></td><td class="hand"></td><td class="hand"></td><td class="hand"></td></tr>';
+   '<td class="target">'+esc(size)+'</td><td class="hand"></td><td class="hand"></td><td class="hand"></td><td class="hand close-mark"><span class="roll-close-box" aria-label="Tick only if roll physically empty"></span></td><td class="hand"></td></tr>';
  }).join('')+'</tbody>';
 }
 const widths=a=>'<colgroup>'+a.map(n=>'<col style="width:'+n+'%">').join('')+'</colgroup>';
 function renderSheet(orders,n,total,date,capacity){
  const summary=['Ref.','WO No.','Company / Product','EFPPL Code','Cloth Code','WO W (in)','Order Qty','Prev. Cut','Today Cut','Balance'];
- const register=['Ref.','Line','Part / Operation','SRL / Roll No.','Roll W (in)','Target Size L × W (in)','Actual Size L × W (in)','Cut Pieces','Used Mtr','Cut By / Remark'];
+ const register=['Ref.','Line','Part / Operation','SRL / Roll No.','Roll W (in)','Target Size L × W (in)','Actual Size L × W (in)','Cut Pieces','Used Mtr','Roll CLOSE ✓','Cut By / Remark'];
  const heads=(a,red=[])=>'<thead><tr>'+a.map((x,i)=>'<th scope="col"'+(red.includes(i)?' class="hand-label"':'')+'>'+esc(x)+'</th>').join('')+'</tr></thead>';
  return '<article class="sheet cut03 '+(capacity===5?'compact':'standard')+'"><div class="cut03-header"><div><p>EAGLE FILTRATION PRODUCT PRIVATE LIMITED</p><h3>DAILY PLANT CUTTING PLAN</h3><p>DESIGN 03 / TARGET VS ACTUAL SIZE</p></div><aside><b>DATE: '+esc(displayDay(date))+'</b><br>SHIFT: __________ <small> • Page '+n+'/'+total+'</small></aside></div>'+
  '<h4>A. WORK ORDER SUMMARY</h4><table class="cut03-summary" aria-label="Work order summary">'+widths([4,9.5,33,12,9,7,6.5,7,6.5,5.5])+heads(summary,[8])+'<tbody>'+orders.map(summaryRow).join('')+'</tbody></table>'+
  '<h4>B. RED-PEN CUTTING REGISTER <small>Use the matching Ref. from the summary</small></h4>'+
- '<table class="cut03-register" aria-label="Red-pen cutting register">'+widths([4.7,4.2,14,14,8,14.5,14.5,8,6.5,11.6])+heads(register,[3,4,6,7,8,9])+orders.map(registerRows).join('')+'</table>'+
- '<div class="sheetfooter"><b>Target:</b> use saved size; if blank, verify the approved measurement before cutting. <b>Actual:</b> record after cutting, in red pen. <b>Balance:</b> order less saved cutting, before today’s handwritten entry.<br>'+
+ '<table class="cut03-register" aria-label="Red-pen cutting register">'+widths([4.5,3.8,12.5,13.6,7.5,13.5,13.5,7,6.5,6.1,11.5])+heads(register,[3,4,6,7,8,9,10])+orders.map(registerRows).join('')+'</table>'+
+ '<div class="sheetfooter"><b>Target:</b> use saved size; if blank, verify the approved measurement before cutting. <b>Actual:</b> record after cutting, in red pen. <b>Roll CLOSE:</b> tick only on the last line if this SRL is physically empty. <b>Balance:</b> order less saved cutting.<br>'+
  'Cloud snapshot '+esc(updated||'—')+'. Handwriting on this sheet does not update ERP or stock.</div></article>';
 }
 function renderPages(){
