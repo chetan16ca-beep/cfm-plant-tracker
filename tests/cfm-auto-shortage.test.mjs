@@ -1,0 +1,11 @@
+import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import vm from 'node:vm';
+const ctx=vm.createContext({});
+for(const f of ['sync/bill-dispatch-ledger.js','sync/pending-balances.js','cfm-auto-shortage.js'])vm.runInContext(fs.readFileSync(new URL('../'+f,import.meta.url),'utf8'),ctx);
+const p=(part,lengthIn,widthIn)=>({part,lengthIn,widthIn});
+const order=(extra={})=>({workNo:'CFM-1',description:'CF Bag 48 Ordinary',orderQty:10,cutQty:5,status:'PENDING',cloth:'938 AS',width:50,cuttingTargetSizes:[p('COL',50,50),p('BOT',50,50),p('FIL',155,25)],...extra});
+const est=(o,n)=>ctx.CFM_AUTO_SHORTAGE.estimate(o,n);
+test('approved CF standard uses 2 collar, 1 bottom, 1 filter and remaining bags',()=>{const e=est(order(),5);assert.equal(e.need,28.9);assert.ok(Math.abs(e.per-5.7785)<0.002)});
+test('reject conflicting, multi-layer, width overflow and missing grade',()=>{for(const x of [{measurementStatus:'VERIFY'},{description2:'Double Layer'},{width:38},{cloth:''},{description:'CF Bag 48 Top L/T'}])assert.ok(est(order(x),5).error)});
+test('exact FBD 19 finger BOM counts components correctly',()=>{const o=order({eagleCode:'EFP-P0453',description:'FBD 19 Finger',width:60,cuttingTargetSizes:[p('DIA',59,45),p('FINGER',25.5,20.25),p('TOPLA',6.5,6.5)]});assert.equal(est(o,1).need,5.62);o.cuttingTargetSizes[1].lengthIn=27;assert.ok(est(o,1).error)});
+test('group demand minus usable stock and 50 m min, never include review roll or different width',()=>{const state={pending:[order()],cutting:[],packingSlips:[]};const stock={readRows:()=>[{cloth:'938AS',width:50,qty:20,included:true,badge:'measured'},{cloth:'938AS',width:50,qty:40,included:true,badge:'review'},{cloth:'938AS',width:60,qty:100,included:true,badge:'measured'}]};const before=JSON.stringify(state),m=ctx.CFM_AUTO_SHORTAGE.build(state,ctx.CFM_PENDING_BALANCES,stock),g=m.rows.find(x=>x.w===50);assert.equal(g.available,20);assert.equal(g.cutGap,8.9);assert.equal(g.buy,58.9);assert.equal(JSON.stringify(state),before)});
+test('unverified cutting does not get a new purchase estimate',()=>{const state={pending:[order()],cutting:[{workNo:'CFM-1',cutQty:5}],packingSlips:[]};const m=ctx.CFM_AUTO_SHORTAGE.build(state,ctx.CFM_PENDING_BALANCES,{readRows:()=>[]});assert.equal(m.details.length,0);assert.equal(m.review.length,1)});

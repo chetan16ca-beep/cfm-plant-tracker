@@ -103,7 +103,7 @@ function mount(el){
  strip.append(card);if(stock)strip.append(stock);nav.before(strip);
  const shortcuts=document.createElement('nav');shortcuts.id='cfmFrontShortcuts';shortcuts.setAttribute('aria-label','Dashboard shortcuts');
  const daily=[
-  ['search','Search'],['refresh','Refresh'],['alertHistory','🔔 Alerts'],['bill','Bill Request'],['challan','Challan'],['cut','Cutting Entry'],['packing','Packing Slip'],['label','Eagle Label'],['print','Print'],['work','Daily Person Work'],['editPersonWork','Manage Person Entries'],['po','PO / Work Order'],['manageWO','Edit / Delete WO'],['manualWO','Manual Work Order'],['pending','Pending Orders'],['store','Stock'],['srltracker','Serial / SRL']
+  ['search','Search'],['refresh','Refresh'],['alertHistory','🔔 Alerts'],['bill','Bill Request'],['challan','Challan'],['cut','Cutting Entry'],['packing','Packing Slip'],['label','Eagle Label'],['print','Fast Print'],['cuttingPrint','Cutting Paper'],['work','Daily Person Work'],['editPersonWork','Manage Person Entries'],['po','PO / Work Order'],['manageWO','Edit / Delete WO'],['manualWO','WO / Auto Size'],['pending','Pending Orders'],['store','Stock'],['srltracker','Serial / SRL']
  ];
  const more=[
   ['productionQC','QC Toolkit'],['dashboard','Dashboard'],['excel','Excel'],['docs','Documents'],['print','Print'],['backup','Backup'],['settings','Settings'],['departments','All Departments'],['orderControl','Order Control Center'],['qtyCheck','Qty Check'],['srlLabel','SRL Label'],['active','Active SRL'],['cleaning','Cleaning SOPs']
@@ -184,6 +184,7 @@ function mount(el){
   if(action==='productionQC'){const qc=window.CFMProductionQC;if(qc?.open)qc.open();else alert.textContent='QC Toolkit is loading. Try again shortly.';return;}
   if(action==='orderControl'){launch('ocOpen');return;}
   if(action==='print'){launch('cfmUnifiedPrintLaunch');return;}
+  if(action==='cuttingPrint'){window.top.location.assign(new URL('./cutting-print-live.html?v=r465',document.baseURI).href);return;}
   if(action==='cleaning'){
    if(typeof window.cfmOpenCleaningSopToday==='function')window.cfmOpenCleaningSopToday();else alert.textContent='Cleaning SOPs are loading. Try again shortly.';
    return;

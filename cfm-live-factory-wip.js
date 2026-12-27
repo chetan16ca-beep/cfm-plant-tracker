@@ -83,7 +83,7 @@ function el(tag,txt){const e=document.createElement(tag);if(txt!=null)e.textCont
 function mount(){
  if(box)return true;
  const anchor=document.getElementById('cfmFrontShortcuts');if(!anchor)return false;
- box=el('section');box.id='cfmLiveFactoryWip';box.style.cssText='margin:10px 0;padding:12px;border:1px solid #d8e3ed;background:white;border-radius:12px;color:#172b40';
+ box=el('section');box.id='cfmLiveFactoryWip';box.style.cssText='margin:8px 12px;padding:12px;border:1px solid #d8e3ed;background:white;border-radius:12px;color:#172b40';
  const h=el('h3','Live Factory WIP');h.style.margin='0 0 4px';
  const sub=el('small','Automatic · No extra entry · Cloud records');sub.style.color='#475569';
  const status=el('div','Checking verified Cloud…');status.id='cfmWipStatus';status.style.cssText='font-size:12px;margin:7px 0';
@@ -91,7 +91,7 @@ function mount(){
  const d=el('details'),s=el('summary','WO-wise balance');d.id='cfmWipDetails';d.style.marginTop='9px';d.append(s);
  const inp=el('input');inp.type='search';inp.placeholder='Search WO / party / product';inp.style.cssText='width:100%;box-sizing:border-box;margin:8px 0;padding:8px;border:1px solid #aabacb;border-radius:6px';inp.oninput=()=>{query=inp.value.toLowerCase().trim();paintRows()};
  const list=el('div');list.id='cfmWipRows';list.style.cssText='overflow:auto;max-height:440px';d.append(inp,list);
- box.append(h,sub,status,grid,d);anchor.after(box);d.ontoggle=()=>{if(d.open)paintRows()};return true;
+ box.append(h,sub,status,grid,d);const front=anchor.closest('#cfmFinalFront'),title=front?.querySelector('.cfmHomeTitle'),strip=front?.querySelector('.cfmDeptFrontStatus');if(title&&strip){title.after(strip,box,anchor);}else anchor.before(box);d.ontoggle=()=>{if(d.open)paintRows()};return true;
 }
 function paintRows(){
  if(!box||!last||!box.querySelector('details').open)return;
@@ -105,7 +105,7 @@ function paintRows(){
 function paint(){
  if(!mount()||!last)return;
  const sum=summarize(last),grid=box.querySelector('#cfmWipGrid');grid.replaceChildren();
- for(const k of stages){const b=el('button');b.type='button';b.style.cssText='text-align:left;padding:8px;border:1px solid #dbe4ed;border-left:4px solid '+shades[k]+';border-radius:8px;background:#f8fafc;color:'+shades[k];const t=el('small',labels[k]),n=el('strong',nf.format(sum[k])+' Nos');n.style.cssText='display:block;font-size:21px';b.append(t,n);b.onclick=()=>{active=active===k?'all':k;box.querySelector('details').open=true;paintRows()};grid.append(b);}
+ for(const k of stages){const b=el('button');b.type='button';b.style.cssText='text-align:left;padding:8px;border:1px solid #dbe4ed;border-left:4px solid '+shades[k]+';border-radius:8px;background:#f8fafc;color:'+shades[k];const t=el('small',labels[k]),n=el('strong',nf.format(sum[k])+(sum[k]===0&&sum.review&&['stitch','pack','ready'].includes(k)?' verified':' Nos'));n.style.cssText='display:block;font-size:21px';b.append(t,n);b.onclick=()=>{active=active===k?'all':k;box.querySelector('details').open=true;paintRows()};grid.append(b);}
  updateStatus();paintRows();
 }
 function updateStatus(){
