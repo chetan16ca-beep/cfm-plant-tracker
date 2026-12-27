@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#183e61"><title>CFM | Live Cutting Register Print</title>
-<link rel="stylesheet" href="./cutting-print-live.css?v=r466"><meta name="cfm-release" content="r466"><link rel="stylesheet" href="./cfm-release-info.css?v=r466"><script defer src="./cfm-release-info.js?v=r466"></script></head><body>
+<link rel="stylesheet" href="./cutting-print-live.css?v=r466"><meta name="cfm-release" content="r467"><link rel="stylesheet" href="./cfm-release-info.css?v=r467"><script defer src="./cfm-release-info.js?v=r467"></script></head><body>
 <header class="toolbar"><h1>CFM Daily Cutting Plan • Design 03</h1><p>A4 landscape • Work Order Summary and Red-Pen Register • Target Size separate from Actual Size</p>
 <div class="controls"><label>Plant Date <input type="date" id="day"></label>
 <button id="reload" type="button">↻ Refresh Orders</button><button id="all" type="button">Select All Pending Cutting</button><button id="none" type="button">Clear Selection</button>
@@ -11,4 +11,4 @@
 <section class="choices"><div class="controlrow"><input id="search" type="search" placeholder="Find Work No, party, PO or product"><label><input id="onlyOpen" type="checkbox" checked> Pending cutting + verify</label></div>
 <p id="count"></p><p class="hint">Only confirmed cutting balances can be selected. Verify held entries separately; do not cut them again.</p><div id="orders"></div></section>
 <section class="preview"><h2>Print Preview</h2><p class="hint">Verify any blank Target Size before cutting. Fill Actual Size in red after cutting. Paper entry does not change ERP.</p><div id="pages"></div></section>
-</main><script src="./sync/bill-dispatch-ledger.js?v=447"></script><script src="./sync/pending-balances.js?v=1"></script><script src="./cfm-cut-target-sizes.js?v=jet-parts-v1"></script><script src="./sync/print-freshness.js?v=r463"></script><script src="./cutting-print-live.js?v=r466"></script></body></html>
+</main><script src="./sync/bill-dispatch-ledger.js?v=447"></script><script src="./sync/pending-balances.js?v=1"></script><script src="./cfm-cut-target-sizes.js?v=jet-parts-v1"></script><script src="./sync/print-freshness.js?v=r463"></script><script src="./cfm-auto-measurement.js?v=r467"></script><script src="./cfm-measurement-recovery.js?v=r467"></script><script src="./cutting-print-live.js?v=r467"></script></body></html>

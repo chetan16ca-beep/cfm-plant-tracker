@@ -16,7 +16,7 @@ button:disabled{opacity:.5;cursor:not-allowed}small{color:#526d81;line-height:1.
 .picGrid img,.picGrid canvas{max-width:100%;width:100%;max-height:420px;object-fit:contain;background:white;border:1px solid #d5e1e9;border-radius:7px}
 .picGrid p{font-size:12px;color:#536a78;margin:6px 0}
 #photoStatus,#syncStatus,#entryStatus{font-size:13px;line-height:1.5}
-.tableWrap{overflow-x:auto}table{width:100%;border-collapse:collapse;min-width:690px}th,td{border:1px solid #d7e3ec;padding:6px;text-align:left}th{background:#e9f2f9;font-size:12px}td input{min-width:80px;padding:8px}td input.serial{min-width:140px}td input.part{min-width:130px}
+.tableWrap{overflow-x:auto}table{width:100%;border-collapse:collapse;min-width:690px}th,td{border:1px solid #d7e3ec;padding:6px;text-align:left}th{background:#e9f2f9;font-size:12px}td input{min-width:80px;padding:8px}td input.serial{min-width:140px}td input[data-field=close]{min-width:0;width:18px;height:18px}td input.part{min-width:130px}
 tr:nth-child(even){background:#f8fbfe}#historyList{padding:0;margin:0;list-style:none}#historyList li{margin:8px 0;padding:10px;border:1px solid #d1e1ed;border-radius:8px}
 #rawText,#jsonPaste{width:100%;min-height:95px;font:12px monospace}
 #photoWorkSelect{font-weight:750;background:#f0f8ff;border:2px solid #2a81bd;font-size:16px}#workDetect{margin:8px 0;font-size:13px;color:#1c4966}#choosePhotoWork{padding:12px;background:#edf6fc;border:1px solid #c1d9ed;border-radius:9px;margin:10px 0}.photo-hint{font-size:13px;color:#4b6070;line-height:1.45}
@@ -42,14 +42,14 @@ tr:nth-child(even){background:#f8fbfe}#historyList{padding:0;margin:0;list-style
 <details><summary>View scanned text (not verified)</summary><textarea id="rawText" readonly placeholder="OCR text will appear here. Handwriting recognition may be inaccurate."></textarea></details>
 <p><small>Photo stays in your browser for this session and is not automatically uploaded to the ERP cloud or ChatGPT. Send the photo in this ChatGPT conversation for my verification.</small></p></section>
 <section class="card"><h2>3. Cutting Entries — Check Before Saving</h2>
-<p><small>Enter <b>actual cut pieces</b>, not completed bags. If OCR cannot read handwritten numbers, you can correct or enter them here. Used MTR is optional and must be independently verified for the Store SRL before stock deduction.</small></p>
-<div class="tableWrap"><table><thead><tr><th>SRL No.</th><th>Part Name</th><th>Length (inch)</th><th>Width (inch)</th><th>Cutting Qty</th><th>Used MTR (verified, optional)</th><th></th></tr></thead><tbody id="redRows"></tbody></table></div>
+<p><small>Enter <b>actual cut pieces</b>, not completed bags. If OCR cannot read handwritten numbers, you can correct or enter them here. Used MTR is optional and must be independently verified for the Store SRL before stock deduction. Tick Roll CLOSE only if the original sheet confirms the roll is physically empty.</small></p>
+<div class="tableWrap"><table><thead><tr><th>SRL No.</th><th>Part Name</th><th>Length (inch)</th><th>Width (inch)</th><th>Cutting Qty</th><th>Used MTR (verified, optional)</th><th>Roll CLOSE ✓</th><th></th></tr></thead><tbody id="redRows"></tbody></table></div>
 <button id="addRow" class="secondary">+ Add Row</button><button id="clearRows" class="secondary">Clear Rows</button>
 <details style="margin:14px 0"><summary>Paste ChatGPT-confirmed cutting JSON to fill rows</summary>
 <p><small>Paste verified cutting JSON to fill the entries. Final checking and Save are still required.</small></p>
 <textarea id="jsonPaste" placeholder='{"workNo":"CFM-680","date":"2026-10-28","rows":[{"srl":"EFPPL03/0300","part":"Body","length":30,"width":20,"qty":2}]}'></textarea>
 <button id="applyJson" class="secondary">Apply Confirmed JSON</button></details>
-<label class="check"><input type="checkbox" id="verified">I checked every entry against the original cutting sheet photo, including Work No., SRL, L × W and Qty.</label>
+<label class="check"><input type="checkbox" id="verified">I checked every entry against the original cutting sheet photo, including Work No., SRL, L × W, Qty, actual measured MTR and any physical roll CLOSE marks.</label>
 <button id="saveReview">✓ Save Checked Cutting Draft (This Device)</button><button id="postLive" class="warningbtn" type="button">☁ Update Main ERP Cutting (Checked Entries)</button><p id="liveStatus" role="status"></p>
 <p id="entryStatus" role="status"></p>
 <p><small><b>Important:</b> Draft Save stays on this device. Only <b>Update Main ERP Cutting</b> posts checked entries to live Cutting after your confirmation. Confirmed Used MTR is required for Stock deduction. Part cutting quantities are NOT finished bag quantities, so Pending Qty stays unchanged.</small></p></section>
@@ -90,7 +90,7 @@ $('photoWorkSelect').onchange=()=>{
  const chosen=$('photoWorkSelect').value;
  if(!chosen){$('workNo').value='';refreshWork();return}
  const old=workNum($('workNo').value);
- const hasTyped=[...$('redRows').querySelectorAll('input')].some(x=>String(x.value||'').trim());
+ const hasTyped=[...$('redRows').querySelectorAll('input')].some(x=>x.type==='checkbox'?x.checked:String(x.value||'').trim());
  if(old&&old!==chosen&&hasTyped&&!confirm('Switch Work Order? Unsaved Cutting rows will be cleared so they cannot be posted to the wrong Work Order.')){
   $('photoWorkSelect').value=old;return;
  }
@@ -105,7 +105,7 @@ $('photoWorkSelect').onchange=()=>{
  // without requiring another manual click. Never overwrite already typed lines.
  if(match&&originalScanCanvas&&!photoScanBusy){
   setTimeout(()=>{
-   const empty=[...$('redRows').querySelectorAll('input')].every(x=>!String(x.value||'').trim());
+   const empty=[...$('redRows').querySelectorAll('input')].every(x=>x.type==='checkbox'?!x.checked:!String(x.value||'').trim());
    if(empty&&!photoScanBusy&&workNum($('workNo').value)===chosen)performOCR(true);
   },200);
  }
@@ -144,11 +144,11 @@ $('loadOrders').onclick=()=>{
 if(window.parent!==window)window.parent.postMessage({kind:'CFM_RED_CUT_REQUEST_ORDERS'},location.origin);
 function row(values={}){
  const tr=document.createElement('tr');
- const fields=[['srl','text','serial'],['part','text','part'],['length','number',''],['width','number',''],['qty','number',''],['usedMtr','number','']];
+ const fields=[['srl','text','serial'],['part','text','part'],['length','number',''],['width','number',''],['qty','number',''],['usedMtr','number',''],['close','checkbox','']];
  for(const [key,type,cls] of fields){
-  const cell=document.createElement('td'),inp=document.createElement('input');inp.type=type;inp.dataset.field=key;inp.className=cls;inp.value=values[key]??'';
+  const cell=document.createElement('td'),inp=document.createElement('input');inp.type=type;inp.dataset.field=key;inp.className=cls;if(type==='checkbox')inp.checked=values[key]===true;else inp.value=values[key]??'';
   if(type==='number'){inp.step=key==='qty'?'1':key==='usedMtr'?'0.001':'0.01';inp.min=key==='usedMtr'?'0':'0.01';inp.inputMode='decimal'}
-  inp.setAttribute('aria-label',key);cell.dataset.label=({srl:'SRL No.',part:'Part',length:'Length (inch)',width:'Width (inch)',qty:'Cut Qty',usedMtr:'Used Meter'})[key]||key;cell.append(inp);tr.append(cell);
+  inp.setAttribute('aria-label',key);cell.dataset.label=({srl:'SRL No.',part:'Part',length:'Length (inch)',width:'Width (inch)',qty:'Cut Qty',usedMtr:'Used Meter',close:'Roll physically empty'})[key]||key;cell.append(inp);tr.append(cell);
  }
  const td=document.createElement('td'),del=document.createElement('button');td.dataset.label='Remove line';del.className='secondary';del.textContent='×';del.type='button';del.title='Remove row';del.onclick=()=>{tr.remove();if(!$('redRows').children.length)row();};td.append(del);tr.append(td);$('redRows').append(tr);updateActionReadiness();
 }
@@ -179,7 +179,7 @@ function updateActionReadiness(){
   !$('verified').checked?'Check each entry against the photo, then tick the verification box.':'';
  }
 }
-$('redRows').addEventListener('input',updateActionReadiness);
+$('redRows').addEventListener('input',()=>{$('verified').checked=false;updateActionReadiness()});
 $('verified').addEventListener('change',updateActionReadiness);
 $('workNo').addEventListener('input',updateActionReadiness);
 $('cutDate').addEventListener('change',updateActionReadiness);
@@ -187,8 +187,8 @@ $('photoWorkSelect').addEventListener('change',updateActionReadiness);
 function getRows(){
  const result=[];
  for(const tr of $('redRows').children){
-  const x={};for(const inp of tr.querySelectorAll('input'))x[inp.dataset.field]=inp.value.trim();
-  if(Object.values(x).every(v=>v===''))continue;
+  const x={};for(const inp of tr.querySelectorAll('input'))x[inp.dataset.field]=inp.type==='checkbox'?inp.checked:inp.value.trim();
+  if(Object.values(x).every(v=>v===''||v===false))continue;
   if(!x.srl||!x.part||!x.length||!x.width||!x.qty)throw Error('Every filled row must have SRL, Part, Length, Width and Qty');
   for(const k of ['length','width','qty']){const n=Number(x[k]);if(!Number.isFinite(n)||n<=0||n>10000)throw Error('Invalid '+k+' in one of the rows');x[k]=n}
   if(!Number.isSafeInteger(x.qty))throw Error('Cutting Qty must be a whole number');
@@ -205,7 +205,7 @@ function applyJSON(){
  const workNo=String(obj.workNo||'').trim().toUpperCase(),date=String(obj.date||'').trim();
  if(!/^CFM[- ]?\d+$/i.test(workNo)||!/^\d{4}-\d{2}-\d{2}$/.test(date))throw Error('Provide valid workNo and date in JSON');
  $('workNo').value=workNo;$('cutDate').value=date;$('redRows').replaceChildren();
- for(const x of obj.rows){row({srl:x.srl??x.srlNo??'',part:x.part??x.partName??'',length:x.length??'',width:x.width??'',qty:x.qty??x.cuttingQty??'',usedMtr:x.usedMtr??''})}
+ for(const x of obj.rows){row({srl:x.srl??x.srlNo??'',part:x.part??x.partName??'',length:x.length??'',width:x.width??'',qty:x.qty??x.cuttingQty??'',usedMtr:x.usedMtr??'',close:x.close===true})}
  $('verified').checked=false;refreshWork();$('entryStatus').textContent='ChatGPT-confirmed JSON loaded for YOUR final verification. Nothing saved yet.';
  }catch(e){alert('Import failed: '+e.message)}
 }
@@ -455,7 +455,7 @@ function showCuttingSuggestions(rows,source){
   updateActionReadiness();
   return;
  }
- const alreadyEdited=[...$('redRows').querySelectorAll('input')].some(i=>String(i.value||'').trim());
+ const alreadyEdited=[...$('redRows').querySelectorAll('input')].some(i=>i.type==='checkbox'?i.checked:String(i.value||'').trim());
  if(alreadyEdited){
   $('photoStatus').textContent=source+': '+rows.length+' OCR suggestions available, but your existing edits were kept. Clear Rows first to re-scan.';
   return;
@@ -607,7 +607,7 @@ $('postLive').onclick=()=>{
   const withMeters=rows.filter(r=>r.usedMtr!==''&&r.usedMtr>0).length;
   const notice='POST '+rows.length+' VERIFIED PHOTO PART CUTS to LIVE Cutting for '+workNo+'?\n'
    +(withMeters?withMeters+' rows with confirmed meters will deduct Stock.\n':'NO Stock meters will be deducted.\n')
-   +'Pending bag Qty will NOT change. Continue?';
+   +(rows.some(r=>r.close===true)?'Marked CLOSE rows will close only with verified actual MTR; shortage remains separate.\n':'')+'Pending bag Qty will NOT change. Continue?';
   if(!confirm(notice))return;
   const identity=JSON.stringify({workNo,date,rows,photoName});
   if(!drafts.some(d=>d.identity===identity)){

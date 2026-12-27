@@ -5,7 +5,7 @@ const el=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const digits=s=>Number(String(s||'').match(/(\d+)$/)?.[1]||0);
 const normal=s=>String(s??'').trim().toUpperCase();
-const all=[];const selected=new Set();const eligible=new Map();let loading=false,updated='',revision=null;
+const all=[];const selected=new Set();const eligible=new Map(),recoveredSizes=new Map();let loading=false,updated='',revision=null;
 const dateFormat=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'});
 const dateToday=()=>dateFormat.format(new Date());
 const requestedDate=new URLSearchParams(location.search).get('date')||'';
@@ -89,12 +89,13 @@ function summaryRow(o,n){
  const item=txt(o.description)||txt(o.description2),po=txt(o.poNo)||txt(o.customerPoNo);
  const efppl=txt(o.efpplCode)||(/^EFPPL(?:\b|[- ])/i.test(txt(o.itemCode))?txt(o.itemCode):'');
  const pair=[txt(o.party),item].filter(Boolean).join(' / ')||'—';
- return '<tr><th scope="row" class="ref">'+ref(n)+'</th><td class="wo">'+cell(o.workNo)+'</td><td class="work-product"><span class="wrap-wo" title="'+esc(pair+(po?' | PO '+po:''))+'">'+esc(pair)+(po?'<small>PO: '+esc(po)+'</small>':'')+'</span></td>'+
+ return '<tr><th scope="row" class="ref">'+ref(n)+'</th><td class="wo">'+cell(o.workNo)+'</td><td class="work-product"><span class="wrap-wo" title="'+esc(pair+(po?' | PO '+po:''))+'">'+esc(pair)+(po?'<small>PO: '+esc(po)+'</small>':'')+(recoveredSizes.has(o)?'<small>Approved size ref: '+esc(recoveredSizes.get(o).source)+'</small>':'')+'</span></td>'+
  '<td>'+cell(efppl)+'</td><td>'+cell(o.clothCode||o.cloth)+'</td><td>'+cell(o.width)+'</td><td>'+(q===null?'—':esc(fmt(q)))+'</td>'+
  '<td>'+(prior===null?'—':esc(fmt(prior)))+'</td><td class="hand"><span class="write-line"></span></td><td>'+esc(balance)+'</td></tr>';
 }
 function registerRows(o,n){
- const parts=productParts(o),target=savedTargetSizes(o),rows=window.CFM_TARGET_SIZES?.joinForPrint(o,parts,target);
+ const recovered=recoveredSizes.get(o),design=recovered?{...o,cuttingTargetSizes:recovered.rows}:o;
+ const parts=productParts(design),target=savedTargetSizes(design),rows=window.CFM_TARGET_SIZES?.joinForPrint(design,parts,target);
  return '<tbody class="cut-lines" aria-label="Work Order '+esc(o.workNo||ref(n))+'">'+Array.from({length:5},(_,line)=>{
   const part=rows?.[line]?.part??parts[line]??'',size=rows?.[line]?.size??target.get(normal(part))??'';
   return '<tr>'+(line===0?'<th scope="rowgroup" rowspan="5" class="ref bigref">'+ref(n)+'</th>':'')+
@@ -135,6 +136,8 @@ async function load(){
   all.splice(0,all.length,...assessed.keys());
   eligible.clear();
   for(const [w,result] of assessed)eligible.set(w,result);
+  recoveredSizes.clear();const recovery=window.CFM_MEASUREMENT_RECOVERY;
+  if(recovery){const dir=recovery.directory(row.pending);for(const [w,b] of assessed){if(!b.cutOpen||Number(w.cutQty)!==0)continue;const r=recovery.recover(w,row.pending,dir);if(r.kind==='recovered')recoveredSizes.set(w,r);}}
   const existing=new Set(all.filter(openOrder).map(x=>x.workNo));for(const x of Array.from(selected))if(!existing.has(x))selected.delete(x);
   revision={version:row.version,updated_at:row.updated_at};
   updated=row.updated_at?new Date(row.updated_at).toLocaleString('en-IN'):'unknown';
@@ -143,7 +146,7 @@ async function load(){
   renderChoices();renderPages();return true;
  }catch(e){
   status('Cloud refresh failed: '+(e?.message||e)+'. Do not print old orders until connection works.',true);
-  revision=null;all.length=0;selected.clear();eligible.clear();renderChoices();renderPages();
+  revision=null;all.length=0;selected.clear();eligible.clear();recoveredSizes.clear();renderChoices();renderPages();
  }finally{loading=false;el('reload').disabled=false}
 }
 el('reload').onclick=load;

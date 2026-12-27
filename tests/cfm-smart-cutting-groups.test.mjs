@@ -1,0 +1,4 @@
+import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import vm from 'node:vm';
+const ctx=vm.createContext({});
+for(const f of ['sync/bill-dispatch-ledger.js','sync/pending-balances.js','cfm-dashboard-automation-layout.js'])vm.runInContext(fs.readFileSync(new URL('../'+f,import.meta.url),'utf8'),ctx);
+test('group only verified pending cutting by exact grade and width, preserve each WO and unknown groups',()=>{const order=(workNo,cloth,width)=>({workNo,cloth,width,orderQty:5,cutQty:2,status:'PENDING'}),p={pending:[order('CFM-1','938 AS',50),order('CFM-2','938AS',50),order('CFM-3','938 AS',60),order('CFM-4','',50),order('CFM-5','938 ANT',50)],packingSlips:[],cutting:[]};const before=JSON.stringify(p),r=ctx.CFM_SMART_CUTTING_GROUPS.groups(p);assert.equal(r.rows[0].qty,6);assert.equal(r.rows[0].orders.length,2);assert.equal(r.rows.length,3);assert.equal(r.unknown.length,1);assert.equal(JSON.stringify(p),before)});

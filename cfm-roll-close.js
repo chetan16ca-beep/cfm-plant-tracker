@@ -20,7 +20,7 @@ function close(payload,cut,stock,before,actual,at,by,methods){
  const raw=Q(stock[baselineKey]??stock.openingMtr),used=methods.used(stock,payload),remaining=methods.balance(stock,payload);
  if(!Number.isFinite(raw)||!Number.isFinite(used)||!Number.isFinite(remaining)||Math.abs((raw-used)-(before-actual))>1e-5||Math.abs(remaining-(before-actual))>1e-5)throw Error('Stock balance changed; verify before closing');
  const shortage=Math.max(0,before-actual),log=Array.isArray(stock._stockManualLedger)?stock._stockManualLedger:[];
- const id='ROLL-CLOSE-'+String(cut._batchCutId||cut._redPenFingerprint||at)+'-'+String(cut._batchCutRow||cut.workNo||'');
+ const id='ROLL-CLOSE-'+String(cut._batchCutId||cut._redPenFingerprint||at)+'-'+String(cut._batchCutRow||cut._redPenRow||cut.workNo||'');
  if(log.some(x=>x.id===id)||log.some(x=>x.kind==='ROLL_SHORTAGE'&&x.after===0))throw Error('SRL already has a verified roll closure');
  const entry={id,kind:'ROLL_SHORTAGE',at,by,delta:-shortage,reason:'Verified physically empty roll after '+String(cut.workNo||'Cutting'),before:shortage,after:0,cuttingDate:date,workNo:String(cut.workNo||''),expectedBeforeMtr:before,actualUsedMtr:actual,shortageMtr:shortage};
  const next={...stock,[baselineKey]:used,status:'CLOSED',closeDate:date,_autoClosed:true,_stockManualOriginalBaselineMtr:stock._stockManualOriginalBaselineMtr??raw,_stockManualLedger:[...log,entry],_rollCloseV1:entry,updatedAt:at,updatedBy:by};

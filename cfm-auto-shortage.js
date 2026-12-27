@@ -30,7 +30,7 @@ function estimate(o,remaining){
  return {need:roundUp(per*remaining),per,quality:q,cloth:T(o.cloth||o.quality),width:w,source};
 }
 function build(payload,balances=root.CFM_PENDING_BALANCES,stockRoot=root.CFM_LIVE_STOCK_DASH){
- const orderBalances=balances.assess(payload),stock=stockRoot.readRows(payload),groups=new Map(),review=[],details=[];
+ const orderBalances=(root.CFM_VERIFIED_AUTO_DATA?.balances(payload)||balances.assess(payload)),stock=(root.CFM_VERIFIED_AUTO_DATA?.stock(payload)||stockRoot.readRows(payload)),groups=new Map(),review=[],details=[],recovery=root.CFM_MEASUREMENT_RECOVERY,approved=recovery?.directory(payload.pending);
  const make=(q,w,label)=>{const key=q+'|'+w;if(!groups.has(key))groups.set(key,{q,w,label,available:0,estimated:0,need:0,wo:[],hold:0,unknown:0});return groups.get(key)};
  for(const s of stock){
   const q=quality(s.cloth),w=width(s.width);if(!q||q==='—'||!w)continue;
@@ -46,7 +46,8 @@ function build(payload,balances=root.CFM_PENDING_BALANCES,stockRoot=root.CFM_LIV
   if(b.cutReview||!Number.isSafeInteger(remaining)||remaining<1){
    review.push({wo:T(o.workNo),party:T(o.party),product:T(o.description),reason:b.cutReview||'Pending cutting not confirmed'});if(q&&w)make(q,w,T(o.cloth||o.quality)).unknown++;continue;
   }
-  const calc=estimate(o,remaining);
+  const r=recovery?.recover(o,payload.pending,approved),use=r?.kind==='recovered'?{...o,cuttingTargetSizes:r.rows,measurementStatus:'READY'}:o;
+  const calc=estimate(use,remaining);if(!calc.error&&r?.kind==='recovered')calc.source+=' · approved '+r.source;
   if(calc.error){review.push({wo:T(o.workNo),party:T(o.party),product:T(o.description),reason:calc.error});if(q&&w)make(q,w,T(o.cloth||o.quality)).unknown++;continue}
   const g=make(calc.quality,calc.width,calc.cloth);g.need+=calc.need;g.wo.push(T(o.workNo));details.push({wo:T(o.workNo),party:T(o.party),product:T(o.description),remaining,...calc});
  }

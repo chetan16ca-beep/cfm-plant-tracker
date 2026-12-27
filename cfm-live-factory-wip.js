@@ -9,7 +9,7 @@ const full=new Set(['COMPLETE STITCHING (FULL PIECES)','FULL STITCH','FULL STITC
 const removed=new Set(['ARCHIVED','DELETED','CANCELLED','CANCELED','VOID','VOIDED','DRAFT']);
 function build(payload, balances=root.CFM_PENDING_BALANCES){
  if(!Array.isArray(payload?.departmentWork))throw Error('Daily Person Work history unavailable');
- const orders=balances.assess(payload), people=new Map(), ids=new Map(), rows=[], owners=new Map();
+ const orders=(root.CFM_VERIFIED_AUTO_DATA?.balances(payload)||balances.assess(payload)), people=new Map(), ids=new Map(), rows=[], owners=new Map();
  for(const [o] of orders){const k=key(o.workNo);if(owners.has(k))owners.set(k,null);else owners.set(k,o);}
  const get=(k)=>{if(!people.has(k))people.set(k,{stitch:0,pack:0,seen:{},bad:{},notes:[]});return people.get(k)};
  for(const p of payload.departmentWork){
