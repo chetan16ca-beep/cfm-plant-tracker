@@ -139,9 +139,10 @@ function preparePhoto(payload,req,day,at,methods){
  }
  return {next,added,closed,count:added.length,pendingStock:added.filter(r=>r._redPenPendingStock).length,actualMtr:added.reduce((n,r)=>n+(r._redPenUsedMtr||0),0)};
 }
-function orderIdentity(r){return JSON.stringify([work(r.workNo),N(r.party),N(r.poNo),N(r.description),N(r.cloth),N(r.eagleCode),Number(r.width),Number(r.orderQty)])}
+function orderIdentity(r){return JSON.stringify([work(r.workNo),N(r.party),N(r.poNo),N(r.description),N(r.description2),N(r.buyerItemCode),N(r.cloth),N(r.eagleCode),Number(r.width),Number(r.orderQty)])}
 root.CFM_AUTO_ENTRY_INBOX={inspect,duplicateCheck,preparePhoto,orderIdentity};
 if(typeof document==='undefined')return;
+const frameOrigin=new URL(document.baseURI).origin;
 const $=id=>document.getElementById(id),el=(tag,txt)=>{const x=document.createElement(tag);if(txt!=null)x.textContent=txt;return x};
 let card,box,detail,summary,status,payload=null,photoDialog=null,photoFrame=null,viewModel,lastSnapshotAt=0;
 function launch(id){const b=$(id);if(b){b.click();return}status.textContent='Existing ERP screen is still loading; try the normal dashboard shortcut.'}
@@ -154,8 +155,8 @@ function stage(){
  const check=el('button','Check duplicates in Cloud'),close=el('button','Close review');check.type=close.type='button';bar.append(check,close);photoDialog.append(bar);
  const info=el('p','Existing browser OCR reads image suggestions on this device when its OCR library is available. Compare all fields with the original. Enter only actual measured MTR on the sheet; blank MTR saves the Cutting rows on stock hold. The checked Save verifies fresh Cloud and will block duplicates. Pending bag qty is unchanged.');info.style.cssText='font-size:12px;margin:5px 0';photoDialog.append(info);
  const receipt=el('div','Cloud duplicate check: choose a Work Order and read its rows.');receipt.setAttribute('role','status');receipt.style.cssText='font-size:12px;margin:5px 0;background:#edf4fa;padding:7px;color:#1e4359';photoDialog.append(receipt);
- photoFrame=el('iframe');photoFrame.title='Existing cutting photo OCR and review';photoFrame.style.cssText='border:0;width:100%;height:calc(100% - 122px);min-height:300px';photoFrame.src='./cutting-red-review.html?v=r467';photoDialog.append(photoFrame);
- photoFrame.addEventListener('load',()=>{try{const d=photoFrame.contentDocument;const old=d.getElementById('postLive');if(old)old.textContent='☁ Save checked Cutting & actual MTR';const p=d.getElementById('liveStatus');if(p)p.textContent='Cloud save uses verified, actual MTR only. Blank MTR stays held.';const v=d.getElementById('verified');if(v){v.parentElement.replaceChildren(v,d.createTextNode(' I checked Work No., date, SRL, cloth quality / width, part size and Qty against the original. Any entered MTR is ACTUAL physical usage for this line, not a calculation or estimate; I checked the roll balance. Blank MTR stays held.'));v.checked=false;}d.addEventListener('input',e=>{if(e.target!==v&&v?.checked){v.checked=false;v.dispatchEvent(new Event('change',{bubbles:true}));}},true);}catch(_){}});
+ photoFrame=el('iframe');photoFrame.title='Existing cutting photo OCR and review';photoFrame.style.cssText='border:0;width:100%;height:calc(100% - 122px);min-height:300px';photoFrame.src='./cutting-red-review.html?v=r468';photoDialog.append(photoFrame);
+ photoFrame.addEventListener('load',()=>{try{const d=photoFrame.contentDocument;const old=d.getElementById('postLive');if(old)old.textContent='☁ Save checked Cutting & actual MTR';d.getElementById('loadOrders')?.click();const p=d.getElementById('liveStatus');if(p)p.textContent='Cloud save uses verified, actual MTR only. Blank MTR stays held.';const v=d.getElementById('verified');if(v){v.parentElement.replaceChildren(v,d.createTextNode(' I checked Work No., date, SRL, cloth quality / width, part size and Qty against the original. Any entered MTR is ACTUAL physical usage for this line, not a calculation or estimate; I checked the roll balance. Blank MTR stays held.'));v.checked=false;}d.addEventListener('input',e=>{if(e.target!==v&&v?.checked){v.checked=false;v.dispatchEvent(new Event('change',{bubbles:true}));}},true);}catch(_){}});
  check.onclick=()=>{try{
    if(!root.navigator.onLine||!lastSnapshotAt||Date.now()-lastSnapshotAt>120000){receipt.textContent='Cloud snapshot is stale or offline. Return to Dashboard and refresh before relying on duplicate checks.';return}
    const d=photoFrame.contentDocument,rows=[...d.querySelectorAll('#redRows tr')].map(tr=>Object.fromEntries([...tr.querySelectorAll('input[data-field]')].map(i=>[i.dataset.field,i.type==='checkbox'?i.checked:i.value]))).filter(r=>Object.entries(r).some(([k,v])=>k==='close'?v===true:T(v)));
@@ -192,12 +193,12 @@ async function postChecked(req){
  finally{cloudBusy=false;posting=false;try{if(!cloudDirty)void cloudPoll()}catch(_){}}
 }
 root.addEventListener('message',async e=>{
- if(!photoFrame||e.source!==photoFrame.contentWindow||e.origin!==location.origin||!e.data)return;
+ if(!photoFrame||e.source!==photoFrame.contentWindow||e.origin!==frameOrigin||!e.data)return;
  if(e.data.kind==='CFM_RED_CUT_REQUEST_ORDERS'){
   const orders=A(payload?.pending).filter(r=>/^CFM-\d+$/.test(work(r.workNo))).map(r=>({workNo:work(r.workNo),party:r.party,description:r.description,cloth:r.cloth,width:r.width,orderQty:r.orderQty,pendingQty:validNum(r.orderQty)&&T(r.cutQty)!==''&&Number.isFinite(Number(r.cutQty))?Math.max(0,Number(r.orderQty)-Number(r.cutQty)):''}));
-  photoFrame.contentWindow.postMessage(payload?{kind:'CFM_RED_CUT_ORDERS_V1',orders}:{kind:'CFM_RED_CUT_ORDERS_ERROR',message:'Cloud Work Orders not verified yet. Return to dashboard and refresh.'},location.origin);
+  photoFrame.contentWindow.postMessage(payload?{kind:'CFM_RED_CUT_ORDERS_V1',orders}:{kind:'CFM_RED_CUT_ORDERS_ERROR',message:'Cloud Work Orders not verified yet. Return to dashboard and refresh.'},frameOrigin);
  }else if(e.data.kind==='CFM_RED_CUT_POST_VERIFIED_V1'){
-  const reply=result=>photoFrame.contentWindow.postMessage({kind:'CFM_RED_CUT_POST_RESULT_V1',result},location.origin);
+  const reply=result=>photoFrame.contentWindow.postMessage({kind:'CFM_RED_CUT_POST_RESULT_V1',result},frameOrigin);
   try{
    const d=photoFrame.contentDocument,req=e.data.payload,wo=A(payload?.pending).filter(r=>work(r.workNo)===work(req?.workNo));
    if(!photoDialog.open||!d.getElementById('verified')?.checked||!d.getElementById('photo')?.files?.length||wo.length!==1)throw Error('Original checked photo and verified Cloud Work Order required.');
