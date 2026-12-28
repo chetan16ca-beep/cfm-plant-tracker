@@ -53,3 +53,10 @@ test('original A4 preview defaults to fit-width on phone and print remains unsca
  assert.ok(h.includes('zoom:1!important'));
  assert.ok(h.includes('size:A4 landscape'));
 });
+test('unlabelled historical dimensions and quantities appear in upper L x W without guessing a part',()=>{
+ const api=ctx.CFM_CUTTING_COMPLETION_FORM,snap={version:2594,payload:{pending:[],cutting:[{workNo:'CFM-554',party:'REGAL',description:'REGAL - BASKET FILTER BAG DBL',cutQty:15,length:32,height:51,srlNo:'CFM-126',remark:'PDF CUTTING PLAN 11-09-2026'},{workNo:'CFM-554',party:'REGAL',description:'REGAL - BASKET FILTER BAG DBL',cutQty:15,length:16,height:16,srlNo:'CFM-126'},{workNo:'CFM-554',party:'REGAL',description:'REGAL - BASKET FILTER BAG DBL',cutQty:15,length:25,height:25,srlNo:'CFM-126'}]}};
+ const a=api.archive(snap),m=api.archiveModel(snap,a.entries[0].id);
+ assert.equal(m.rows.length,3);assert.ok(m.rows.every(r=>r.field===''&&r.part==='Unlabelled part'));assert.equal(m.hasPlanSource,true);
+ const h=render(m,'https://example.org/'),form=h.split('<table class="form">')[1].split('</table>')[0];
+ assert.ok(form.includes('L × W / other*'));assert.ok(form.includes('32 × 51 *<br>16 × 16 *<br>25 × 25 *'));assert.ok(form.includes('15<br>15<br>15'));assert.ok(form.includes('CFM-126<br>CFM-126<br>CFM-126'));assert.ok(h.includes('No part assigned'));assert.ok(h.includes('Recorded dimensions are not proof of physical production'));
+});
