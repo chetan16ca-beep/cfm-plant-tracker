@@ -35,3 +35,11 @@ test('dashboard folder auto-indexes saved exact orders and isolates unmatched hi
  const verified=a.entries.find(x=>x.exact);assert.equal(api.archiveModel(snap,verified.id).rows.length,2);
  assert.equal(JSON.stringify(snap),before);
 });
+test('clear phone view preserves original A4 print and normalizes only explicit paper-row suffix',()=>{
+ const snap=fixture(),api=ctx.CFM_CUTTING_COMPLETION_FORM;
+ snap.payload.cutting.push({workNo:'CFM-880',party:'Willowood & Co',entryType:'PHOTO CUTTING UPDATE',cutQty:4,length:50,height:50,_redPenPart:'BOT (paper row 2)',srlNo:'EFPPL03/0307'});
+ const m=make(snap,'880');assert.equal(m.rows.at(-1).field,'Bottom');
+ const h=render(m,'https://example.org/','compact');
+ assert.ok(h.includes('data-view="compact"'));assert.ok(h.includes('class="compact-preview"'));assert.ok(h.includes('class="a4-preview"'));assert.ok(h.includes('BOT (paper row 2)'));assert.ok(h.includes('EFPPL03/0307'));assert.ok(h.includes('Actual cutting details · 3 rows'));assert.ok(h.includes('@media print{.compact-preview{display:none!important}.a4-preview{display:block!important'));assert.ok(h.includes('Production Manager Sign'));
+ assert.ok(render(m,'https://example.org/','a4').includes('data-view="a4"'));
+});
