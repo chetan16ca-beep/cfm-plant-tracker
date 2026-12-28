@@ -21,3 +21,17 @@ test('all dates preserve unlabelled part and paginate; invalid data refused',()=
  const snap=fixture();snap.payload.cutting.push(...Array.from({length:11},(_,i)=>({workNo:'CFM-880',party:'Willowood & Co',entryType:'ADDITIONAL CUTTING',date:'2026-12-27',cutQty:1,length:11,height:12,srlNo:'R'+i})));
  const m=make(snap,'880');assert.equal(m.rows.length,13);const h=render(m,'https://example.org/');assert.ok(h.includes('Page 3 of 3'));assert.ok(h.includes('Unlabelled part'));assert.throws(()=>make({version:null,payload:{pending:[],cutting:[]}},'880'));
 });
+test('dashboard folder auto-indexes saved exact orders and isolates unmatched history',()=>{
+ const snap=fixture();snap.payload.cutting.push({workNo:'CFM-123',party:'Historical Customer',description:'Old CF bag',cutQty:1,length:25,height:30,entryType:'ADDITIONAL CUTTING',_redPenPart:'COLL'},{workNo:'CFM-456',party:'Plan only',entryType:'CUTTING PLAN INCOMPLETE',cutQty:1});
+ const before=JSON.stringify(snap),api=ctx.CFM_CUTTING_COMPLETION_FORM,a=api.archive(snap);
+ assert.equal(a.workCount,2);assert.equal(a.entries.length,3);
+ assert.equal(api.archiveFilter(a,'Willowood & Co','880').length,1);
+ assert.equal(api.archiveFilter(a,'','old cf').length,1);
+ assert.equal(api.archiveFilter(a,'','456').length,0);
+ const old=a.entries.find(x=>x.workNo==='CFM-123'),m=api.archiveModel(snap,old.id);
+ assert.equal(m.party,'Historical Customer');assert.equal(m.rows[0].field,'COL');assert.match(m.selected,/VERIFY identity/);
+ const conflict=a.entries.find(x=>x.party==='Other');const cm=api.archiveModel(snap,conflict.id);
+ assert.equal(cm.party,'Other');assert.equal(cm.rows.length,1);assert.equal(cm.orderQty,'');
+ const verified=a.entries.find(x=>x.exact);assert.equal(api.archiveModel(snap,verified.id).rows.length,2);
+ assert.equal(JSON.stringify(snap),before);
+});

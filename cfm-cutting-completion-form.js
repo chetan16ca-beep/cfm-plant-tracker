@@ -6,11 +6,11 @@ const woKey=x=>{const m=N(x).match(/^(?:CFM[- ]?)?(\d+)$/);return m?'CFM-'+Numbe
 const esc=x=>T(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const good=x=>T(x)!==''&&Number.isFinite(Number(x))&&Number(x)>0;
 const fields=['OD','ID','COL','Bottom','L × W','Filter','Finger Nos','Finger Size','Cone','Bottom Dia','Snap Ring','Rope','No. of Hole','Hook','Center Hole Size','Finger Hole Size','Top','Plate Thickness','Grow Size','Cloth'];
-const lookup={'OD':'OD','ID':'ID','COL':'COL','COLLAR':'COL','BOTTOM':'Bottom','BOT':'Bottom','L X W':'L × W','L×W':'L × W','L × W':'L × W','FILTER':'Filter','FIL':'Filter','FILTER BODY':'Filter','DIWAL':'Filter','WALL':'Filter','FINGER NOS':'Finger Nos','FINGER SIZE':'Finger Size','FINGER':'Finger Size','CONE':'Cone','CONICAL':'Cone','BOTTOM DIA':'Bottom Dia','SNAP RING':'Snap Ring','ROPE':'Rope','NO. OF HOLE':'No. of Hole','HOOK':'Hook','CENTER HOLE SIZE':'Center Hole Size','FINGER HOLE SIZE':'Finger Hole Size','TOP':'Top','TOPLA':'Top','PLATE THICKNESS':'Plate Thickness','GROW SIZE':'Grow Size'};
+const lookup={'OD':'OD','ID':'ID','COL':'COL','COLLAR':'COL','COLL':'COL','BOTTOM':'Bottom','BOT':'Bottom','L X W':'L × W','L×W':'L × W','L × W':'L × W','FILTER':'Filter','FIL':'Filter','FILTER BODY':'Filter','DIWAL':'Filter','WALL':'Filter','FINGER NOS':'Finger Nos','FINGER SIZE':'Finger Size','FINGER':'Finger Size','CONE':'Cone','CONICAL':'Cone','BOTTOM DIA':'Bottom Dia','SNAP RING':'Snap Ring','ROPE':'Rope','NO. OF HOLE':'No. of Hole','HOOK':'Hook','CENTER HOLE SIZE':'Center Hole Size','FINGER HOLE SIZE':'Finger Hole Size','TOP':'Top','TOPLA':'Top','PLATE THICKNESS':'Plate Thickness','GROW SIZE':'Grow Size'};
 const rowPart=r=>T(r._redPenPart||r._photoPart||r.part||(T(r.sizeLine).includes('|')?T(r.sizeLine).split('|')[0]:''));
 const dateOnly=x=>/^\d{4}-\d{2}-\d{2}$/.test(T(x))?T(x):'';
 function eligible(r){
- if(!r||r.wastage||r.deleted||r.archived||r._photoPlanOnly||r._cuttingPlanOnly||r._isPlan||/ORDER ONLY|PLAN TRANSCRIPTION|INCOMPLETE PLAN|TRIAL|CANCELLED|DELETED/i.test(T(r.entryType)))return false;
+ if(!r||r.wastage||r.deleted||r.archived||r._photoPlanOnly||r._cuttingPlanOnly||r._isPlan||/ORDER ONLY|PLAN TRANSCRIPTION|CUTTING PLAN INCOMPLETE|INCOMPLETE PLAN|TRIAL|CANCELLED|DELETED/i.test(T(r.entryType)))return false;
  return !!woKey(r.workNo)&&good(r.cutQty??r.qty);
 }
 function make(snapshot,workNo,options={}){
@@ -56,7 +56,35 @@ function render(model,base){
  }
  return '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>CFM Cutting Record '+esc(model.workNo)+'</title><style>'+style+'</style></head><body>'+pages.join('')+'</body></html>';
 }
-root.CFM_CUTTING_COMPLETION_FORM={make,render,eligible};
+// Archive is regenerated from saved Cloud records; no duplicated stock/dispatch writes.
+function archive(snapshot){
+ const p=snapshot?.payload;
+ if(!Number.isSafeInteger(Number(snapshot?.version))||Number(snapshot.version)<=0||!Array.isArray(p?.pending)||!Array.isArray(p?.cutting))throw Error('Verified Cloud snapshot unavailable.');
+ const by=new Map(),groups=new Map();
+ for(const o of p.pending){if(o?.archived||o?.deleted||!woKey(o?.workNo))continue;const k=woKey(o.workNo);if(!by.has(k))by.set(k,[]);by.get(k).push(o)}
+ for(const r of p.cutting){if(!eligible(r))continue;const k=woKey(r.workNo),orders=by.get(k)||[],o=orders.length===1?orders[0]:null;
+  const exact=o&&(!T(r.party)||N(r.party)===N(o.party))&&(!T(r.description)||!T(o.description)||N(r.description)===N(o.description));
+  const party=exact?T(o.party):T(r.party),product=exact?[o.description,o.description2].filter(Boolean).join(' | '):T(r.description);
+  const id=JSON.stringify(exact?[k,'matched']:[k,'history',N(party),N(product),N(r.poNo)]);
+  if(!groups.has(id))groups.set(id,{id,workNo:k,party,product,exact:!!exact,code:exact?T(o.efpplCode||o.itemCode):T(r.itemCode),rows:[],order:exact?o:null});
+  groups.get(id).rows.push(r);
+ }
+ const entries=[...groups.values()].sort((a,b)=>Number(b.workNo.replace('CFM-',''))-Number(a.workNo.replace('CFM-',''))||Number(b.exact)-Number(a.exact)||a.party.localeCompare(b.party));
+ return {entries,parties:[...new Set(entries.map(e=>e.party).filter(Boolean))].sort((a,b)=>a.localeCompare(b)),workCount:new Set(entries.map(e=>e.workNo)).size,version:Number(snapshot.version)};
+}
+function archiveFilter(a,party,q){
+ const needle=N(q),num=needle.match(/^(?:CFM[- ]?)?(\d+)$/);
+ return a.entries.filter(e=>(!party||e.party===party)&&(!needle||(num?e.workNo==='CFM-'+Number(num[1]):N([e.workNo,e.party,e.product,e.code].join(' ')).includes(needle))));
+}
+function archiveModel(snapshot,id){
+ const entry=archive(snapshot).entries.find(e=>e.id===id);if(!entry)throw Error('Cutting record changed. Refresh folder.');
+ if(entry.exact){const m=make(snapshot,entry.workNo);m.selected=entry.rows.some(r=>/VERIFICATION|VERIFY/i.test(T(r.entryType)))?'Saved cutting history - VERIFY flagged rows':'Saved cutting history';return m}
+ // A conflicting or missing order identity must not borrow the current order data.
+ const unique=key=>{const values=[...new Set(entry.rows.map(r=>T(r[key])).filter(Boolean))];return values.length===1?values[0]:''};
+ const o={workNo:entry.workNo,party:entry.party,description:entry.product,poNo:unique('poNo'),itemCode:unique('itemCode'),cloth:unique('cloth'),orderQty:unique('orderQty')};
+ const m=make({version:snapshot.version,payload:{pending:[o],cutting:entry.rows}},entry.workNo);m.pending='';m.selected='Historical cutting record - VERIFY identity';return m;
+}
+root.CFM_CUTTING_COMPLETION_FORM={make,render,eligible,archive,archiveFilter,archiveModel};
 if(typeof document==='undefined')return;
 let dlg,frame,model,docText;
 const el=(n,t)=>{const x=document.createElement(n);if(t)x.textContent=t;return x;};
@@ -72,7 +100,9 @@ function ensure(){
  controls.append(title,print,close);dlg.append(controls,frame);document.body.append(dlg);
 }
 function present(snapshot,wo,opts){
- const next=make(snapshot,wo,opts);const base=new URL('./',document.baseURI).href;ensure();model=next;docText=render(next,base);frame.srcdoc=docText;
+ return showModel(make(snapshot,wo,opts));
+}
+function showModel(next){const base=new URL('./',document.baseURI).href;ensure();model=next;docText=render(next,base);frame.srcdoc=docText;
  if(!dlg.open)dlg.showModal();
  return true;
 }
@@ -82,4 +112,46 @@ async function fromHistory(wo){
  const snap=await cloudFetch();return present(snap,wo);
 }
 root.CFM_CUTTING_COMPLETION_FORM.present=present;root.CFM_CUTTING_COMPLETION_FORM.fromHistory=fromHistory;
+// Dashboard folder: search saved records, filter by company, and open one print-ready document.
+let archiveCard,archiveData,archiveBusy=false,archiveRead=0;
+function mountArchive(){
+ if(archiveCard?.isConnected)return true;
+ const anchor=document.getElementById('cfmFrontShortcuts'); if(!anchor)return false;
+ archiveCard=el('section');archiveCard.id='cfmCuttingPdfFolder';archiveCard.style.cssText='margin:8px 12px;padding:12px;border:1px solid #cddce7;border-radius:12px;background:#fff;color:#172b40';
+ const title=el('h3','📁 Cutting PDF Folder');title.style.margin='0 0 5px';
+ const status=el('p','Open folder to load saved cutting records from Cloud.');status.id='cfmPdfFolderStatus';status.style.fontSize='12px';
+ const details=el('details');details.append(el('summary','Company / Work Order / Product PDFs'));
+ const bar=el('div');bar.style.cssText='display:flex;gap:8px;flex-wrap:wrap;margin:8px 0;align-items:center';
+ const company=el('select');company.id='cfmPdfCompany';company.setAttribute('aria-label','Company dropdown');company.append(new Option('All companies',''));
+ const search=el('input');search.type='search';search.id='cfmPdfSearch';search.placeholder='Work no, company, product, code';search.setAttribute('aria-label','Search work order, company or product');search.style.cssText='flex:1;min-width:140px;max-width:100%';
+ const refresh=el('button','Refresh folder');refresh.type='button';refresh.onclick=loadArchive;
+ const body=el('div');body.id='cfmPdfFolderBody';body.style.cssText='display:grid;gap:6px;max-height:440px;overflow:auto';
+ company.onchange=search.oninput=paintArchive;details.ontoggle=()=>{if(details.open){if(!archiveData||Date.now()-archiveRead>60000)loadArchive();else paintArchive()}};
+ bar.append(company,search,refresh);details.append(bar,body);archiveCard.append(title,status,details);anchor.after(archiveCard);
+ const link=el('button','📁 Cutting PDFs');link.type='button';link.id='cfmPdfFolderShortcut';link.onclick=()=>{details.open=true;archiveCard.scrollIntoView({block:'start'})};anchor.prepend(link);
+ return true;
+}
+async function loadArchive(){
+ if(!mountArchive()||archiveBusy)return;archiveBusy=true;const status=archiveCard.querySelector('#cfmPdfFolderStatus');
+ status.textContent='Checking saved Cloud cutting records…';
+ try{if(!root.navigator.onLine)throw Error('Connect to Cloud to open folder.');
+  const snap=await cloudFetch();archiveData=archive(snap);archiveRead=Date.now();
+  const select=archiveCard.querySelector('#cfmPdfCompany'),prev=select.value;select.replaceChildren(new Option('All companies',''),...archiveData.parties.map(x=>new Option(x,x)));select.value=prev;if(select.selectedIndex<0)select.value='';
+  status.textContent=archiveData.workCount+' work orders · '+archiveData.entries.length+' PDF records · Cloud v'+archiveData.version+' · Saved data, no extra entry';
+  paintArchive();
+ }catch(e){archiveData=null;status.textContent=T(e.message)||'Cloud unavailable';archiveCard.querySelector('#cfmPdfFolderBody').replaceChildren();}finally{archiveBusy=false}
+}
+function paintArchive(){
+ if(!archiveData||!archiveCard?.isConnected)return;
+ const body=archiveCard.querySelector('#cfmPdfFolderBody'),company=archiveCard.querySelector('#cfmPdfCompany').value,q=archiveCard.querySelector('#cfmPdfSearch').value;
+ const hits=archiveFilter(archiveData,company,q);body.replaceChildren(el('small',hits.length+' matching PDF records'));
+ for(const e of hits){
+  const row=el('div');row.style.cssText='display:flex;gap:8px;align-items:center;border-bottom:1px solid #dde5ed;padding:7px 0';
+  const info=el('div');info.style.cssText='flex:1;min-width:0;overflow-wrap:anywhere';info.append(el('strong',e.workNo+' · '+(e.party||'Company VERIFY')),el('div',e.product||'Product VERIFY'),el('small',e.rows.length+' saved cutting rows'+(e.exact?'':' · Historical identity VERIFY')));
+  const b=el('button','Open PDF');b.type='button';b.onclick=async()=>{b.disabled=true;try{if(!root.navigator.onLine)throw Error('Connect to Cloud before opening PDF.');const fresh=await cloudFetch();showModel(archiveModel(fresh,e.id))}catch(err){alert(err.message||'PDF record unavailable. Refresh folder.')}finally{b.disabled=false}};
+  row.append(info,b);body.append(row);
+ }
+}
+root.addEventListener('cfm:pending-balances-updated',()=>{if(archiveCard?.querySelector('details')?.open&&!archiveBusy&&Date.now()-archiveRead>1500)loadArchive()});
+const folderTimer=setInterval(()=>{if(mountArchive())clearInterval(folderTimer)},1000);
 })(typeof window!=='undefined'?window:globalThis);
