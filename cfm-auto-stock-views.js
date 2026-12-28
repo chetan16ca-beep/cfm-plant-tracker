@@ -48,7 +48,7 @@ function build(payload,{stockRoot=root.CFM_LIVE_STOCK_DASH,balances=root.CFM_PEN
    else if(age>=30){health.age30++;health.age30Mtr+=s.qty}
   }else health.verify++;
   const q=quality(s.cloth),w=width(s.width);
-  const closePending=hist.some(x=>x._rollCloseRequested===true&&!x._rollCloseV1);
+  const closePending=hist.some(x=>x._rollCloseRequested===true&&!x._rollCloseV1)||(r._registerCloseNeedsVerification===true&&!r._rollCloseV1&&N(r.status)!=='CLOSED');
   const row={serial:sr,cloth:s.cloth,width:s.width,qty:s.qty,badge:s.badge,stockStatus:s.status,journey,age,ageBasis,lastActualUse:actualDate,receipt,usable:usable&&!closePending,closePending,code:T(s.code),process:T(r.process),rack:T(s.rack),supplier:T(r.supplier||r.party),bill:T(r.billNo)};
   rows.push(row);
   if(row.usable&&q&&q!=='—'&&w){const g=groupKey(q,w);if(!matchGroups.has(g))matchGroups.set(g,[]);matchGroups.get(g).push(row)}
@@ -72,22 +72,53 @@ function build(payload,{stockRoot=root.CFM_LIVE_STOCK_DASH,balances=root.CFM_PEN
   if(!matches.length){unmatched.push({wo:T(o.workNo),cloth:T(o.cloth||o.quality),width:w,reason:!q||!w?'Exact cloth/width missing':'No verified usable exact match'});continue}
   recommendations.push({wo:T(o.workNo),party:T(o.party),cloth:T(o.cloth||o.quality),width:w,remaining:b.cutting,rolls:matches.slice().sort(sortRolls).slice(0,3),count:matches.length});
  }
- return {rows,health,closures,shortageGroups:[...shortageGroups.values()].sort((a,b)=>b.shortage-a.shortage),recommendations,unmatched,asOf};
+ return {rows,health,closures,registerRows:readRegister(payload),shortageGroups:[...shortageGroups.values()].sort((a,b)=>b.shortage-a.shortage),recommendations,unmatched,asOf};
 }
-root.CFM_AUTO_STOCK_VIEWS={build};
+// Notebook observations are read-only. Physical usage is never inferred from paper MTR.
+function readRegister(payload){
+ const seen=new Set(),results=[];
+ for(const p of Array.isArray(payload?.clothRegisterPages)?payload.clothRegisterPages:[]){
+  const id=T(p?.id);if(!id||seen.has(id)||!Array.isArray(p.entries))continue;seen.add(id);
+  for(const e of p.entries){
+   if(!e||!T(e.paperSrl))continue;
+   results.push({page:id,row:T(e.rowNo),recordedAt:T(p.recordedAt),period:[p.fromDate,p.throughDate].filter(Boolean).join(' to '),
+    issue:T(e.issueDate),srl:T(e.paperSrl),matched:T(e.matchedSrl),party:T(e.paperParty),cloth:T(e.paperQuality),
+    width:T(e.paperWidth),mtr:T(e.paperMtr),close:T(e.closeDate),used:T(e.actualUsedMtr),
+    empty:e.emptyConfirmed===true,result:T(e.result)||'REVIEW'});
+  }
+ }
+ return results;
+}
+root.CFM_AUTO_STOCK_VIEWS={build,readRegister};
 if(typeof document==='undefined')return;
 const el=(tag,text)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;return e},fm=v=>Number.isFinite(v)?v.toLocaleString('en-IN',{maximumFractionDigits:2}):'—';
-let box,last,verifiedAt;
+let box,last,verifiedAt,registerDetails,registerSearch,registerBody,registerInfo;
 function mount(){
  if(box)return true;const anchor=document.getElementById('cfmFrontShortcuts');if(!anchor)return false;
  box=el('section');box.id='cfmAutoStockViews';box.style.cssText='margin:8px 12px;padding:10px 12px;border:1px solid #d8e3ed;border-radius:12px;background:white;color:#172b40';
  const h=el('h3','Stock Health & SRL Journey');h.style.margin='0 0 4px';
  const info=el('p','Waiting for verified Cloud stock…');info.id='cfmAutoStockInfo';info.style.cssText='font-size:12px;margin:6px 0';
+ const reg=el('section');reg.id='cfmDailyClothRegister';reg.style.cssText='margin:9px 0;padding:11px;border:1px solid #acccd8;border-radius:10px;background:#f4fafc';
+ const regHead=el('h3','Daily Cloth Register');regHead.style.cssText='margin:0 0 7px;color:#153d5a';
+ const blank=el('a','⬇ Download Blank A4 • 25 entries');blank.href=new URL('./daily-cloth-register.pdf',root.top.location.href).href;blank.download='Eagle_CFM_Daily_Cloth_Register_25_Entries.pdf';blank.target='_blank';blank.rel='noopener';blank.style.cssText='display:inline-block;background:#155575;color:white;text-decoration:none;font-weight:700;padding:9px 12px;border-radius:7px';
+ registerInfo=el('p','Checking saved register pages…');registerInfo.style.cssText='font-size:12px;margin:7px 0';
+ registerDetails=el('details');const rs=el('summary','View saved register entries');registerSearch=el('input');registerSearch.type='search';registerSearch.placeholder='Search SRL, supplier, quality or date';registerSearch.style.cssText='width:100%;margin:8px 0;padding:8px;border:1px solid #abc7d4;border-radius:6px';
+ registerBody=el('div');registerBody.style.cssText='overflow:auto;max-height:420px';
+ registerDetails.append(rs,registerSearch,registerBody);registerDetails.ontoggle=paintRegister;registerSearch.oninput=paintRegister;
+ reg.append(regHead,blank,registerInfo,registerDetails);box.append(reg);
  const d=el('details'),s=el('summary','Rolls · shortage by supplier/bill · ageing · exact roll suggestions');const body=el('div');body.id='cfmAutoStockBody';body.style.cssText='max-height:500px;overflow:auto';d.append(s,body);d.ontoggle=paint;box.append(h,info,d);anchor.before(box);return true;
 }
 function table(headers,rows){const t=el('table');t.style.cssText='min-width:620px;width:100%;border-collapse:collapse;font-size:12px';const h=el('tr');for(const name of headers){const x=el('th',name);x.style.cssText='background:#edf4fa;text-align:left;padding:5px';h.append(x)}t.append(h);for(const row of rows){const tr=el('tr');for(const c of row){const x=el('td',typeof c==='number'?fm(c):c);x.style.cssText='padding:5px;border-bottom:1px solid #e2e8f0';tr.append(x)}t.append(tr)}return t}
+function paintRegister(){
+ if(!registerInfo||!last)return;
+ const rows=last.registerRows||[],n=rows.filter(r=>r.result.startsWith('REVIEW')).length,reported=rows.filter(r=>r.result.includes('CLOSE REPORTED')&&!r.result.startsWith('REVIEW')).length;
+ registerInfo.textContent=rows.length+' saved paper rows · '+n+' review · '+reported+' closure reports pending actual verification. Paper MTR is not consumption.';
+ if(!registerDetails.open)return;
+ const q=N(registerSearch.value),matches=rows.filter(r=>!q||N([r.srl,r.matched,r.party,r.cloth,r.issue,r.close,r.period,r.result].join(' ')).includes(q));
+ registerBody.replaceChildren(matches.length?table(['Row / Period','Issue Date','Paper SRL / matched','Supplier','Quality','Width','Paper MTR','Close Date','Actual used','ERP status'],matches.map(r=>[r.row+' / '+r.period,r.issue||'—',r.srl+(r.matched?' / '+r.matched:''),r.party,r.cloth,r.width,r.mtr,r.close||'—',r.used||'—',r.result])):el('p','No matching saved register entries.'));
+}
 function status(){if(!last||!box)return;const h=last.health;const fresh=navigator.onLine&&Date.now()-verifiedAt<90000;box.querySelector('#cfmAutoStockInfo').textContent=(fresh?'Verified snapshot':'Last verified snapshot')+' · '+fm(h.available)+' MTR available ('+h.open+' SRL; measured '+fm(h.measured)+', estimated '+fm(h.estimated)+') · '+h.verify+' verify · '+h.closed+' zero/closed · '+h.notPhysical+' not physical · '+h.age90+' aged 90+ days';}
-function paint(){if(!mount()||!last)return;status();if(!box.querySelector('details').open)return;
+function paint(){if(!mount()||!last)return;status();paintRegister();if(!box.querySelector('#cfmAutoStockBody')?.parentElement.open)return;
  const b=box.querySelector('#cfmAutoStockBody');b.replaceChildren();const h=last.health;
  b.append(el('p','NEW / no recorded use '+h.new+' · Verified IN USE '+h.inUse+' · Unknown/open '+h.unknownJourney+' · Age 30–59 days '+h.age30+' rolls / '+fm(h.age30Mtr)+' m; 60–89 '+h.age60+' / '+fm(h.age60Mtr)+' m; 90+ '+h.age90+' / '+fm(h.age90Mtr)+' m; unknown '+h.unknownAge+' / '+fm(h.unknownAgeMtr)+' m. Age uses verified dated cutting or receipt with no recorded use; older/uncertain records are not proof of inactivity.'));
  b.append(el('h4','SRL journey'),table(['SRL','Quality / width','Balance m','Journey','Last verified use','Age / basis','Rack'],last.rows.map(r=>[r.serial,r.cloth+' · '+r.width,r.qty===null?'—':r.qty,r.journey+' · '+r.stockStatus+(r.closePending?' · CLOSE pending; not suggested':''),r.lastActualUse||'—',r.age===null?'Unknown':r.age+' d · '+r.ageBasis,r.rack||'—'])));

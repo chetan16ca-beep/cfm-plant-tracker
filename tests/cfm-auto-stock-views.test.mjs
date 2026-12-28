@@ -42,3 +42,13 @@ test('unverified CLOSE marks retain stock balance but exclude roll from recommen
  const x=build({store:[a],cutting:[{...line(a),_redPenPendingStock:true,_rollCloseRequested:true}]},[live(a,100)],[[{workNo:'CFM-100',cloth:'333 AS',width:50},{cutOpen:true,cutting:1}]]);
  assert.equal(x.health.available,100);assert.equal(x.rows[0].closePending,true);assert.equal(x.recommendations.length,0);assert.equal(x.unmatched.length,1);
 });
+test('paper register saved rows preserve conflicting IDs and unknown use without stock mutation',()=>{
+ const p={store:[],cutting:[],clothRegisterPages:[{id:'photo1',fromDate:'2026-12-07',throughDate:'2026-12-28',entries:[{rowNo:1,paperSrl:'E576',paperQuality:'333 UPR',paperMtr:100,result:'ALREADY SAVED',actualUsedMtr:null},{rowNo:2,paperSrl:'E576',paperQuality:'7636',paperMtr:61,result:'REVIEW: conflict',actualUsedMtr:null}]}]};
+ const before=JSON.stringify(p),x=build(p,[]);
+ assert.equal(x.registerRows.length,2);assert.equal(x.registerRows[1].mtr,'61');assert.equal(x.registerRows[1].used,'');assert.equal(x.registerRows[1].result,'REVIEW: conflict');assert.equal(JSON.stringify(p),before);
+});
+test('paper-reported closure with unknown actual usage is excluded from automatic roll recommendation, not deducted',()=>{
+ const a=roll('A',{_registerCloseReportedDate:'2026-12-25',_registerCloseNeedsVerification:true});
+ const x=build({store:[a],cutting:[]},[live(a,100)],[[{workNo:'CFM-100',cloth:'333 AS',width:50},{cutOpen:true,cutting:1}]]);
+ assert.equal(x.health.available,100);assert.equal(x.rows[0].closePending,true);assert.equal(x.recommendations.length,0);
+});
