@@ -43,3 +43,13 @@ test('clear phone view preserves original A4 print and normalizes only explicit 
  assert.ok(h.includes('data-view="compact"'));assert.ok(h.includes('class="compact-preview"'));assert.ok(h.includes('class="a4-preview"'));assert.ok(h.includes('BOT (paper row 2)'));assert.ok(h.includes('EFPPL03/0307'));assert.ok(h.includes('Actual cutting details · 3 rows'));assert.ok(h.includes('@media print{.compact-preview{display:none!important}.a4-preview{display:block!important'));assert.ok(h.includes('Production Manager Sign'));
  assert.ok(render(m,'https://example.org/','a4').includes('data-view="a4"'));
 });
+test('original A4 preview defaults to fit-width on phone and print remains unscaled',()=>{
+ const api=ctx.CFM_CUTTING_COMPLETION_FORM,m=make(fixture(),'880');
+ for(const width of [320,360,390,430,720,1200]){assert.ok(api.fitScale(width)>0);assert.ok(1062*api.fitScale(width)<=width-16+1e-8);assert.ok(api.fitScale(width)<=1)}
+ const h=render(m,'https://example.org/');
+ assert.ok(h.includes('data-view="a4"'));
+ assert.ok(h.includes('width:1062px;max-width:none'));
+ assert.ok(h.includes('zoom:var(--cfm-a4-scale'));
+ assert.ok(h.includes('zoom:1!important'));
+ assert.ok(h.includes('size:A4 landscape'));
+});
