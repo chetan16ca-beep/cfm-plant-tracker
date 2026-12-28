@@ -92,7 +92,7 @@ function readRegister(payload){
 root.CFM_AUTO_STOCK_VIEWS={build,readRegister};
 if(typeof document==='undefined')return;
 const el=(tag,text)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;return e},fm=v=>Number.isFinite(v)?v.toLocaleString('en-IN',{maximumFractionDigits:2}):'—';
-let box,last,verifiedAt,registerDetails,registerSearch,registerBody,registerInfo;
+let box,last,lastPayload,verifiedAt,registerDetails,registerSearch,registerBody,registerInfo;
 function mount(){
  if(box)return true;const anchor=document.getElementById('cfmFrontShortcuts');if(!anchor)return false;
  box=el('section');box.id='cfmAutoStockViews';box.style.cssText='margin:8px 12px;padding:10px 12px;border:1px solid #d8e3ed;border-radius:12px;background:white;color:#172b40';
@@ -100,7 +100,8 @@ function mount(){
  const info=el('p','Waiting for verified Cloud stock…');info.id='cfmAutoStockInfo';info.style.cssText='font-size:12px;margin:6px 0';
  const reg=el('section');reg.id='cfmDailyClothRegister';reg.style.cssText='margin:9px 0;padding:11px;border:1px solid #acccd8;border-radius:10px;background:#f4fafc';
  const regHead=el('h3','Daily Cloth Register');regHead.style.cssText='margin:0 0 7px;color:#153d5a';
- const blank=el('a','⬇ Download Blank A4 • 25 entries');blank.href=new URL('./daily-cloth-register.pdf',root.top.location.href).href;blank.download='Eagle_CFM_Daily_Cloth_Register_25_Entries.pdf';blank.target='_blank';blank.rel='noopener';blank.style.cssText='display:inline-block;background:#155575;color:white;text-decoration:none;font-weight:700;padding:9px 12px;border-radius:7px';
+ const blank=el('a','🖨 Print Blank A4 • 25 entries');blank.href=new URL('./daily-cloth-register-print.html?print=1',root.top.location.href).href;blank.target='_blank';blank.rel='noopener';blank.style.cssText='display:inline-block;background:#155575;color:white;text-decoration:none;font-weight:700;padding:9px 12px;border-radius:7px';
+ const shortcut=el('button','Daily Cloth Register');shortcut.id='cfmDailyClothRegisterShortcut';shortcut.type='button';shortcut.onclick=()=>reg.scrollIntoView({block:'start',behavior:'auto'});anchor.prepend(shortcut);
  registerInfo=el('p','Checking saved register pages…');registerInfo.style.cssText='font-size:12px;margin:7px 0';
  registerDetails=el('details');const rs=el('summary','View saved register entries');registerSearch=el('input');registerSearch.type='search';registerSearch.placeholder='Search SRL, supplier, quality or date';registerSearch.style.cssText='width:100%;margin:8px 0;padding:8px;border:1px solid #abc7d4;border-radius:6px';
  registerBody=el('div');registerBody.style.cssText='overflow:auto;max-height:420px';
@@ -129,7 +130,7 @@ function paint(){if(!mount()||!last)return;status();paintRegister();if(!box.quer
  b.append(table(['WO','Party','Quality / width','Cut pending Nos','Suggested SRLs / available m'],last.recommendations.map(r=>[r.wo,r.party,r.cloth+' · '+r.width,r.remaining,r.rolls.map(s=>s.serial+' '+fm(s.qty)+' m ('+[s.badge,s.code,s.process].filter(Boolean).join(' · ')+')').join(' · ')+(r.count>3?' +'+(r.count-3)+' more':'')])));
  if(last.unmatched.length)b.append(el('h4','Unmatched WOs'),table(['WO','Quality','Width','Reason'],last.unmatched.map(r=>[r.wo,r.cloth||'—',r.width||'—',r.reason])));
 }
-function accept(payload){try{last=build(payload);verifiedAt=Date.now();paint()}catch(e){last=null;if(mount()){box.querySelector('#cfmAutoStockInfo').textContent='Stock views unavailable · verify Cloud data';box.querySelector('#cfmAutoStockBody').replaceChildren()}}}
+function accept(payload){try{if(last&&payload===lastPayload){verifiedAt=Date.now();status();return}last=build(payload);lastPayload=payload;verifiedAt=Date.now();paint()}catch(e){last=null;if(mount()){box.querySelector('#cfmAutoStockInfo').textContent='Stock views unavailable · verify Cloud data';box.querySelector('#cfmAutoStockBody').replaceChildren()}}}
 root.addEventListener('cfm:pending-balances-updated',e=>accept(e.detail));
 setInterval(()=>{if(!last&&typeof cfmPendingBalanceSnapshot!=='undefined'&&cfmPendingBalanceSnapshot?.payload)accept(cfmPendingBalanceSnapshot.payload);if(last&&!box)paint();status()},5000);
 })(typeof window==='undefined'?globalThis:window);

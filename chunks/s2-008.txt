@@ -1127,7 +1127,16 @@ async function cfmPendingVerifyCloud(){
   if(cfmPendingChecking||document.hidden)return;
   cfmPendingChecking=true;cfmPendingLastChecked=Date.now();
   try{
-    const row=await cloudFetch();
+    // Turbo: use metadata only for the exact previously verified immutable snapshot.
+    // Changed, missing or unavailable metadata always triggers the original full read.
+    const prior=cfmPendingBalanceSnapshot;
+    let meta=null;
+    if(prior&&Number.isSafeInteger(Number(prior.version))&&prior.updated_at){
+      const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),5000);
+      try{meta=await cloudFetchMeta(controller.signal)}catch(_){}finally{clearTimeout(timer)}
+    }
+    const unchanged=prior&&prior===cfmPendingBalanceSnapshot&&meta&&Number.isSafeInteger(Number(meta.version))&&Number(meta.version)===Number(prior.version)&&typeof meta.updated_at==='string'&&meta.updated_at!==''&&meta.updated_at===prior.updated_at;
+    const row=unchanged?prior:await cloudFetch();
     if(!row?.payload||!validState(row.payload))throw Error('Invalid Cloud Pending snapshot');
     cfmPendingAcceptBalanceSnapshot(row);
   }catch(e){
