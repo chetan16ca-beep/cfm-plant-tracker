@@ -1,0 +1,23 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import {readFileSync} from 'node:fs';
+const ctx=vm.createContext({URL});
+vm.runInContext(readFileSync(new URL('../cfm-cutting-completion-form.js',import.meta.url),'utf8'),ctx);
+const {make,render}=ctx.CFM_CUTTING_COMPLETION_FORM;
+const fixture=()=>({version:42,payload:{pending:[{workNo:'CFM-880',party:'Willowood & Co',description:'Filter Press 39 x 45',description2:'10 micron',orderQty:10,itemCode:'EFPPL-4001',cloth:'938',width:50}],cutting:[{workNo:'CFM-880',party:'Willowood & Co',entryType:'BATCH CUTTING PARTS',date:'2026-12-28',cutQty:22,length:39,height:45,_redPenPart:'Filter',srlNo:'EFPPL03/0200',_batchCutId:'A',_redPenPendingStock:true},{workNo:'CFM-880',party:'Willowood & Co',entryType:'RED PEN PHOTO VERIFIED',date:'2026-12-28',cutQty:2,length:7,height:8,_redPenPart:'SnAp Ring',srlNo:'EFPPL03/0201',_redPenFingerprint:'PH',_stockCalcMode:'PHYSICAL_METER_OPERATOR_VERIFIED',_redPenUsedMtr:0.2},{workNo:'CFM-880',party:'Other',cutQty:9,length:99,height:99,_redPenPart:'COL'},{workNo:'CFM-880',party:'Willowood & Co',entryType:'PLAN TRANSCRIPTION',cutQty:8,_redPenPart:'Bottom'}]}});
+test('saved exact work order only, quantity not derived from parts, no mutation',()=>{
+ const snap=fixture(),before=JSON.stringify(snap),m=make(snap,'880',{batch:'A'});
+ assert.equal(m.rows.length,1);assert.equal(m.rows[0].field,'Filter');assert.equal(m.rows[0].dims,'39 × 45');assert.equal(m.rows[0].qty,22);assert.equal(m.rows[0].meter,'VERIFY');assert.equal(m.orderQty,10);assert.equal(m.pending,'');assert.equal(JSON.stringify(snap),before);
+ assert.throws(()=>make(snap,'999'));assert.throws(()=>make(snap,'880',{batch:'X'}));
+});
+test('photo actual only, original report layout and blank signature',()=>{
+ const snap=fixture(),m=make(snap,'880',{photo:'PH'});assert.equal(m.rows[0].meter,'0.200');assert.equal(m.rows[0].field,'Snap Ring');
+ const h=render(m,'https://example.org/erp/');
+ for(const x of ['Work Order No.','Drawing No.','Filter','Center Hole Size','Grow Size','Production Manager Sign','EFPPL03/0201','0.200','Willowood &amp; Co','Page 1 of 1'])assert.ok(h.includes(x),x);
+ assert.ok(!h.includes('EFPPL03/0200'));
+});
+test('all dates preserve unlabelled part and paginate; invalid data refused',()=>{
+ const snap=fixture();snap.payload.cutting.push(...Array.from({length:11},(_,i)=>({workNo:'CFM-880',party:'Willowood & Co',entryType:'ADDITIONAL CUTTING',date:'2026-12-27',cutQty:1,length:11,height:12,srlNo:'R'+i})));
+ const m=make(snap,'880');assert.equal(m.rows.length,13);const h=render(m,'https://example.org/');assert.ok(h.includes('Page 3 of 3'));assert.ok(h.includes('Unlabelled part'));assert.throws(()=>make({version:null,payload:{pending:[],cutting:[]}},'880'));
+});

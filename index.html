@@ -99,7 +99,7 @@ input,select,textarea{background:#fff!important;border-color:#cfe5f6!important;c
  .nav{padding-top:20px!important}
 }
 </style>
-<meta name="cfm-release" content="r468"><link rel="stylesheet" href="./cfm-release-info.css?v=r468"><script defer src="./cfm-release-info.js?v=r468"></script></head>
+<meta name="cfm-release" content="r469"><link rel="stylesheet" href="./cfm-release-info.css?v=r469"><script defer src="./cfm-release-info.js?v=r469"></script></head>
 <body>
 <div class="load" id="load"><div class="box"><b>CFM Plant Tracker</b><div id="st" style="margin-top:8px">Loading…</div></div></div>
 <style id="cfm-main-flow-nav">body{display:flex;flex-direction:column;min-height:0}body #app{flex:1 1 0;min-height:0;height:0}#cfmWorkNav{display:flex;flex:0 0 auto;flex-wrap:wrap;align-items:center;gap:6px;padding:7px 11px;background:#12394b;color:#fff;position:relative;z-index:10;font:13px/1.25 system-ui,sans-serif}#cfmWorkNav .navTitle{font-weight:800;padding-right:8px;margin-right:auto}#cfmWorkNav .navTitle small{margin-left:6px;font-size:10px;font-weight:600;color:#cde4e8}#cfmWorkNav button,#cfmWorkNav a,#cfmWorkNav summary{font:700 12px system-ui,sans-serif;color:white;background:#204c60;border:1px solid #588092;border-radius:7px;min-height:32px;padding:6px 9px;box-sizing:border-box;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;white-space:nowrap}#cfmWorkNav a.navPrimary{background:#147568;border-color:#70b6a8}#cfmMoreTools{position:relative}#cfmMoreTools .cfmToolsMenu{position:absolute;right:0;bottom:calc(100% + 5px);padding:6px;display:grid;gap:4px;z-index:1;border:1px solid #b7d2db;border-radius:9px;background:#fff;box-shadow:0 4px 18px #09263355}#cfmMoreTools:not([open]) .cfmToolsMenu{display:none}body #cfmLabelOuter394{display:none!important}@media(max-width:550px){#cfmWorkNav{padding:5px;gap:4px}#cfmWorkNav .navTitle{width:100%;font-size:12px}#cfmWorkNav button,#cfmWorkNav a,#cfmWorkNav summary{font-size:11px;min-height:30px;padding:4px 6px}}</style><iframe id="app" title="CFM Plant Tracker" allow="camera; microphone; autoplay"></iframe>
@@ -119,7 +119,7 @@ let swReg=null;
 async function registerSW(){
   if(!('serviceWorker' in navigator))return null;
   try{
-    swReg=await navigator.serviceWorker.register('./sw.js?v=r468',{updateViaCache:'none'});
+    swReg=await navigator.serviceWorker.register('./sw.js?v=r469',{updateViaCache:'none'});
     try{await swReg.update()}catch(_){}
     await navigator.serviceWorker.ready;
     return swReg;
@@ -179,7 +179,7 @@ registerSW().then(()=>refreshNotifyButton());
 
 (async()=>{
  let done=0,total=groups.flat().length,st=document.getElementById('st');
- const urls=groups.flat(), ver=document.querySelector('meta[name="cfm-release"]')?.content||'r468';
+ const urls=groups.flat(), ver=document.querySelector('meta[name="cfm-release"]')?.content||'r469';
  // V200 PC fix: limited parallel downloads + retries. One dropped chunk must not blank the ERP.
  // Never clear browser storage or replace Cloud data while recovering from a network failure.
  let nextChunk=0;
@@ -377,7 +377,7 @@ html,body{background:#f4faff!important;color:#13233b!important}
  src=src.replace('</head>','<script defer src="./cfm-bag-cost-launch.js?v=1"></scr'+'ipt></head>');
  src=src.replace('</head>','<script defer src="./cfm-workorder-stitch-label-v352.js?v=electra-r459"></scr'+'ipt></head>');
  src=src.replace('</head>','<script defer src="./cfm-stitch-label-helper-v451.js?v=451"></scr'+'ipt></head>');
- src=src.replace('</head>','<script defer src="./cfm-all-report-print-v452.js?v=r468"></scr'+'ipt></head>');
+ src=src.replace('</head>','<script defer src="./cfm-all-report-print-v452.js?v=r469"></scr'+'ipt></head>');
  // V416: searchable Eagle Code dropdown for single and multi Work Order auto measurements.
  src=src.replace('</head>','<script defer src="./cfm-eagle-measurement-dropdown-v416.js?v=416"></scr'+'ipt></head>');
  // V414: Unified non-repeating document number across normal, Multi PO and Without-WO slips.
@@ -400,7 +400,7 @@ html,body{background:#f4faff!important;color:#13233b!important}
  src=src.replace('</head>','<script defer src="./cfm-packing-no-wo-v409.js?v=441"></scr'+'ipt></head>');
  // V418: All-company Cloud Packing Slip Register (read-only; visible inside Packing Slip & Label).
  src=src.replace('</head>','<script defer src="./sync/bill-dispatch-ledger.js?v=447"></scr'+'ipt></head>');
- src=src.replace('</head>','<script defer src="./cfm-compact-cut-grid.js?v=r466"></scr'+'ipt></head>');
+ src=src.replace('</head>','<script defer src="./cfm-cutting-completion-form.js?v=r469"></scr'+'ipt><script defer src="./cfm-compact-cut-grid.js?v=r469"></scr'+'ipt></head>');
  src=src.replace('</head>','<script defer src="./cfm-advanced-bill-request-v444.js?v=guarded-remark-1"></scr'+'ipt></head>');
  src=src.replace('</head>','<link rel="stylesheet" href="./cfm-factory-motion.css?v=7"><script defer src="./cfm-factory-motion.js?v=5"></scr'+'ipt><script defer src="./cfm-live-stock-dashboard.js?v=dashboard-shortcuts"></scr'+'ipt><link rel="stylesheet" href="./cfm-live-stock-dashboard.css?v=1"><script defer src="./cfm-department-first-dashboard.js?v=r465"></scr'+'ipt><link rel="stylesheet" href="./cfm-department-first-dashboard.css?v=more-scroll-1"><style id="cfm-order-control-more-only">#cfmFrontShortcuts > button[data-front-shortcut="orderControl"],#ocOpen{display:none!important}</style><script defer src="./cfm-morning-dashboard-v445.js?v=pending-split-1"></scr'+'ipt><link rel="stylesheet" href="./cfm-dispatch-command-theme.css?v=eagle-sync-header-1"></head>');
  src=src.replace('</head>','<script defer src="./cfm-manual-dispatch-v447.js?v=packing-slip-required-1"></scr'+'ipt></head>');
@@ -424,7 +424,7 @@ html,body{background:#f4faff!important;color:#13233b!important}
 
  src=src.replace('</head>','<script defer src="./cfm-roll-close.js?v=r467"></scr'+'ipt></head>');
 
- src=src.replace('</head>','<script defer src="./cfm-auto-stock-views.js?v=r467"></scr' + 'ipt><script defer src="./cfm-auto-production-views.js?v=r467"></scr' + 'ipt><script defer src="./cfm-auto-customer-views.js?v=r467"></scr' + 'ipt><script defer src="./cfm-auto-system-safety.js?v=r467"></scr' + 'ipt><script defer src="./cfm-auto-entry-inbox.js?v=r468"></scr' + 'ipt><script defer src="./cfm-dashboard-automation-layout.js?v=r467"></scr' + 'ipt></head>');
+ src=src.replace('</head>','<script defer src="./cfm-auto-stock-views.js?v=r467"></scr' + 'ipt><script defer src="./cfm-auto-production-views.js?v=r467"></scr' + 'ipt><script defer src="./cfm-auto-customer-views.js?v=r467"></scr' + 'ipt><script defer src="./cfm-auto-system-safety.js?v=r467"></scr' + 'ipt><script defer src="./cfm-auto-entry-inbox.js?v=r469"></scr' + 'ipt><script defer src="./cfm-dashboard-automation-layout.js?v=r467"></scr' + 'ipt></head>');
 
  // A real runtime/module check: do not call the ERP LIVE merely because
  // index.html carries a newer version number.

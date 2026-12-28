@@ -170,6 +170,11 @@ function mount(){
     const actual=fmtPair(r.length,r.height),msg=r._redPenPendingStock?'Meter pending':r._stockDeductedAt?'Verified '+T(r._redPenUsedMtr)+' m':'See record';
     return '<tr><td>'+esc(r.date||'—')+'</td><td>'+esc(r.cuttingBy||'—')+'</td><td>'+esc(part||'—')+'</td><td>'+esc(expected||'—')+'</td><td>'+esc(actual)+'</td><td>'+esc(r.cutQty??'—')+'</td><td>'+esc(r.srlNo||'—')+'</td><td>'+esc(r._rollCloseV1?'CLOSED · Short '+Number(r._rollCloseV1.shortageMtr||0).toFixed(2)+' m':r._rollCloseRequested?'Close marked · meter verify':'—')+'</td><td>'+esc(msg)+(r.remark?'<details><summary>Note</summary>'+esc(r.remark)+'</details>':'')+'</td></tr>';
    }).join('')+'</tbody></table></div>':'<p>No saved cutting entries yet.</p>');
+  if(order&&sorted.length&&window.CFM_CUTTING_COMPLETION_FORM){
+   const pdf=document.createElement('button');pdf.type='button';pdf.className='btn btn-sm';pdf.textContent='Eagle Cutting PDF (saved)';
+   pdf.onclick=async()=>{try{await window.CFM_CUTTING_COMPLETION_FORM.fromHistory(key)}catch(e){alert(e.message||String(e))}};
+   history.prepend(pdf);
+  }
   const names=new Set([...(window.CFM_TARGET_SIZES?.partsFor(order)||[]),...A(order?.cuttingTargetSizes).map(x=>x.part)]);
   const parts=[...new Map([...names].filter(Boolean).map(x=>[partKey(x),x])).values()];
   $('ccgParts').innerHTML=parts.map(x=>'<option value="'+esc(x)+'"></option>').join('');
@@ -294,9 +299,12 @@ function mount(){
    busy=true;work.disabled=true;$('ccgSave').disabled=true;$('ccgAdd').disabled=true;
    for(const el of panel.querySelectorAll('input, select, [data-remove-cut-row]'))el.disabled=true;
    status.textContent='Saving batch to Cloud…';
-   const result=await saveRemote(pending);
+   const savedRequest=pending;const result=await saveRemote(savedRequest);
    snap=result.snapshot;pending=null;body.replaceChildren();verify.checked=false;renderRefs();displayWO();
    status.textContent='Cloud saved: '+result.count+' cutting rows. Verify actual meter separately; no automatic stock or bag-count change.';
+   // A PDF presentation error never changes or retries the verified cutting save.
+   try{window.CFM_CUTTING_COMPLETION_FORM?.present(result.snapshot,savedRequest.workNo,{batch:savedRequest.id});}catch(e){status.textContent+=' PDF preview unavailable; use saved history.';}
+
    try{if(!cloudDirty)void cloudPoll();}catch(_){}
   }catch(e){
    status.textContent=e.message||String(e);

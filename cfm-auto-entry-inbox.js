@@ -188,6 +188,7 @@ async function postChecked(req){
   if(!validState(read?.payload)||Number(read.version)<version+1||matched.length!==result.count||result.added.some(r=>!matched.some(a=>Object.keys(r).every(k=>JSON.stringify(a[k])===JSON.stringify(r[k])))))throw Error(err?.message||'Cloud receipt not verified; do not repeat the entry until history is checked.');
   for(const e of result.closed){const r=A(read.payload.store).filter(s=>N(s.srlNo)===N(e.srl));if(r.length!==1||r[0]._rollCloseV1?.id!==e.id||N(r[0].status)!=='CLOSED'||srlBalance(r[0],read.payload)!==0)throw Error('Roll close receipt not verified; check history before retrying.');}
   try{cfmPendingAcceptBalanceSnapshot(read)}catch(_){}
+  try{root.CFM_CUTTING_COMPLETION_FORM?.present(read,req.workNo,{photo:req.id})}catch(_){}
   return {ok:true,count:result.count,workNo:req.workNo,pendingStock:result.pendingStock,message:'Cloud VERIFIED: '+result.count+' Cutting lines saved; '+result.actualMtr.toFixed(3)+' actual MTR deducted once; '+result.pendingStock+' lines held. '+result.closed.length+' verified closes, '+result.closed.reduce((n,x)=>n+x.shortage,0).toFixed(3)+' MTR shortage separate. Pending bag quantity unchanged.'};
  }catch(e){return {ok:false,savedLocally:attempted,message:String(e.message||e)+(attempted?' Cloud result uncertain. Original local draft retained; verify history before retrying.':' No ERP entry saved.')}}
  finally{cloudBusy=false;posting=false;try{if(!cloudDirty)void cloudPoll()}catch(_){}}
