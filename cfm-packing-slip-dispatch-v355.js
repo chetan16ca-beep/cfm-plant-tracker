@@ -343,7 +343,7 @@ function showPackingBill(s,scroll=false){
  const host=$('packSlipAccountRequest'),api=window.CFM_ADV_BILL_V444;
  if(!api?.mountPackingRequest){say('Bill Request not loaded. Refresh ERP and try again.',true);return}
  api.mountPackingRequest(host,s);
- if(scroll){host.scrollIntoView({block:'nearest'});host.querySelector('summary')?.focus({preventScroll:true});}
+ if(scroll||matchMedia('(max-width:680px)').matches){host.scrollIntoView({block:'nearest'});if(scroll)host.querySelector('summary')?.focus({preventScroll:true});}
 }
 function summary(){
  const row=current(),panel=$('packSlipSummary');
@@ -757,9 +757,9 @@ function build(){
  '<div id="packSlipBaselineWrap" hidden><label>Earlier Dispatched Qty (verify old dispatch)<input id="packSlipPrior" type="number" min="0" step="1" placeholder="Enter from old challan; 0 only if none"></label></div>'+
  '<label>Dispatch Remark / LR (optional)<input id="packSlipRemarks" placeholder="Courier / LR / dispatch notes"></label>'+
  '<p style="font-size:11px">Preview is not a release slip. At handover, save Actual Dispatch and give the final numbered Packing Slip to dispatch before the material leaves. Reprint does not record another dispatch.</p>'+
- '</div><div><h3 class="cfmPackingSection">2. Quantities &amp; History</h3><div id="packSlipSummary">Select Work Order.</div><div id="packSlipHistory" style="margin-top:10px;max-height:220px;overflow:auto"></div></div></div>'+
- '<div id="packSlipMsg" role="status">Load live Cloud to begin.</div><section id="packSlipAccountRequest" hidden></section>'+
- '<div class="pfoot"><button id="packSlipDeleteOne" type="button">🗑 Delete Single</button><button id="packSlipDeleteAll" type="button">🗑 Delete All Demo Slips</button><button id="packSlipPreview">👁 A4 Preview (No Save)</button><button id="packSlipSave" class="action">✓ Save Actual Dispatch Qty</button><button id="packSlipBillNow" type="button" disabled title="For the latest saved slip of this Work Order. Use History for an older slip.">Bill Request</button><button id="packSlipPrint" disabled>👁 Saved Slip Preview</button><button id="packSlipA4" disabled>🖨 A4 Landscape Preview & Print</button><button id="packSlipCarton" disabled>📦 Print Packing Label 4×4</button></div>';
+ '</div><div><h3 class="cfmPackingSection">2. Quantities &amp; History</h3><div id="packSlipSummary">Select Work Order.</div><section id="packSlipAccountRequest" hidden></section><div id="packSlipHistory" style="margin-top:10px;max-height:220px;overflow:auto"></div></div></div>'+
+ '<div id="packSlipMsg" role="status">Load live Cloud to begin.</div>'+
+ '<div class="pfoot"><button id="packSlipDeleteOne" type="button">🗑 Delete Single</button><button id="packSlipDeleteAll" type="button">🗑 Delete All Demo Slips</button><button id="packSlipPreview">👁 A4 Preview (No Save)</button><button id="packSlipSave" class="action">✓ Save Actual Dispatch Qty</button><button id="packSlipPrint" disabled>👁 Saved Slip Preview</button><button id="packSlipBillNow" type="button" disabled title="For the latest saved slip of this Work Order. Use History for an older slip.">📄 Bill Request</button><button id="packSlipA4" disabled>🖨 A4 Landscape Preview & Print</button><button id="packSlipCarton" disabled>📦 Print Packing Label 4×4</button></div>';
  document.body.append(d);
  installAddressPaste('packSlipPartyAddress',()=>JSON.stringify([$('packSlipWO')?.value,current()?.party,current()?.poNo]));
  installPackingMeta('packSlipDialog','packSlipRemarks');

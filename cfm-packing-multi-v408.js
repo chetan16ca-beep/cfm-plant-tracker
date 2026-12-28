@@ -201,6 +201,7 @@ async function saveCombined(){
   const confirmed=await window.CFM_DIRECT_PACK_APPEND_V436(latest,record,docNo);
   snap=confirmed;lastSaved=record;window.CFM_PACK_META_V441?.clear('cfm408Dialog');render();
    window.CFM_ADV_BILL_V444?.mountPackingRequest?.($('cfm408AccountRequest'),record);
+   if(matchMedia('(max-width:700px)').matches)$('cfm408AccountRequest')?.scrollIntoView({block:'nearest'});
   msg('✓ CLOUD VERIFIED: '+record.slipNo+' · '+record.items.length+' Work Orders · This dispatch '+record.thisDispatched+
    ' Nos · Pending '+record.balanceAfter+' Nos · '+record.bundleCount+' Bundle Labels.');
  }catch(e){lastSaved=null;msg('⚠ '+String(e.message||e)+'. Do not duplicate dispatch until Cloud History is checked.',true)}
@@ -265,7 +266,7 @@ function mount(){
  '<label>Remarks / LR<input id="cfm408Remarks" placeholder="Optional dispatch reference"></label>'+
  '<p class="cfm408-totals" id="cfm408Totals">No Work Order selected</p><p id="cfm408Message" role="status"></p><section id="cfm408AccountRequest" hidden></section></div>'+
  '<div class="cfm408-foot"><button id="cfm408Refresh">↻ Refresh Cloud</button><button id="cfm408Preview">👁 Preview (No Save)</button>'+
- '<button id="cfm408Save">✓ Save Actual Multi-WO Dispatch</button><button id="cfm408Last">🖨 Reprint Last Saved</button></div>';
+ '<button id="cfm408Save">✓ Save Actual Multi-WO Dispatch</button><button id="cfm408Last">🖨 Reprint Last Saved + Bill Request</button></div>';
  document.body.append(d);
  window.CFM_ADDRESS_PASTE_V440?.('cfm408Address',()=>company());
  window.CFM_PACK_META_V441?.install('cfm408Dialog','cfm408Remarks');

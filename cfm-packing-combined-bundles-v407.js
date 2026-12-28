@@ -458,6 +458,23 @@ function documentHtml(record,work,photos,attachment=null){
  return head+'<div class="cfm407-toolbar"><span>'+n+' BUNDLE PACKING SLIP(S) · ONE PER A4 LANDSCAPE PAGE · Auto fit</span><div><button onclick="printVerified()" type="button">Print / Save PDF</button> <button onclick="window.close()" type="button">Close</button></div></div>'+
  '<div class="cfm407-scroll">'+pages+'</div>'+script+'</body></html>';
 }
+// Screen-only internal accounts panel for an already confirmed shipment.
+// Keep the original A4 pages and physical bundle labels unchanged.
+function attachBillRequest(popup,record,options={}){
+ const norm=v=>String(v??'').trim().toUpperCase();
+ if(options.billAttachment||!record?.id||!record?.slipNo||['TRUE','1'].includes(norm(record.draft))||
+  !['MANUAL CONFIRMED SHIPMENT','MANUAL CONFIRMED COMBINED SHIPMENT'].includes(norm(record.source)))return false;
+ const doc=popup.document,scroll=doc.querySelector('.cfm407-scroll'),api=window.CFM_ADV_BILL_V444;
+ if(!scroll||!api?.mountPackingRequest)return false;
+ const grid=doc.createElement('div');grid.className='cfm407-bill-layout';
+ const host=doc.createElement('aside');host.id='cfm407BillRequest';host.setAttribute('aria-label','Bill Request for this saved Packing Slip');
+ scroll.before(grid);grid.append(scroll,host);
+ const style=doc.createElement('style');style.textContent=
+ '@media screen{.cfm407-bill-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(285px,365px);align-items:start;gap:8px;padding:8px}.cfm407-bill-layout .cfm407-scroll{overflow-x:auto;min-width:0}.cfm407-bill-layout .cfm407-sheet{margin:0 auto 12px}#cfm407BillRequest{position:sticky;top:65px;min-width:0;max-height:calc(100vh - 80px);overflow:auto;color:#18344b;font:13px/1.45 Arial}#cfm407BillRequest label{display:block;margin:7px 0}#cfm407BillRequest input,#cfm407BillRequest select{display:block;width:100%;min-height:34px;border:1px solid #abc7d4;border-radius:5px;background:#fff;padding:5px}#cfm407BillRequest button{margin:3px 0;padding:8px;border:1px solid #abc7d4;border-radius:6px;background:#fff;color:#174567;cursor:pointer}#cfm407BillRequest [data-slip-save]{background:#165a3d;color:#fff}#cfm407BillRequest pre{max-height:none!important}}@media screen and (max-width:760px){.cfm407-bill-layout{display:flex;flex-direction:column;gap:6px}.cfm407-bill-layout .cfm407-scroll{width:100%}#cfm407BillRequest{order:-1;position:static;width:100%;max-height:none}}@media print{.cfm407-bill-layout{display:block!important;padding:0!important}#cfm407BillRequest{display:none!important}}';
+ doc.head.append(style);
+ api.mountPackingRequest(host,record);
+ return true;
+}
 function open(record,options={}){
  if(!record)return false;
  const popup=options.windowRef||window.open('','_blank');
@@ -465,7 +482,7 @@ function open(record,options={}){
  try{
   const html=documentHtml(record,options.workOrder||{},
    options.photos||window.CFM_PACKING_PREVIEW_V401?.photosFor?.(record.workNo)||{},options.billAttachment||null);
-  popup.document.open();popup.document.write(html);popup.document.close();popup.focus();return true;
+  popup.document.open();popup.document.write(html);popup.document.close();try{attachBillRequest(popup,record,options)}catch(e){console.warn("Bill Request panel unavailable",e)}popup.focus();return true;
  }catch(e){popup.document.open();popup.document.write('<!doctype html><title>Print blocked</title><p>Print Preview could not be prepared: '+esc(String(e.message||e))+'</p>');popup.document.close();return false}
 }
 window.CFM_PACK_COMBINED_V407=Object.freeze({open,collect,mount,html:documentHtml});

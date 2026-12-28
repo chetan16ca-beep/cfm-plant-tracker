@@ -407,11 +407,11 @@ function mountPackingRequest(host,receipt){
  if(!host)return;
  host.replaceChildren();host.hidden=!receipt;
  if(!receipt)return;
- host.style.cssText='margin:8px 12px;padding:10px;border:1px solid #abc7d4;border-radius:8px;background:#eff8fa';
- host.innerHTML='<details open><summary style="cursor:pointer;font-weight:700">Bill / Challan Request for this Slip</summary><p data-slip-status role="status"></p><label>Request Type <select data-slip-kind><option value="BILL">Bill</option><option value="CHALLAN">Challan</option><option value="BOTH">Bill + Challan</option></select></label><label>Requested By <input data-slip-actor autocomplete="name" maxlength="100"></label><button type="button" data-slip-prepare hidden>Retry Preview</button> <button type="button" data-slip-save hidden>Save &amp; Copy Request</button> <button type="button" data-slip-share hidden>Copy / Share Saved Request</button><pre data-slip-preview hidden style="white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.4 system-ui;max-height:190px;overflow:auto"></pre></details>';
+ host.style.cssText='margin:8px 0;padding:10px;border:1px solid #abc7d4;border-radius:8px;background:#eff8fa';
+ host.innerHTML='<details open><summary style="cursor:pointer;font-weight:700">📄 Bill Request · Auto from Saved Packing Slip</summary><p data-slip-status role="status"></p><label>Request Type <select data-slip-kind><option value="BILL">Bill</option><option value="CHALLAN">Challan</option><option value="BOTH">Bill + Challan</option></select></label><label>Requested By <input data-slip-actor autocomplete="name" maxlength="100"></label><button type="button" data-slip-prepare hidden>Retry Preview</button> <button type="button" data-slip-save hidden>Save &amp; Copy Request</button> <button type="button" data-slip-share hidden>Copy / Share Saved Request</button><pre data-slip-preview hidden style="white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.4 system-ui;max-height:190px;overflow:auto"></pre></details>';
  const get=k=>host.querySelector('[data-slip-'+k+']'), type=get('kind'),actor=get('actor'),prep=get('prepare'),save=get('save'),share=get('share'),status=get('status'),preview=get('preview');
  const livePanel=()=>host.contains(status);
- actor.value=T($('abrActor')?.value||receipt.operator);
+ actor.value=T(receipt.operator||$('abrActor')?.value||(typeof deviceLabel==='function'?deviceLabel():''));
  status.textContent='Packing Slip '+receipt.slipNo+' · request preview prepares automatically. Nothing is sent automatically.';
  let draft=null,record=null,busy=false,attempted=false;
  const result=v=>{if(livePanel()) status.textContent=v;};
@@ -435,7 +435,7 @@ function mountPackingRequest(host,receipt){
    if(!T(actor.value)){result('Enter Requested By to prepare the preview.');return;}
    const made=buildPackingRequest(live.payload,slip,type.value,actor.value);
    draft=made.req;preview.textContent=format(draft);preview.hidden=false;save.hidden=false;
-   result('Review the quantity, then tap Save & Copy Request.'+(made.skipped.length?' Already covered: '+made.skipped.join(', ')+'.':''));
+   result('READY · Quantity and details auto-filled. Tap Save & Copy Request.'+(made.skipped.length?' Already covered: '+made.skipped.join(', ')+'.':''));
   }catch(e){result(e.message);prep.hidden=false;}finally{lock(false)}
  }
  prep.onclick=prepare;
