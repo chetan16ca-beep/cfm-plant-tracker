@@ -31,3 +31,23 @@ test('changed/missing/failed metadata falls back to full verified read, not stal
 test('blank register direct print has 25 blank rows and A4 portrait, not a download',()=>{
  const h=read('daily-cloth-register-print.html'),s=read('cfm-auto-stock-views.js');assert.equal((h.match(/class="n"/g)||[]).length,25);assert.match(h,/@page\{size:A4 portrait/);assert.match(h,/window.print\(\)/);assert.match(s,/daily-cloth-register-print\.html\?print=1/);
 });
+test('saved register A4 renders 32 rows over two pages without exposing raw markup',()=>{
+ const ctx=vm.createContext({});vm.runInContext(read('cfm-auto-stock-views.js'),ctx);
+ const rows=Array.from({length:32},(_,i)=>({srl:'E'+i,period:'2026-12-07 to 2026-12-28',result:i===1?'REVIEW':'RECORDED',party:i===1?'<script>bad</script>':'Supplier',mtr:'50'}));
+ const html=ctx.CFM_AUTO_STOCK_VIEWS.registerPrintHTML(rows,'Last verified');
+ assert.equal((html.match(/<tbody>/g)||[]).length,2);
+ assert.equal((html.match(/<tr>/g)||[]).length,34);
+ assert.match(html,/Page 2 \/ 2/);assert.match(html,/Saved paper rows: 32/);assert.match(html,/E31/);
+ assert.match(html,/&lt;script&gt;bad&lt;\/script&gt;/);assert.doesNotMatch(html,/<script>/);
+ assert.match(html,/@page\{size:A4 portrait/);
+ assert.match(read('cfm-auto-stock-views.js'),/registerPrint\.onclick/);
+});
+test('cloth and status filters distinguish open, verified closure, paper closure and uncertain records',()=>{
+ const ctx=vm.createContext({});vm.runInContext(read('cfm-auto-stock-views.js'),ctx);
+ const make=(s,cloth,close='',result='RECORDED')=>({matched:s,srl:s,cloth,issue:'2026-12-28',close,result});
+ const rows=[make('A','938 ANT'),make('B','938 ANT','2026-12-28'),make('C','929 PL','2026-12-28'),make('D','938 ANT','','REVIEW conflict')];
+ const stock=[{serial:'A',usable:true},{serial:'B',usable:true,closePending:true},{serial:'D',usable:true}];
+ const calc=(cloth,state)=>ctx.CFM_AUTO_STOCK_VIEWS.registerFilter(rows,stock,[{serial:'C'}],'',cloth,state).map(r=>r.srl).join(',');
+ assert.equal(calc('938ANT','OPEN'),'A');assert.equal(calc('938ANT','CLOSE REPORTED / VERIFY'),'B');
+ assert.equal(calc('929PL','CLOSED VERIFIED'),'C');assert.equal(calc('938ANT','VERIFY'),'D');assert.equal(calc('',''),'A,B,C,D');
+});
