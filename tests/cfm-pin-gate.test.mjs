@@ -1,0 +1,26 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+const src=fs.readFileSync(new URL('../cfm-pin-gate.js',import.meta.url),'utf8');
+function run(d,session){
+ const urls=[],fetched=[],doc={documentElement:{style:{}},readyState:'complete',getElementById:()=>null};
+ const root={CFM_PIN_CLIENT:{device:()=>d,check:async()=>session,clearSession(){},lock:async()=>{}},fetch:async u=>{fetched.push(u);return 'ok'}};
+ const c=vm.createContext({window:root,document:doc,URL,location:{href:'https://chetan16ca-beep.github.io/cfm-plant-tracker/index.html',replace:u=>urls.push(u)},confirm:()=>true});
+ vm.runInContext(src,c);return {root,doc,urls,fetched};
+}
+test('staged gate permits existing non-enrolled devices until cutover',async()=>{
+ const t=run(null,null);assert.equal(await t.root.cfmPinReady,true);assert.deepEqual(t.urls,[]);
+});
+test('enrolled device cannot load REST data until valid server session',async()=>{
+ const t=run({login:'lala'},null);assert.equal(await t.root.cfmPinReady,false);
+ assert.equal(t.urls[0],'https://chetan16ca-beep.github.io/cfm-plant-tracker/pin-login.html');
+ assert.equal(t.doc.documentElement.style.visibility,'hidden');
+ await assert.rejects(t.root.fetch('https://soluxixriexliipfnznc.supabase.co/rest/v1/cfm_shared_state'),/CFM PIN required/);
+ assert.equal(t.fetched.length,0);
+});
+test('valid server session opens ERP with authenticated display name',async()=>{
+ const t=run({login:'lala'},{name:'Lala Bhai',deviceLabel:'Mobile 1',login:'lala'});
+ assert.equal(await t.root.cfmPinReady,true);assert.equal(t.root.CFM_PIN_SESSION.name,'Lala Bhai');assert.equal(t.doc.documentElement.style.visibility,'');
+ assert.equal(await t.root.fetch('https://soluxixriexliipfnznc.supabase.co/rest/v1/cfm_shared_state'),'ok');
+});
