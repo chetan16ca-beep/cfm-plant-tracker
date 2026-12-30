@@ -215,7 +215,8 @@ function basketLayerForOrder(w){
  const terms=productTerms(w),single=/\bSINGLE[\s-]+LAYER\b/.test(terms),double=/\b(?:DOUBLE|DBL)[\s-]+LAYER\b/.test(terms);
  return single===double?'':single?'Single Layer':'Double Layer';
 }
-const strictWorkBalance=(w,payload)=>/^\d{4}-\d{2}-\d{2}$/.test(T(w?.orderDate))&&T(w.orderDate)>='2026-12-31'||A(payload?.departmentWork).some(r=>key(r?.workNo)===key(w?.workNo)&&r.cfmWorkBalanceV1===true);
+const newWorkBalanceOrder=w=>/^\d{4}-\d{2}-\d{2}$/.test(T(w?.orderDate))&&T(w.orderDate)>='2026-12-31';
+const strictWorkBalance=(w,payload)=>newWorkBalanceOrder(w)||A(payload?.departmentWork).some(r=>key(r?.workNo)===key(w?.workNo)&&r.cfmWorkBalanceV1===true);
 function fingerEntryBalance(w,process,step,payload){
  if(process!=='STITCHING'||!fingerPieceSteps.has(N(step)))return null;
  const f=fbdFingerInfo(w);
@@ -260,7 +261,7 @@ function paintFinishedBags(w,process,step,payload,entered){
     const next=productWorkBalance(w,simulated);after=next?.stitched??next?.autoFinished;
    }
   }
-  box.hidden=false;box.textContent='Finished stitching (automatic): '+(done??'Not recorded')+' / '+b.order+' Nos · Balance: '+(done==null?'—':Math.max(0,b.order-done))+(after!==null?' · After this entry: '+after+' / '+b.order+' Nos':'')+' | Packed: '+(b.stages.find(x=>x.process==='PACKING')?.done??'—')+' | Dispatched: '+(b.sent??'—');
+  box.hidden=false;box.textContent='Finished stitching (automatic): '+(done??'Not recorded')+' / '+b.order+' Nos · Balance: '+(done==null?'—':Math.max(0,b.order-done))+(after!==null?' · After this entry: '+after+' / '+b.order+' Nos · Balance '+Math.max(0,b.order-after):'')+' | Packed: '+(b.stages.find(x=>x.process==='PACKING')?.done??'—')+' | Dispatched: '+(b.sent??'—');
  }catch(_){}
 }
 function paintPersonAutoRemark(balance){
@@ -305,7 +306,7 @@ function productWorkBalance(w,payload,verified){
  const target=Number(w.orderQty),profile=confirmedPersonProfile(w),fbd=fbdFingerInfo(w);
  const b=verified||window.CFM_PENDING_BALANCES?.assess(payload)?.get(w);
  if(!Number.isSafeInteger(target)||target<=0||!b||b.excluded)return null;
- const applied=profile&&!profile.inactive?profile:{steps:[],unresolved:true};
+ const applied=profile&&!profile.inactive?profile:{steps:[],unresolved:true},fresh=newWorkBalanceOrder(w)&&!applied.unresolved;
  const known=v=>Number.isSafeInteger(v)&&v>=0&&v<=target;
  const cut=w._photoCuttingQtyReview?null:!b.cutReview&&known(b.cutting)?target-b.cutting:!b.cutReview&&!w.cutEntryPending&&known(Number(w.cutQty))&&Number(w.cutQty)===target?target:null;
  const sent=!b.dispatchReview&&known(b.sent)?b.sent:null;
@@ -318,15 +319,15 @@ function productWorkBalance(w,payload,verified){
  let full=workStageCount(w,'STITCHING',completedHandoff,payload);
  const componentReliable=components.length&&!applied.layerUnknown&&components.every(c=>!c.uncertain&&c.factor);
  const autoFinished=componentReliable?Math.min(...components.map(c=>Math.floor(c.done/c.factor))):null;
- const implied=componentReliable&&components.every(c=>c.seen)?autoFinished:null;
+ const implied=componentReliable&&(fresh||components.every(c=>c.seen))?autoFinished:null;
  // Explicit full and component-derived output refer to the same physical units.
  // Take the stronger count, never the sum. Incomplete historical component
  // records cannot cancel a separately recorded complete handoff.
- const stitched=applied.electra?cut:full.uncertain?null:full.seen?Math.max(full.done,implied??0):implied;
+ const stitched=applied.electra?cut:full.uncertain?null:full.seen?Math.max(full.done,implied??0):fresh&&applied.full?0:implied;
  const stats=[{label:'Cutting',done:cut,process:'CUTTING',people:[]},...(!applied.electra?[{label:'Stitching',done:stitched,process:'STITCHING',people:full.people}]:[])];
  for(const [label,process] of [...(applied.electra?[]:[['Thread Cut','THREAD CUTTING'],['Gun Finish','GUN']]),['Packing','PACKING']]){
   const c=workStageCount(w,process,'',payload);
-  stats.push({label,process,done:c.uncertain||!c.seen?null:c.done,people:c.people});
+  stats.push({label,process,done:c.uncertain||!c.seen&&!fresh?null:c.done,people:c.people});
  }
  stats.push({label:'Dispatch',process:'DISPATCH',done:sent,people:[]});
  // A saved shipment proves those units passed every prior necessary stage,
@@ -346,7 +347,8 @@ function productWorkBalance(w,payload,verified){
  if(conflict)for(const st of stats)st.balance=null;
  const pending=sent===null?null:target-sent;
  const unlocated=pending===null?null:conflict?pending:Math.max(0,pending-knownPending);
- return {wo:T(w.workNo),party:T(w.party),product:T(w.description),order:target,sent,pending,unlocated,conflict,components,stages:stats,profile,full,cut,stitched,autoFinished};
+ const cutParts=fbd?.count?[['DIA',1],['Finger',fbd.count],['Topla',fbd.count],['Patta',1]].map(([label,mul])=>({label,target:target*mul,done:cut===null?null:cut*mul})):[];
+ return {wo:T(w.workNo),party:T(w.party),product:T(w.description),order:target,sent,pending,unlocated,conflict,components,cutParts,stages:stats,profile,full,cut,stitched,autoFinished};
 }
 function checkWorkBalanceDispatch(payload,w,amount,previous){
  const wb=productWorkBalance(w,payload);if(!wb||!wb.profile||wb.profile.inactive)return;
@@ -370,7 +372,21 @@ function regularStageProgress(w,process,step,payload){
   const i=wb.stages.findIndex(st=>st.process===process);
   const prev=i>0?wb.stages[i-1].done:null;
   const strict=strictWorkBalance(w,payload);
-  if(process==='STITCHING'&&step!==completedHandoff)available=wb.cut===null?null:Math.max(0,wb.cut-done);
+  if(process==='CUTTING'&&strict)available=wb.cut===null?0:Math.max(0,wb.cut-done);
+  if(process==='STITCHING'&&step!==completedHandoff){
+   available=wb.cut===null?null:Math.max(0,wb.cut-done);
+   let prereqs=[];
+   if(fbdFingerInfo(w)){
+    if(step==='Collar Stitching')prereqs=['Collar Patta on Die'];
+    if(step==='Kaccha / Pakka')prereqs=fbdFingerEntrySteps.filter(x=>x!==step);
+   }else if(step==='Patti + Rubber Stitch')prereqs=['Patti Stitch'];
+   else if(step==='Ready Patti Stitch on Pics')prereqs=['Patti + Rubber Stitch'];
+   const prior=wb.components.filter(c=>prereqs.includes(c.step));
+   if(prior.length){
+    if(strict&&prior.some(c=>c.uncertain||!c.factor||!c.seen))available=0;
+    else if(prior.every(c=>c.seen&&!c.uncertain&&c.factor))available=Math.min(available??Infinity,Math.max(0,Math.min(...prior.map(c=>Math.floor(c.done/c.factor)))-done));
+   }
+  }
   else if(i>0&&prev!==null)available=Math.max(0,prev-done);
   if(process==='STITCHING'&&step===completedHandoff&&wb.components.length&&wb.components.every(c=>c.seen&&!c.uncertain&&c.factor)){
    available=Math.min(available??Infinity,Math.max(0,Math.min(...wb.components.map(c=>Math.floor(c.done/c.factor)))-done));
@@ -1073,7 +1089,7 @@ function commandSummary(items,progress){
 }
 let wbData=null;
 function paintWorkBalance(){
- const anchor=$('cfmFrontShortcuts');if(!anchor)return;
+ const anchor=$('cfmFrontShortcuts')||$('cfmFinalFront')?.querySelector('.cfmHomeTabs');if(!anchor)return;
  let box=$('cfmWorkBalanceReport');
  if(!box){
   box=document.createElement('details');box.id='cfmWorkBalanceReport';box.style.cssText='margin:8px 12px;padding:12px;border:1px solid #c6d8e8;background:#fff;border-radius:12px;color:#183b53';
@@ -1090,7 +1106,8 @@ function paintWorkBalance(){
  const query=N($('cfmWBSearch').value),rows=wbData.filter(r=>!query||N([r.wo,r.party,r.product].join(' ')).includes(query)),stages=['CUTTING','STITCHING','THREAD CUTTING','GUN','PACKING','DISPATCH'];
  const cell=r=>r?'<b>'+E(r.done??'—')+'</b><br><small>Wait: '+E(r.balance??'—')+'</small>'+(r.people.length?'<br><small>'+E(r.people.map(p=>p.person+' '+p.done).join(', '))+'</small>':''):'N/A';
  out.innerHTML='<table style="width:100%;border-collapse:collapse;min-width:820px;font-size:12px"><thead><tr>'+['Work Order / Product','Order','Cutting','Stitching','Thread Cut','Gun Finish','Packing','Dispatch','Dispatch pending','Unlocated'].map(x=>'<th style="background:#edf4fa;padding:6px;border:1px solid #d8e3ed">'+x+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>{
-  const components=r.components.map(c=>E(c.label)+': '+E(c.done)+' / '+E(c.target??'—')+' '+E(c.unit)+' · pending '+E(c.left??'—')+(c.assigned?' · '+E(c.assigned):'')+(c.people.length?' · '+E(c.people.map(p=>p.person+' '+p.done).join(', ')):'')+(c.uncertain?' (older unit missing)':'')).join('<br>');
+  const parts=r.cutParts.length?'Cutting sets: '+r.cutParts.map(c=>E(c.label)+' '+E(c.done??'—')+'/'+E(c.target)).join(' · ')+'<br>':'';
+  const components=parts+r.components.map(c=>E(c.label)+': '+E(c.done)+' / '+E(c.target??'—')+' '+E(c.unit)+' · pending '+E(c.left??'—')+(c.assigned?' · '+E(c.assigned):'')+(c.people.length?' · '+E(c.people.map(p=>p.person+' '+p.done).join(', ')):'')+(c.uncertain?' (older unit missing)':'')).join('<br>');
   return '<tr><td style="padding:6px;border:1px solid #d8e3ed"><b>'+E(r.wo)+'</b><br>'+E(r.party)+'<br>'+E(r.product)+(components?'<details><summary>Component quantities</summary><div>'+components+'</div></details>':'')+'</td>'+[E(r.order),...stages.map(k=>cell(r.stages.find(s=>s.process===k))),E(r.pending??'—'),E(r.unlocated??'—')+(r.conflict?'<br><small>Stage totals conflict</small>':'')].map(v=>'<td style="padding:6px;border:1px solid #d8e3ed">'+v+'</td>').join('')+'</tr>';
  }).join('')+'</tbody></table><p>'+rows.length+' open orders · unlocated balance is NOT counted twice.</p>';
 }

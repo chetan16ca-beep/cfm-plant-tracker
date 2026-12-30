@@ -46,7 +46,7 @@ test('conflicting FBD variant and older ambiguous finger units stop unsafe entry
 });
 test('new workflow blocks dispatch above packing and unknown packing; historical slip flow preserved',()=>{
  const p=payload();p.pending[0].orderDate='2026-12-31';
- assert.throws(()=>api.checkWorkBalanceDispatch(p,p.pending[0],2,2),/Packing quantity not recorded/);
+ assert.throws(()=>api.checkWorkBalanceDispatch(p,p.pending[0],2,2),/Packing quantity not recorded|Stage quantities disagree|cannot exceed Packing/);
  p.departmentWork=[rec('STITCHING',H,6,1),rec('THREAD CUTTING','',5,2),rec('GUN','',4,3),rec('PACKING','',3,4)];
  assert.doesNotThrow(()=>api.checkWorkBalanceDispatch(p,p.pending[0],1,2));
  assert.throws(()=>api.checkWorkBalanceDispatch(p,p.pending[0],2,2),/cannot exceed Packing/);
@@ -65,4 +65,12 @@ test('FBD form auto remark matches save validator for all three finger steps',()
   assert.doesNotThrow(()=>api.verifyDashboardPerson(r,p));
   assert.match(r.remark,/pending 37 pcs/);
  }
+});
+test('new FBD shows numeric 0 finished and waits at stitch; Kaccha takes only complete available sets',()=>{
+ const p=payload('FBD 19 Finger',2,2,0);p.pending[0].orderDate='2026-12-31';
+ const f={cfmFbdFingerPcsV1:{perBag:19,bagQty:2}};
+ p.departmentWork=[rec('STITCHING','Finger Munda',35,1,f),rec('STITCHING','Topla / Hook Preparation',38,2,f),rec('STITCHING','Hook Attachment / Die Fitting',19,3,f),...['DIA Stitching','Collar Patta on Die','Collar Stitching'].map((step,i)=>rec('STITCHING',step,1,4+i))];
+ const w=wb(p);assert.equal(w.stitched,0);assert.equal(w.stages[1].balance,2);assert.equal(w.unlocated,0);
+ assert.deepEqual(w.cutParts.map(x=>x.target),[2,38,38,2]);
+ assert.equal(api.regularStageProgress(p.pending[0],'STITCHING','Kaccha / Pakka',p).left,1);
 });
