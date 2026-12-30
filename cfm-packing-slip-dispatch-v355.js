@@ -415,6 +415,11 @@ async function directPackingAppend(latest,record,docNo,newOrders=[]){
  if(cloudBusy)throw Error('Another save is running. Retry after it finishes.');
  if(!latest||!validState(latest.payload)||!Number.isSafeInteger(Number(latest.version)))throw Error('Invalid database snapshot');
  const base=Number(latest.version),payload=clone(latest.payload);
+ const check=window.CFM_MORNING_V445?.checkWorkBalanceDispatch;
+ if(typeof check==='function')for(const item of (Array.isArray(record.items)&&record.items.length?record.items:[record])){
+  const actual=(latest.payload.pending||[]).filter(w=>up(w.workNo)===up(item.workNo));
+  if(actual.length===1)check(latest.payload,actual[0],Number(item.thisDispatched??item.qty),Number(item.previousDispatched??0));
+ }
  const log=Array.isArray(payload.packingSlips)?payload.packingSlips:[];
  if(log.some(x=>x.id===record.id||x.slipNo===record.slipNo))throw Error('Packing Slip identity already exists');
  payload.packingSlips=[...log,record];payload.packingSlipGlobalSequence=docNo.serial;
