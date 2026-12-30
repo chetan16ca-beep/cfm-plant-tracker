@@ -202,7 +202,7 @@ function simpleItems(p,rows,type,qtyFor){
 }
 function simpleFormat(req){return format(req)}
 const simpleStatus=t=>{$('abrStatus').textContent=t};
-async function simpleShare(req,mode,report=simpleStatus){
+async function simpleShare(req,mode,report=simpleStatus,source=null,compactSlip=null){
  if(mode==='save')return;
  let sharePayload;
  try{
@@ -210,6 +210,7 @@ async function simpleShare(req,mode,report=simpleStatus){
   const requests=A(p?.accountsQtyRequests),idx=requests.findIndex(x=>x.id===req.id);
   if(idx<0)throw Error('Saved request not found on Cloud. Refresh before sharing.');
   req=requests[idx];
+  if(source&&copyRequestForSlip(p,source)?.id!==req.id)throw Error('Saved request changed. Open Bill Request again.');
   for(const item of A(req.items)){
    const rows=A(p.pending).filter(w=>packingKey(w.workNo)===packingKey(item.workNo));
    if(rows.length!==1)throw Error(item.workNo+' · verify Work Order before sharing.');
@@ -220,7 +221,7 @@ async function simpleShare(req,mode,report=simpleStatus){
    }
   }
  }catch(e){report(e.message);return;}
- const text=format(req,sharePayload);
+ const text=source||compactSlip?formatPackingCopy(req,source||compactSlip):format(req,sharePayload);
  if(mode==='share'){
   try{if(navigator.share){await navigator.share({text});return}}catch(e){if(e.name==='AbortError'){report('Request saved. Share cancelled; use saved history to send again.');return}}
  }
@@ -403,6 +404,56 @@ function findSavedSlipRequest(p,s,type){
  return requests.find(r=>!r.sourcePackingSlip&&[...lines].every(([k,{q}])=>A(r.items).some(i=>
   packingKey(i.workNo)===k&&Number(i.qty)===q&&A(i.packingSlipNos).length===1&&T(i.packingSlipNos[0])===T(s.slipNo))));
 }
+function formatPackingCopy(req,receipt){
+ const slipNo=T(receipt?.slipNo),items=A(req?.items);
+ if(!slipNo||!items.length||!items.every(i=>A(i.packingSlipNos).length===1&&T(i.packingSlipNos[0])===slipNo))return format(req);
+ const title=req.type==='BOTH'?'BILL + CHALLAN REQUEST':req.type==='CHALLAN'?'CHALLAN REQUEST':'BILL REQUEST';
+ const lines=['*'+title+'*','Packing Slip: '+slipNo];
+ let total=0,previous='';
+ for(const i of items){
+  const company=requestText(i.party),po=requestText(i.poNo),k=JSON.stringify([company,po]);
+  if(k!==previous){lines.push('','Company: '+(company||'Not recorded'),'PO No.: '+(po||'Awaited / not recorded'));previous=k;}
+  lines.push('','WO: '+requestText(i.workNo),'Product: '+requestText(i.description));
+  if(requestText(i.code))lines.push('EFPPL Code: '+requestText(i.code));
+  if(requestText(i.specification))lines.push('Specification: '+requestText(i.specification));
+  const q=Number(i.qty);total+=q;lines.push('Qty: '+q+' Nos.');
+ }
+ lines.push('','*Total Qty: '+total+' Nos.*');
+ return lines.join('\n');
+}
+// Direct history copy is read-only: exact verified receipt plus one saved request.
+function copyRequestForSlip(p,source){
+ const s=savedPackingReceipt(p,source),lines=packingRequestLines(p,s);
+ const valid=A(p.accountsQtyRequests).filter(r=>T(r.id)&&T(r.requestNo)&&['BILL','CHALLAN','BOTH'].includes(r.type));
+ const exact=valid.filter(r=>T(r.sourcePackingSlip?.id)===T(s.id)&&T(r.sourcePackingSlip?.slipNo)===T(s.slipNo));
+ const seen=new Set();
+ const eligible=r=>{
+  seen.clear();const items=A(r.items);
+  return items.length>0&&items.every(i=>{
+   const k=packingKey(i.workNo),line=lines.get(k),q=Number(i.qty);
+   if(!line||seen.has(k)||!Number.isSafeInteger(q)||q<=0||q>line.q||N(i.party)!==N(line.r.party)||N(i.poNo)!==N(line.r.poNo)||i.identity!==identity(line.r)||A(i.packingSlipNos).length!==1||T(i.packingSlipNos[0])!==T(s.slipNo))return false;
+   seen.add(k);return true;
+  });
+ };
+ if(exact.length){
+  if(exact.length!==1)throw Error('Multiple saved requests for this slip. Open Bill Request to choose the type.');
+  if(!eligible(exact[0]))throw Error('Saved request does not match this Packing Slip. Verify before copying.');
+  return exact[0];
+ }
+ const older=valid.filter(r=>!r.sourcePackingSlip&&eligible(r)&&A(r.items).length===lines.size&&A(r.items).every(i=>Number(i.qty)===lines.get(packingKey(i.workNo)).q));
+ if(older.length>1)throw Error('Multiple saved requests for this slip. Open Bill Request to choose the type.');
+ return older[0]||null;
+}
+async function copyPackingRequest(source,report=simpleStatus){
+ try{
+  const live=await cloudFetch();if(!validState(live?.payload))throw Error('Cloud unavailable. Refresh first.');
+  const r=copyRequestForSlip(live.payload,source);
+  if(!r){report('No saved Bill Request for this slip. Open Bill Request and save the preview first.');return false;}
+  await simpleShare(r,'copy',report,source);
+  return true;
+ }catch(e){report(e.message);return null;}
+}
+
 function mountPackingRequest(host,receipt){
  if(!host)return;
  host.replaceChildren();host.hidden=!receipt;
@@ -428,13 +479,13 @@ function mountPackingRequest(host,receipt){
    if(!livePanel())return;
    const existing=findSavedSlipRequest(live.payload,slip,type.value);
    if(existing){
-    record=existing;preview.textContent=format(existing,live.payload);preview.hidden=false;share.hidden=false;
+    record=existing;preview.textContent=formatPackingCopy(existing,slip);preview.hidden=false;share.hidden=false;
     result('Already saved · '+existing.requestNo+' · use Copy / Share. No new request needed.');
     return;
    }
    if(!T(actor.value)){result('Enter Requested By to prepare the preview.');return;}
    const made=buildPackingRequest(live.payload,slip,type.value,actor.value);
-   draft=made.req;preview.textContent=format(draft);preview.hidden=false;save.hidden=false;
+   draft=made.req;preview.textContent=formatPackingCopy(draft,slip);preview.hidden=false;save.hidden=false;
    result('READY · Quantity and details auto-filled. Tap Save & Copy Request.'+(made.skipped.length?' Already covered: '+made.skipped.join(', ')+'.':''));
   }catch(e){result(e.message);prep.hidden=false;}finally{lock(false)}
  }
@@ -448,9 +499,9 @@ function mountPackingRequest(host,receipt){
    if(!hit)throw Error('Save not confirmed. Retry the same request.');
    if(!livePanel())return;
    snap=live;if($('abrHistory'))showHistory(live.payload);
-   record=hit;attempted=false;preview.textContent=format(hit);save.hidden=true;share.hidden=false;
+   record=hit;attempted=false;preview.textContent=formatPackingCopy(hit,receipt);save.hidden=true;share.hidden=false;
    try{
-    await navigator.clipboard.writeText(format(hit));result('Saved and copied '+hit.requestNo+'. Paste into Accounts when ready.');
+    await navigator.clipboard.writeText(formatPackingCopy(hit,receipt));result('Saved and copied '+hit.requestNo+'. Paste into Accounts when ready.');
    }catch(_){result('Saved '+hit.requestNo+'. If you want to send it, tap Copy / Share Saved Request.');}
   }catch(e){result(e.message);if(!/^Save not confirmed|receipt not verified|Concurrent database/i.test(e.message)){attempted=false;save.hidden=true;prep.hidden=false;}}
   finally{lock(false);if(attempted){type.disabled=actor.disabled=prep.disabled=true;}}
@@ -458,7 +509,7 @@ function mountPackingRequest(host,receipt){
  share.onclick=async()=>{
   if(!record||busy)return;
   lock(true);
-  try{await simpleShare(record,'share',result);}finally{lock(false);}
+  try{await simpleShare(record,'share',result,null,receipt);}finally{lock(false);}
  };
  void prepare();
 }
@@ -477,6 +528,6 @@ function mount(){
  window.CFM_ADV_BILL_V444.simpleAction=simpleAction;
  try{window.updateBillRequestPreview?.()}catch(_){}
 }
-window.CFM_ADV_BILL_V444={summary,transition,format,mount,simpleItems,simpleFormat,packingProof,mountPackingRequest,buildPackingRequest};
+window.CFM_ADV_BILL_V444={summary,transition,format,mount,simpleItems,simpleFormat,packingProof,mountPackingRequest,buildPackingRequest,copyRequestForSlip,copyPackingRequest,formatPackingCopy};
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount);else mount();let n=0;const timer=setInterval(()=>{mount();if($('abrStatus')||++n>120)clearInterval(timer)},500);
 })();

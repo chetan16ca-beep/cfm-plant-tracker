@@ -378,7 +378,7 @@ function summary(){
    ' · Previous '+esc(x.previousDispatched)+' · Balance '+esc(x.balanceAfter)+
    '<small>'+esc((x.createdAt||'').slice(0,19).replace('T',' '))+'</small>'+
    '<button type="button" data-pack-id="'+esc(x.id)+'" data-kind="slip">🖨 Reprint Slip + '+esc(x.bundleCount||x.packages||1)+' Bundle Label(s)</button> '+
-   (isSavedBillSlip(x)?'<button type="button" data-pack-id="'+esc(x.id)+'" data-kind="bill">Bill Request</button> ':'')+
+   (isSavedBillSlip(x)?'<button type="button" data-pack-id="'+esc(x.id)+'" data-kind="bill">Bill Request</button> <button type="button" data-pack-id="'+esc(x.id)+'" data-kind="bill-copy" title="Copy the saved Bill Request for this exact slip">Copy Bill Request</button> ':'')+
    (x.id&&isSavedBillSlip(x)?'<button type="button" data-edit-pack-note="'+esc(x.id)+'">Edit Remark</button> ':'')+
    '<button type="button" data-pack-id="'+esc(x.id)+'" data-kind="delete" class="pack-delete-row" title="Delete only this dummy/test Packing Slip">🗑 Delete</button></div>').join(''):
   '<small>No confirmed packing slips in Cloud history for this company yet.</small>';
@@ -775,6 +775,14 @@ function build(){
   const item=slips().find(x=>String(x.id)===String(b.dataset.packId));
   if(!item){say('Slip not present in live Cloud history. Refresh first.',true);return}
   if(b.dataset.kind==='bill'){showPackingBill(item,true);return}
+  if(b.dataset.kind==='bill-copy'){
+   if(b.disabled||busy)return;
+   const api=window.CFM_ADV_BILL_V444;
+   if(!api?.copyPackingRequest){say('Bill Request not loaded. Refresh ERP and try again.',true);return;}
+   b.disabled=true;say('Checking saved Bill Request for '+item.slipNo+'…');
+   void api.copyPackingRequest(item,m=>say(m)).then(result=>{if(result===false)showPackingBill(item,true)}).finally(()=>{b.disabled=false});
+   return;
+  }
   if(b.dataset.kind==='delete'){deletePackingSlips(false,String(item.id));return}
   if(b.dataset.kind==='carton')printCartonLabel(item);
   else printSlip(true,item);

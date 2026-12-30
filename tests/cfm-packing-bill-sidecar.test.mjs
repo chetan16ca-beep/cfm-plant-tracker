@@ -45,3 +45,24 @@ test('request draft uses exact confirmed partial shipment, and duplicate request
  assert.throws(()=>api.buildPackingRequest(p,slip,'BILL','Office'),/already has a request/);
  assert.throws(()=>api.buildPackingRequest(p,{...slip,id:'other'},'BILL','Office'),/not confirmed/);
 });
+
+test('packing history Copy Bill Request is adjacent to Bill Request and never posts',async()=>{
+ const src=read('cfm-advanced-bill-request-v444.js'),dispatch=read('cfm-packing-slip-dispatch-v355.js');
+ assert.match(dispatch,/data-kind="bill">Bill Request<\/button> <button[^\n]+data-kind="bill-copy"/);
+ assert.match(dispatch,/api\.copyPackingRequest\(item,m=>say\(m\)\)/);
+ let payload,clipboard=[],messages=[],writes=0,reads=0;
+ const c=vm.createContext({setInterval:()=>0,window:{CFM_BILL_DISPATCH_LEDGER:{summarize:()=>({confirmedDispatchQty:3,balanceQty:7,needsLegacyReview:false,manualVerified:true})}},document:{readyState:'loading',addEventListener(){},getElementById(){return null}},validState:p=>Boolean(p),cloudFetch:async()=>{reads++;return {payload}},fetch:()=>{writes++;throw Error('Unexpected write')},navigator:{clipboard:{writeText:async t=>clipboard.push(t)}},prompt:()=>{throw Error('Unexpected prompt')}});
+ vm.runInContext(src,c);
+ const api=c.window.CFM_ADV_BILL_V444,wo={workNo:'CFM-101',party:'Test',poNo:'PO1',description:'CF Bag',description2:'5 micron',orderQty:10,itemCode:'EFPPL-2000-CF-48-TLT'};
+ const slip={...saved,poNo:'PO1',operator:'Office',partyAddress:'Verified customer shipping address'};
+ payload={pending:[wo],packingSlips:[slip],accountsQtyRequests:[]};
+ assert.equal(await api.copyPackingRequest(slip,x=>messages.push(x)),false);assert.equal(clipboard.length,0);
+ const made=api.buildPackingRequest(payload,slip,'BOTH','Office');api.transition(payload,made.req);
+ const before=JSON.stringify(payload);assert.equal(await api.copyPackingRequest(slip,x=>messages.push(x)),true);
+ assert.equal(clipboard.length,1);assert.match(clipboard[0],/Packing Slip: PS-1/);assert.match(clipboard[0],/WO: CFM-101/);assert.match(clipboard[0],/Qty: 3 Nos\./);assert.match(clipboard[0],/Total Qty: 3 Nos\./);assert.doesNotMatch(clipboard[0],/Order Qty: 10|Ship-to|Internal request|Requested By/);
+ assert.equal(JSON.stringify(payload),before);assert.equal(writes,0);
+ assert.equal(await api.copyPackingRequest({...slip,id:'wrong'},x=>messages.push(x)),null);
+ payload.accountsQtyRequests.push({...payload.accountsQtyRequests[0],id:'second',requestNo:'REQ-2'});
+ assert.equal(await api.copyPackingRequest(slip,x=>messages.push(x)),null);assert.equal(clipboard.length,1);
+ assert.match(messages.at(-1),/Multiple saved requests/);assert.ok(reads>=4);
+});
