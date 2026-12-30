@@ -102,7 +102,7 @@ function snapshot(){try{return cfmPendingBalanceSnapshot}catch(_){return null}}
 function results(){
  const current=snapshot();
  if(assessedSnapshot!==current||!assessed){
-  try{assessed=window.CFM_PENDING_BALANCES.assess(current?.payload)}catch(_){assessed=null}
+  try{assessed=(window.CFM_PENDING_BALANCES.reportAssess||window.CFM_PENDING_BALANCES.assess)(current?.payload)}catch(_){assessed=null}
   assessedSnapshot=current;
  }
  return assessed;
@@ -162,14 +162,14 @@ function partyPrintGroups(rows,balances,mode){
  return {groups:[...parties.values()].sort((a,b)=>a.name.localeCompare(b.name)),review};
 }
 function partyPrintHtml(report,scope,mode,stamp){
- const {groups,review}=report,isCut=mode==='cutting',name=isCut?'Cutting Pending':'Dispatch Pending',done=isCut?'Cut Qty':'Saved Dispatch Qty';
+ const {groups,review}=report,isCut=mode==='cutting',name=isCut?'Cutting Pending':'Dispatch Pending',done=isCut?'Cut Qty':'Reported Dispatch Qty';
  const grand=groups.reduce((s,g)=>({count:s.count+g.rows.length,order:s.order+g.order,done:s.done+g.done,balance:s.balance+g.balance}),{count:0,order:0,done:0,balance:0});
  const title='Party-wise '+name;
  const cell=x=>'<td>'+esc(x??'—')+'</td>',qty=x=>'<td class="q">'+esc(fmt(x))+'</td>';
  return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+title+'</title><style>'+
  '@page{size:A4 landscape;margin:11mm}*{box-sizing:border-box}body{margin:0;background:#edf1f5;color:#172637;font:13px system-ui,sans-serif}.sheet{max-width:1160px;margin:16px auto;background:#fff;padding:24px}header{border-bottom:2px solid #1f3850;margin-bottom:12px;padding-bottom:8px}.brand{font-size:12px;font-weight:700;letter-spacing:.04em}h1{margin:5px 0;font-size:25px}p{margin:5px 0;overflow-wrap:anywhere}table{width:100%;border-collapse:collapse;margin:0 0 16px;table-layout:fixed}caption{text-align:left;background:#e8f0f6;font-weight:750;padding:6px 7px;border:1px solid #b6c9d9;break-after:avoid}thead{display:table-header-group}th,td{padding:5px 6px;border:1px solid #c8d3df;text-align:left;overflow-wrap:anywhere}th{background:#f1f4f7}.q{text-align:right;font-variant-numeric:tabular-nums}tr{break-inside:avoid}.sub{font-weight:750;background:#f5f7fa}.grand{break-inside:avoid;border-top:2px solid #1f3850;padding:10px 7px 0;font-weight:750}.grand strong{font-size:16px}.warn{border:1px solid #be8a30;padding:5px}.tools{margin-bottom:12px}button{padding:9px 13px;border:0;border-radius:5px;background:#12665c;color:white;font-weight:700;cursor:pointer}@media(max-width:650px){.sheet{margin:0;padding:12px}.group{overflow:auto}table{min-width:680px}}@media print{body{background:#fff;font-size:9pt}.sheet{margin:0;padding:0;max-width:none}.tools{display:none}h1{font-size:18pt}.group{overflow:visible}table{min-width:0}caption{break-after:avoid}}'+
  '</style></head><body><main class="sheet"><div class="tools"><button type="button" id="cfmPartyDoPrint">Print / Save as PDF</button> <span id="cfmPartyPrintMessage" role="status"></span></div><header><div class="brand">EAGLE FILTRATION PRODUCT PRIVATE LIMITED</div><h1>'+title+'</h1><p>'+esc(scope)+'</p><p>Verified '+esc(stamp)+' IST · '+grand.count+' work orders · <strong>'+name+': '+esc(fmt(grand.balance))+'</strong></p><p>'+
- (isCut?'Use only the Cutting Pending table to assign cutting. Verify held entries; do not cut those again.':'Order Qty minus actual saved dispatch. This is not a cutting instruction. Printing or reprinting does not deduct quantity.')+'</p></header>'+
+ (isCut?'Use only the Cutting Pending table to assign cutting. Verify held entries; do not cut those again.':'Order Qty minus saved dispatch and owner-confirmed historical dispatch. Historical corrections are for planning only; they do not create Packing Slips or Bill Requests. Printing or reprinting does not deduct quantity.')+'</p></header>'+
  groups.map(g=>'<section class="group"><table><caption>'+esc(g.name)+' · '+esc(fmt(g.balance))+' pending</caption><thead><tr><th>Work Order</th><th>PO No.</th><th>Product</th><th class="q">Order Qty</th><th class="q">'+done+'</th><th class="q">'+name+'</th></tr></thead><tbody>'+
  g.rows.map(r=>'<tr>'+cell(r.wo)+cell(r.po)+cell(r.product)+qty(r.qty)+qty(r.done)+qty(r.balance)+'</tr>').join('')+
  '<tr class="sub"><td colspan="3">Party total</td>'+qty(g.order)+qty(g.done)+qty(g.balance)+'</tr></tbody></table></section>').join('')+
@@ -189,7 +189,7 @@ async function printPartyPending(mode='dispatch',printAll=false){
  const read=async()=>{
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),20000);
   let current;try{current=await cloudFetch(controller.signal)}finally{clearTimeout(timer)}
-  const balances=window.CFM_PENDING_BALANCES.assess(current?.payload);
+  const balances=(window.CFM_PENDING_BALANCES.reportAssess||window.CFM_PENDING_BALANCES.assess)(current?.payload);
   if(snapshot()&&Number(current.version)<Number(snapshot().version))throw Error('A newer ERP update arrived. Try again.');
   cfmPendingAcceptBalanceSnapshot(current);
   const rows=[...balances.keys()].filter(r=>(!party||String(r.party||'')===party)&&(!product||String(r.description||'')===product)&&
@@ -252,7 +252,7 @@ function td(col,label,html,cls=''){
 function tableRow(r){
  const qty=num(r.orderQty),cut=num(r.cutQty),v=verdict(r),stage=latestRecordedStage(r);
  const badge=(value,review)=>'<span class="cfm400-q bal">'+(review?'Verify':value==null?'—':fmt(value))+'</span>';
- const message=v?.cutReview||v?.dispatchReview||(v?.shipped?'Dispatched':stage.label);
+ const message=v?.dispatchReview||(v?.historicalApplied?(v.shipped?'Historical dispatch confirmed (no slip)':'Historical partial dispatch · '+fmt(v.sent)+' Nos'):(v?.cutReview||(v?.shipped?'Dispatched':stage.label)));
  const wo=r.workNo||'—';
  return '<tr>'+
  td('wo','Work Order / PO','<b class="cfm400-workno">'+esc(wo)+'</b><small class="cfmPendingPO">PO: '+esc(String(r.poNo||'').trim()||String(r.customerPoNo||'').trim()||'Not recorded')+'</small>')+
@@ -276,7 +276,7 @@ function showOrderDetails(id){
  orderDialog.querySelector('#cfmPendingDetailBody').innerHTML=
   '<dl class="cfmPendingDetailMeta">'+field('Party / Company',r.party)+field('PO No.',r.poNo||r.customerPoNo)+
   field('EFPPL / Item Code',r.efpplCode||r.itemCode||r.eagleCode)+field('Product',r.description)+
-  field('Order Qty',fmt(qty))+field('Cut Qty',fmt(cut))+field('Cutting Pending',v?.cutReview||(v?.cutting==null?'—':fmt(v.cutting)))+field('Saved Dispatch Qty',v?.sent==null?'—':fmt(v.sent))+field('Dispatch Pending',v?.dispatchReview||(v?.dispatch==null?'—':fmt(v.dispatch)))+'</dl>'+targetSizePanel(r)+
+  field('Order Qty',fmt(qty))+field('Cut Qty',fmt(cut))+field('Cutting Pending',v?.cutReview||(v?.cutting==null?'—':fmt(v.cutting)))+field('Reported Dispatch Qty',v?.sent==null?'—':fmt(v.sent))+(v?.historicalApplied?field('Historical adjustment (no slip)',fmt(v.sent-v.liveSent)):'')+field('Dispatch Pending',v?.dispatchReview||(v?.dispatch==null?'—':fmt(v.dispatch)))+'</dl>'+targetSizePanel(r)+
   '<h3>Recorded production stages</h3>'+stageItems(r)+
   '<p class="cfmPendingNote">Cutting and Dispatch are separate. Do not repeat cutting while a register entry needs review.</p>';
  if(!orderDialog.open)orderDialog.showModal();
@@ -354,7 +354,7 @@ function draw(){
  allLabel.textContent='All Parties · '+ship.length+' WO · '+fmt(sum(ship,'dispatch'))+' dispatch pending';allPrint.disabled=false;
  const visible=display.slice(0,250);
  board.querySelector('#cfm400Rows').innerHTML=visible.length?visible.map(tableRow).join(''):'<tr><td colspan="9" class="cfm400-empty">No verified Work Orders match the selected filters.</td></tr>';
- board.querySelector('#cfm400Status').textContent=(error?'Last verified Cloud snapshot • recheck unavailable':'Verified Cloud Pending • no data changed')+' · '+display.length+' results'+(display.length>250?' · First 250 shown; use Search to narrow':'')+' · Packing Slip save updates Dispatch Pending only';
+ board.querySelector('#cfm400Status').textContent=(error?'Last verified Cloud snapshot • recheck unavailable':'Verified Cloud Pending • no data changed')+' · '+display.length+' results'+(display.length>250?' · First 250 shown; use Search to narrow':'')+' · '+checked.filter(v=>v.historicalApplied).length+' owner-confirmed old dispatch corrections reflected · Packing Slip is still mandatory for new dispatch and billing';
  selectOptions(opened);
  allocation();
 }

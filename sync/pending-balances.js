@@ -89,5 +89,37 @@ function assess(payload,ledger=root.CFM_BILL_DISPATCH_LEDGER){
  }
  return result;
 }
-root.CFM_PENDING_BALANCES={assess};
+// Owner-confirmed historical dispatch is only a planning/report overlay. Do
+// not use this result for Packing Slip, bill/challan, inventory or writes.
+// The original assess() remains the authority for operational documents.
+function reportAssess(payload,ledger=root.CFM_BILL_DISPATCH_LEDGER){
+ const result=assess(payload,ledger),audit=payload?.meta?.penReconciliation20261230;
+ if(audit?.batchId!=='CFM-PEN-20261230'||audit?.status!=='REPORT_RECONCILED_POSTING_BLOCKED_BY_PACKING_SLIP_RULE'||!Array.isArray(audit.entries))return result;
+ const entries=new Map(),duplicates=new Set();
+ for(const a of audit.entries){
+  if(a?.action!=='HISTORICAL_DISPATCH_RECONCILIATION')continue;
+  const k=wo(a);if(!k)continue;
+  if(entries.has(k))duplicates.add(k);else entries.set(k,a);
+ }
+ for(const [o,v] of result){
+  const k=wo(o),a=entries.get(k);
+  if(!a||v.excluded||v.shipped)continue;
+  const q=Number(o.orderQty),prior=a.previousReportedDispatch,target=a.confirmedCumulativeDispatch;
+  const match=!duplicates.has(k)&&norm(o.workNo)===norm(a.workNo)&&norm(o.party)===norm(a.party)&&norm(o.poNo)===norm(a.poNo)&&norm(o.description)===norm(a.description)&&norm(o.description2)===norm(a.description2)&&Number(a.orderQty)===q;
+  if(!match||!Number.isSafeInteger(prior)||!Number.isSafeInteger(target)||prior<0||target<=prior||target>q){
+   v.dispatchReview='Historical dispatch identity or quantity needs review';v.dispatchOpen=false;v.cutOpen=false;v.cutReview='Historical dispatch needs review (do not re-cut)';continue;
+  }
+  if(Number.isSafeInteger(v.sent)&&v.sent>=target)continue;
+  if(!v.dispatchOpen||v.dispatchReview||v.sent!==prior){
+   v.dispatchReview='Historical dispatch overlap needs review';v.dispatchOpen=false;v.cutOpen=false;v.cutReview='Historical dispatch needs review (do not re-cut)';continue;
+  }
+  v.historicalApplied=true;v.liveSent=v.sent;v.historicalSent=target;v.sent=target;v.dispatch=q-target;
+  v.dispatchOpen=v.dispatch>0;v.shipped=v.dispatch===0;
+  // Never schedule a reported dispatched quantity for another production run.
+  if(v.shipped){v.cutOpen=false;v.cutting=null;v.cutReview=''}
+  else if(v.cut<target){v.cutOpen=false;v.cutting=null;v.cutReview='Historical dispatch exceeds linked cutting (do not re-cut)'}
+ }
+ return result;
+}
+root.CFM_PENDING_BALANCES={assess,reportAssess};
 })(typeof window==='undefined'?globalThis:window);
