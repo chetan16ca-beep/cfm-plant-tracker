@@ -72,5 +72,6 @@ test('saved size notes are visible without Eagle code and not promoted to approv
  assert.ok(html.includes('CUTTING REF: 55″ R x 65″ H | READY REF: 38″ R x 62″ H'));
  assert.ok(html.includes('BODY (both layers): 32 x 52 in'));
  assert.match(html,/SIZE NOT CONFIRMED/);
+ assert.equal((html.match(/<article class=/g)||[]).length,2);
  assert.doesNotMatch(html,/<td class="target">[^<]*60″/);
 });

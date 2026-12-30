@@ -131,7 +131,10 @@ function followupSheet(rows,n,total,date){
  return '<article class="sheet cut03"><div class="cut03-header"><div><p>EAGLE FILTRATION PRODUCT PRIVATE LIMITED</p><h3>CUTTING FOLLOW-UP · UNTIL FULL DISPATCH</h3><p>TRACKING ONLY — DO NOT RE-CUT WITHOUT VERIFIED BALANCE</p></div><aside><b>DATE: '+esc(displayDay(date))+'</b><br>Page '+n+'/'+total+'</aside></div><h4>Owner-requested follow-up</h4><table class="cut03-summary">'+widths([11,36,8,8,10,10,17])+header+'<tbody>'+body+'</tbody></table><div class="sheetfooter">These orders stay on this paper until full verified dispatch. Reported Dispatch is not cutting quantity. Do not issue new cloth or enter cutting from this follow-up table. Cloud snapshot '+esc(updated||'—')+'.</div></article>';
 }
 function renderPages(){
- const orders=sorted().filter(o=>openOrder(o)&&selected.has(o.workNo)),page=el('pages'),capacity=pageSize(),track=trackingRows(),planPages=Math.ceil(orders.length/capacity),followPages=Math.ceil(track.length/12),total=planPages+followPages;
+ const orders=sorted().filter(o=>openOrder(o)&&selected.has(o.workNo)),page=el('pages'),requestedCapacity=pageSize(),track=trackingRows();
+ // Keep each reference-bearing register and its footer together on one physical A4 page.
+ const capacity=orders.some(o=>registerRows(o,0).includes('class="size-reference"'))?Math.min(3,requestedCapacity):requestedCapacity;
+ const planPages=Math.ceil(orders.length/capacity),followPages=Math.ceil(track.length/12),total=planPages+followPages;
  if(!orders.length&&!track.length){page.innerHTML='<p class="empty">Select Work Orders above to preview Design 03.</p>';return}
  page.innerHTML=Array.from({length:planPages},(_,i)=>renderSheet(orders.slice(i*capacity,i*capacity+capacity),i+1,total,el('day').value,capacity)).join('')+
  Array.from({length:followPages},(_,i)=>followupSheet(track.slice(i*12,i*12+12),planPages+i+1,total,el('day').value)).join('');
