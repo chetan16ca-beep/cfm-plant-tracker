@@ -5,7 +5,7 @@ const el=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const digits=s=>Number(String(s||'').match(/(\d+)$/)?.[1]||0);
 const normal=s=>String(s??'').trim().toUpperCase();
-const all=[];const selected=new Set();const eligible=new Map(),recoveredSizes=new Map();let loading=false,updated='',revision=null;
+const all=[];const selected=new Set();const eligible=new Map(),recoveredSizes=new Map();let loading=false,updated='',revision=null,followup=[];
 const dateFormat=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'});
 const dateToday=()=>dateFormat.format(new Date());
 const requestedDate=new URLSearchParams(location.search).get('date')||'';
@@ -14,11 +14,13 @@ if(!el('day').value)el('day').value=dateToday();
 function status(msg,error=false){el('status').textContent=msg;el('status').classList.toggle('error',error)}
 function openOrder(o){return eligible.get(o)?.cutOpen===true}
 function reviewOrder(o){return !!eligible.get(o)?.cutReview}
+function followupOrder(o){return followup.some(x=>x.order===o)}
+function trackingRows(){return el('includeFollowup').checked!==false?followup.filter(x=>!openOrder(x.order)||!selected.has(x.order.workNo)):[]}
 function sorted(){return all.slice().sort((a,b)=>digits(a.workNo)-digits(b.workNo))}
-function visible(){const q=normal(el('search').value);return sorted().filter(o=>(!el('onlyOpen').checked||openOrder(o)||reviewOrder(o))&&(!q||[o.workNo,o.party,o.poNo,o.description,o.cloth,o.itemCode].some(x=>normal(x).includes(q))))}
+function visible(){const q=normal(el('search').value);return sorted().filter(o=>(!el('onlyOpen').checked||openOrder(o)||reviewOrder(o)||followupOrder(o))&&(!q||[o.workNo,o.party,o.poNo,o.description,o.cloth,o.itemCode].some(x=>normal(x).includes(q))))}
 const numberFormat=new Intl.NumberFormat('en-IN',{maximumFractionDigits:2});
 function fmt(n){return Number.isFinite(Number(n))?numberFormat.format(Number(n)):'-'}
-function renderCount(records=visible()){el('count').textContent=records.filter(openOrder).length+' cutting pending · '+records.filter(reviewOrder).length+' verify'+(el('onlyOpen').checked?'':' · '+records.length+' matching')+' of '+all.length+' cloud orders • '+selected.size+' selected for print';}
+function renderCount(records=visible()){el('count').textContent=records.filter(openOrder).length+' cutting pending · '+records.filter(reviewOrder).length+' verify · '+followup.length+' follow-up until dispatch'+(el('onlyOpen').checked?'':' · '+records.length+' matching')+' of '+all.length+' cloud orders • '+selected.size+' selected for print';}
 function renderChoices(){
  const records=visible();renderCount(records);
  el('orders').replaceChildren();
@@ -30,7 +32,7 @@ function renderChoices(){
   const info=document.createElement('span');
   const b=document.createElement('b');b.textContent=String(o.workNo||'No Work No')+' • '+String(o.party||'');
   const note=document.createElement('small');note.textContent=String(o.description||'')+' | PO '+String(o.poNo||o.customerPoNo||'—')+' | '+(openOrder(o)?'Cutting pending '+fmt(verdict.cutting):verdict?.cutReview||(verdict?.shipped?(verdict.historicalApplied?'Historical dispatch confirmed · do not re-cut':'Dispatched'):verdict?.cutting===0?'Cutting complete':'Not available for print'));
-  info.append(b,note);label.append(box,info);fragment.appendChild(label);
+  if(followupOrder(o)){const tag=document.createElement('small');tag.textContent='Follow until full dispatch • tracking only if cutting unverified';info.append(b,note,tag)}else info.append(b,note);label.append(box,info);fragment.appendChild(label);
  });
  if(!records.length){const empty=document.createElement('p');empty.className='empty';empty.textContent='No matching Work Orders. Check filter or refresh cloud.';fragment.append(empty);}
  el('orders').append(fragment);
@@ -115,10 +117,17 @@ function renderSheet(orders,n,total,date,capacity){
  '<div class="sheetfooter"><b>Target:</b> use saved size; if blank, verify the approved measurement before cutting. <b>Actual:</b> record after cutting, in red pen. <b>Roll CLOSE:</b> tick only on the last line if this SRL is physically empty. <b>Balance:</b> order less saved cutting.<br>'+
  'Cloud snapshot '+esc(updated||'—')+'. Historical dispatch corrections are excluded from repeat cutting. Handwriting on this sheet does not update ERP or stock.</div></article>';
 }
+function followupSheet(rows,n,total,date){
+ const heads=['Work Order','Company / Product','Order Qty','Saved Cut Qty','Reported Dispatch','Dispatch Balance','Cutting / Dispatch follow-up'];
+ const header='<thead><tr>'+heads.map(x=>'<th scope="col">'+esc(x)+'</th>').join('')+'</tr></thead>';
+ const body=rows.map(({order:o,verdict:v,note})=>'<tr><td>'+cell(o.workNo)+'</td><td>'+cell([o.party,o.description,o.description2].filter(Boolean).join(' | '))+'</td><td>'+cell(o.orderQty)+'</td><td>'+cell(v?.cut??'Verify')+'</td><td>'+cell(v?.sent??'Verify')+'</td><td>'+cell(v?.dispatch??'Verify')+'</td><td>'+cell(note)+'</td></tr>').join('');
+ return '<article class="sheet cut03"><div class="cut03-header"><div><p>EAGLE FILTRATION PRODUCT PRIVATE LIMITED</p><h3>CUTTING FOLLOW-UP · UNTIL FULL DISPATCH</h3><p>TRACKING ONLY — DO NOT RE-CUT WITHOUT VERIFIED BALANCE</p></div><aside><b>DATE: '+esc(displayDay(date))+'</b><br>Page '+n+'/'+total+'</aside></div><h4>Owner-requested follow-up</h4><table class="cut03-summary">'+widths([11,36,8,8,10,10,17])+header+'<tbody>'+body+'</tbody></table><div class="sheetfooter">These orders stay on this paper until full verified dispatch. Reported Dispatch is not cutting quantity. Do not issue new cloth or enter cutting from this follow-up table. Cloud snapshot '+esc(updated||'—')+'.</div></article>';
+}
 function renderPages(){
- const orders=sorted().filter(o=>openOrder(o)&&selected.has(o.workNo)),page=el('pages'),capacity=pageSize(),total=Math.ceil(orders.length/capacity);
- if(!orders.length){page.innerHTML='<p class="empty">Select Work Orders above to preview Design 03.</p>';return}
- page.innerHTML=Array.from({length:total},(_,i)=>renderSheet(orders.slice(i*capacity,i*capacity+capacity),i+1,total,el('day').value,capacity)).join('');
+ const orders=sorted().filter(o=>openOrder(o)&&selected.has(o.workNo)),page=el('pages'),capacity=pageSize(),track=trackingRows(),planPages=Math.ceil(orders.length/capacity),followPages=Math.ceil(track.length/12),total=planPages+followPages;
+ if(!orders.length&&!track.length){page.innerHTML='<p class="empty">Select Work Orders above to preview Design 03.</p>';return}
+ page.innerHTML=Array.from({length:planPages},(_,i)=>renderSheet(orders.slice(i*capacity,i*capacity+capacity),i+1,total,el('day').value,capacity)).join('')+
+ Array.from({length:followPages},(_,i)=>followupSheet(track.slice(i*12,i*12+12),planPages+i+1,total,el('day').value)).join('');
 }
 async function load(){
  if(loading)return;loading=true;el('reload').disabled=true;
@@ -126,14 +135,16 @@ async function load(){
  try{
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),20000);
   let response;
-  try{response=await fetch(CLOUD_URL+'/rest/v1/cfm_shared_state?id=eq.main&select=version%2Cupdated_at%2Cpending%3Apayload-%3Epending%2CpackingSlips%3Apayload-%3EpackingSlips%2Ccutting%3Apayload-%3Ecutting%2Caudit%3Apayload-%3Emeta-%3EpenReconciliation20261230',
+  try{response=await fetch(CLOUD_URL+'/rest/v1/cfm_shared_state?id=eq.main&select=version%2Cupdated_at%2Cpending%3Apayload-%3Epending%2CpackingSlips%3Apayload-%3EpackingSlips%2Ccutting%3Apayload-%3Ecutting%2Caudit%3Apayload-%3Emeta-%3EpenReconciliation20261230%2Cfollowup%3Apayload-%3Emeta-%3EcuttingPaperFollowup20261230',
    {cache:'no-store',signal:controller.signal,headers:{apikey:ANON,Authorization:'Bearer '+ANON,'x-cfm-key':ACCESS,Accept:'application/json'}})}
   finally{clearTimeout(timer)}
   if(!response.ok)throw Error('Cloud HTTP '+response.status);
   const data=await response.json();const row=data?.[0];if(!Array.isArray(row?.pending))throw Error('Live Work Order list missing');
   if(typeof window.CFM_TARGET_SIZES?.joinForPrint!=='function')throw Error('Target Size module not loaded. Refresh the page.');
-  if(typeof window.CFM_PENDING_BALANCES?.reportAssess!=='function')throw Error('Updated cutting balance module not loaded. Refresh the page.');
-  const assessed=window.CFM_PENDING_BALANCES.reportAssess({...row,meta:{penReconciliation20261230:row.audit}});
+  if(typeof window.CFM_PENDING_BALANCES?.reportAssess!=='function'||typeof window.CFM_PENDING_BALANCES?.cuttingFollowup!=='function')throw Error('Updated cutting balance module not loaded. Refresh the page.');
+  const payload={...row,meta:{penReconciliation20261230:row.audit,cuttingPaperFollowup20261230:row.followup}};
+  const assessed=window.CFM_PENDING_BALANCES.reportAssess(payload);
+  followup=window.CFM_PENDING_BALANCES.cuttingFollowup(payload,assessed);
   all.splice(0,all.length,...assessed.keys());
   eligible.clear();
   for(const [w,result] of assessed)eligible.set(w,result);
@@ -147,12 +158,13 @@ async function load(){
   renderChoices();renderPages();return true;
  }catch(e){
   status('Cloud refresh failed: '+(e?.message||e)+'. Do not print old orders until connection works.',true);
-  revision=null;all.length=0;selected.clear();eligible.clear();recoveredSizes.clear();renderChoices();renderPages();
+  revision=null;all.length=0;followup=[];selected.clear();eligible.clear();recoveredSizes.clear();renderChoices();renderPages();
  }finally{loading=false;el('reload').disabled=false}
 }
 el('reload').onclick=load;
 el('search').oninput=renderChoices;
 el('onlyOpen').onchange=renderChoices;
+el('includeFollowup').onchange=()=>{renderCount();renderPages()};
 el('day').onchange=renderPages;
 el('perPage').onchange=renderPages;
 el('fillPages').onclick=()=>{
@@ -167,10 +179,10 @@ el('all').onclick=()=>{visible().filter(openOrder).forEach(o=>selected.add(o.wor
 el('none').onclick=()=>{selected.clear();renderChoices();renderPages()};
 el('print').onclick=async()=>{
  if(loading)return alert('Wait until the current cloud data loads.');
- if(!selected.size)return alert('Select at least one open Work Order before printing.');
+ if(!selected.size&&!trackingRows().length)return alert('Select at least one open Work Order or include the follow-up list before printing.');
  if(!validDay(el('day').value))return alert('Select a valid plant date.');
- const current=()=>JSON.stringify(sorted().filter(o=>selected.has(o.workNo)).map(o=>[o,eligible.get(o)]));
- const previous=current(),checkedRevision=revision,layout=()=>JSON.stringify([el('day').value,pageSize(),[...selected].sort()]),originalLayout=layout();el('print').disabled=true;
+ const current=()=>JSON.stringify([sorted().filter(o=>selected.has(o.workNo)).map(o=>[o,eligible.get(o)]),trackingRows()]);
+ const previous=current(),checkedRevision=revision,layout=()=>JSON.stringify([el('day').value,pageSize(),[...selected].sort(),el('includeFollowup').checked]),originalLayout=layout();el('print').disabled=true;
  try{
   const unchanged=typeof window.CFM_PRINT_FRESHNESS?.unchanged==='function'&&
    await window.CFM_PRINT_FRESHNESS.unchanged(checkedRevision,async signal=>{
@@ -184,7 +196,7 @@ el('print').onclick=async()=>{
   if(!await load())return;
   if(originalLayout!==layout())return alert('Selection changed. Check the refreshed preview, then print again.');
   if(previous!==current())return alert('Cutting or dispatch changed. Check the refreshed selection before printing.');
-  if(selected.size&&validDay(el('day').value))window.print();
+  if((selected.size||trackingRows().length)&&validDay(el('day').value))window.print();
  }finally{el('print').disabled=false}
 };
 load();

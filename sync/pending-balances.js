@@ -121,5 +121,22 @@ function reportAssess(payload,ledger=root.CFM_BILL_DISPATCH_LEDGER){
  }
  return result;
 }
-root.CFM_PENDING_BALANCES={assess,reportAssess};
+// Owner-requested cutting-paper follow-ups remain visible until actual
+// full dispatch. These are tracking rows, not additional cutting quantities.
+function cuttingFollowup(payload,results){
+ const audit=payload?.meta?.cuttingPaperFollowup20261230;
+ if(audit?.batchId!=='CFM-CUTTING-FOLLOWUP-20261230'||!Array.isArray(audit.entries))return [];
+ const orders=[...results.keys()],seen=new Set(),out=[];
+ for(const a of audit.entries){
+  const key=wo(a);if(!key||seen.has(key))continue;seen.add(key);
+  const matching=orders.filter(o=>wo(o)===key),o=matching[0],q=Number(a.orderQty);
+  const exact=matching.length===1&&norm(o.workNo)===norm(a.workNo)&&norm(o.party)===norm(a.party)&&norm(o.poNo)===norm(a.poNo)&&norm(o.description)===norm(a.description)&&norm(o.description2)===norm(a.description2)&&Number(o.orderQty)===q;
+  if(!exact){out.push({order:a,verdict:null,note:'Work Order identity changed; verify before action'});continue}
+  const v=results.get(o);
+  if(v.excluded||v.shipped&&v.sent===q)continue;
+  out.push({order:o,verdict:v,note:v.cutReview||v.dispatchReview||(v.shipped?'Full dispatch proof needs review':v.cutOpen?'Cutting pending; refer to regular cutting plan':'Follow until full dispatch')});
+ }
+ return out;
+}
+root.CFM_PENDING_BALANCES={assess,reportAssess,cuttingFollowup};
 })(typeof window==='undefined'?globalThis:window);

@@ -184,7 +184,7 @@ function mount(el){
   if(action==='productionQC'){const qc=window.CFMProductionQC;if(qc?.open)qc.open();else alert.textContent='QC Toolkit is loading. Try again shortly.';return;}
   if(action==='orderControl'){launch('ocOpen');return;}
   if(action==='print'){launch('cfmUnifiedPrintLaunch');return;}
-  if(action==='cuttingPrint'){window.top.location.assign(new URL('./cutting-print-live.html?v=r479',document.baseURI).href);return;}
+  if(action==='cuttingPrint'){window.top.location.assign(new URL('./cutting-print-live.html?v=r480',document.baseURI).href);return;}
   if(action==='cleaning'){
    if(typeof window.cfmOpenCleaningSopToday==='function')window.cfmOpenCleaningSopToday();else alert.textContent='Cleaning SOPs are loading. Try again shortly.';
    return;

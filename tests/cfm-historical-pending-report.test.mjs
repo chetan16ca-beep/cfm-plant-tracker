@@ -48,6 +48,16 @@ test('cutting print and top dashboard use the owner-confirmed report overlay; st
  assert.match(print,/audit%3Apayload-%3Emeta-%3EpenReconciliation20261230/);
  assert.match(print,/CFM_PENDING_BALANCES.reportAssess/);
  assert.match(read('cfm-department-first-dashboard.js'),/reportAssess/);
- assert.match(read('cutting-print-live.html'),/pending-balances\.js\?v=r479/);
+ assert.match(read('cutting-print-live.html'),/pending-balances\.js\?v=r480/);
  assert.doesNotMatch(read('cfm-cutting-completion-form.js'),/reportAssess/);
+});
+
+test('follow-up remains after cutting is verified and disappears only at actual full dispatch',()=>{
+ const r={...row,cutQty:10};const p=payload([],r);p.meta.cuttingPaperFollowup20261230={batchId:'CFM-CUTTING-FOLLOWUP-20261230',entries:[entry]};
+ let v=api.reportAssess(p,ledger(4));let list=api.cuttingFollowup(p,v);assert.equal(list.length,1);assert.equal(list[0].verdict.cutting,0);assert.equal(list[0].verdict.dispatch,6);
+ v=api.reportAssess(p,ledger(10));assert.equal(api.cuttingFollowup(p,v).length,0);
+});
+test('changed identity is held for review and never guessed',()=>{
+ const p=payload([],row);p.meta.cuttingPaperFollowup20261230={batchId:'CFM-CUTTING-FOLLOWUP-20261230',entries:[{...entry,party:'Different'}]};
+ const list=api.cuttingFollowup(p,api.reportAssess(p,ledger(1)));assert.equal(list.length,1);assert.equal(list[0].verdict,null);assert.match(list[0].note,/identity changed/);
 });
