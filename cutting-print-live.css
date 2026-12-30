@@ -63,3 +63,5 @@ label{display:inline-flex;gap:6px;align-items:center}
 }
 
 .cut03 .close-mark{text-align:center}.cut03 .roll-close-box{display:inline-block;width:3mm;height:3mm;border:0.25mm solid #8b211b;vertical-align:middle}
+
+.cut03 .cut03-register .size-reference td{height:auto;background:#fff7df;color:#644400;font:7pt/1.2 Arial;padding:.7mm 1.3mm;overflow-wrap:anywhere}.cut03 .size-reference .ref{font-size:7pt}

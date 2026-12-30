@@ -31,11 +31,11 @@ test('changed pending quantities redraw and require operator to print again',asy
 test('unavailable metadata falls back to original full validation, never blindly prints',async()=>{
  const h=pendingHarness();await h.c.printPartyPending();h.fail();await h.click();assert.deepEqual(h.stats(),{full:2,meta:1,prints:1,write:1});
 });
-function cuttingHarness(withFollowup=false){
+function cuttingHarness(withFollowup=false,customOrders=null){
  const nodes={},alerts=[];let prints=0,meta=0,full=0,latest=100,qty=10;
  function element(id){return nodes[id]??= {id,value:id==='perPage'?'4':'',checked:id==='onlyOpen'||withFollowup&&id==='includeFollowup',innerHTML:'',textContent:'',children:[],classList:{toggle(){}},append(...x){this.children.push(...x)},appendChild(x){this.children.push(x)},replaceChildren(){this.children=[]}}}
  const doc={getElementById:element,createDocumentFragment:()=>({children:[],appendChild(x){this.children.push(x)},append(x){this.children.push(x)}}),createElement:t=>({tag:t,children:[],append(...x){this.children.push(...x)}})};
- const c=context({document:doc,location:{search:'?date=2026-12-26'},URLSearchParams,alert:x=>alerts.push(x),fetch:async u=>{if(u.includes('select=version,updated_at')){meta++;return {ok:true,json:async()=>[{...stamp,version:latest}]}}full++;return {ok:true,json:async()=>[{...stamp,version:latest,pending:[{workNo:'CFM-TEST',party:'TEST',description:'CF Bag 48 Ordinary',orderQty:qty,cutQty:0}],cutting:[],packingSlips:[]}]}}});
+ const c=context({document:doc,location:{search:'?date=2026-12-26'},URLSearchParams,alert:x=>alerts.push(x),fetch:async u=>{if(u.includes('select=version,updated_at')){meta++;return {ok:true,json:async()=>[{...stamp,version:latest}]}}full++;return {ok:true,json:async()=>[{...stamp,version:latest,pending:customOrders||[{workNo:'CFM-TEST',party:'TEST',description:'CF Bag 48 Ordinary',orderQty:qty,cutQty:0}],cutting:[],packingSlips:[]}]}}});
  c.window.print=()=>prints++;
  c.window.CFM_TARGET_SIZES={joinForPrint:()=>[]};
  c.window.CFM_PENDING_BALANCES={cuttingFollowup:()=>withFollowup?[{order:{workNo:'CFM-FOLLOW',party:'Test Company',description:'Tracked filter',orderQty:10},verdict:{cut:5,sent:3,dispatch:7},note:'Verify before cutting'}]:[],reportAssess:p=>new Map(p.pending.map(r=>[r,{cutOpen:true,cutting:r.orderQty,sent:0}]))};
@@ -59,4 +59,18 @@ test('packing history queries read-only projection, and print preserves all bund
 
 test('owner follow-up is printed even with no cutting selection, without creating a cutting register row',async()=>{
  const h=cuttingHarness(true);await h.load();assert.match(h.nodes.pages.innerHTML,/CUTTING FOLLOW-UP/);assert.match(h.nodes.pages.innerHTML,/CFM-FOLLOW/);assert.doesNotMatch(h.nodes.pages.innerHTML,/RED-PEN CUTTING REGISTER/);await h.nodes.print.onclick();assert.equal(h.stats().prints,1);
+});
+
+test('saved size notes are visible without Eagle code and not promoted to approved targets',async()=>{
+ const h=cuttingHarness(false,[
+ {workNo:'CFM-882',party:'Willowood',description:'ANFD Filter Cloth',description2:'RCVD 1302 Discharge',orderQty:3,cutQty:0,measurementStatus:'VERIFY',measurementAuto:'TOP ROUND: 60″ | HEIGHT: 24″ | BOTTOM ROUND: 34″'},
+ {workNo:'CFM-883',party:'Willowood',description:'ANFD Filter Cloth',description2:'RCVD 1301 Charging',orderQty:3,cutQty:0,measurementStatus:'VERIFY',measurementAuto:'CUTTING REF: 55″ R x 65″ H | READY REF: 38″ R x 62″ H'},
+ {workNo:'CFM-967',party:'REGAL U-1',description:'Basket Filter Bag Double Layer',orderQty:10,cutQty:0,measurementStatus:'READY',measurementAuto:'BODY (both layers): 32 x 52 in | DIA (both layers): 17 x 17 in'},
+ {workNo:'CFM-881',party:'Willowood',description:'ANFD Filter Cloth',orderQty:3,cutQty:0,measurementStatus:'REQUIRED',measurementAuto:'MEASUREMENT REQUIRED'}
+ ]);await h.load();h.nodes.all.onclick();const html=h.nodes.pages.innerHTML;
+ assert.match(html,/SAVED SIZE REFERENCE — VERIFY BEFORE CUTTING: TOP ROUND: 60″/);
+ assert.ok(html.includes('CUTTING REF: 55″ R x 65″ H | READY REF: 38″ R x 62″ H'));
+ assert.ok(html.includes('BODY (both layers): 32 x 52 in'));
+ assert.match(html,/SIZE NOT CONFIRMED/);
+ assert.doesNotMatch(html,/<td class="target">[^<]*60″/);
 });

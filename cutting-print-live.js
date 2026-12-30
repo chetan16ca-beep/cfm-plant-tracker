@@ -98,7 +98,14 @@ function summaryRow(o,n){
 function registerRows(o,n){
  const recovered=recoveredSizes.get(o),design=recovered?{...o,cuttingTargetSizes:recovered.rows}:o;
  const parts=productParts(design),target=savedTargetSizes(design),rows=window.CFM_TARGET_SIZES?.joinForPrint(design,parts,target);
- return '<tbody class="cut-lines" aria-label="Work Order '+esc(o.workNo||ref(n))+'">'+Array.from({length:5},(_,line)=>{
+ // Display recorded size references independently of approved cut targets.
+ const raw=txt(o.measurementAuto),hasTarget=Array.isArray(rows)&&rows.some(r=>txt(r?.size))||[...target.values()].some(txt);
+ const hasReference=Boolean(raw&&/\d/.test(raw)&&!/^MEASUREMENT REQUIRED$/i.test(raw));
+ const detail=txt(o.description2),showReference=hasReference&&(!hasTarget||normal(o.measurementStatus)==='VERIFY');
+ const note=showReference?'SAVED SIZE REFERENCE — VERIFY BEFORE CUTTING: '+raw:!hasTarget?'SIZE NOT CONFIRMED — verify approved cutting size.':'';
+ const reference=note?'<tr class="size-reference"><th class="ref">'+ref(n)+'</th><td colspan="10">'+(detail?'<b>'+esc(detail)+'</b> · ':'')+esc(note)+'</td></tr>':'';
+
+ return '<tbody class="cut-lines" aria-label="Work Order '+esc(o.workNo||ref(n))+'">'+reference+Array.from({length:5},(_,line)=>{
   const part=rows?.[line]?.part??parts[line]??'',size=rows?.[line]?.size??target.get(normal(part))??'';
   return '<tr>'+(line===0?'<th scope="rowgroup" rowspan="5" class="ref bigref">'+ref(n)+'</th>':'')+
    '<td class="line-index">'+(line+1)+'</td><td>'+esc(part)+'</td><td class="hand"></td><td class="hand"></td>'+
@@ -114,7 +121,7 @@ function renderSheet(orders,n,total,date,capacity){
  '<h4>A. WORK ORDER SUMMARY</h4><table class="cut03-summary" aria-label="Work order summary">'+widths([4,9.5,33,12,9,7,6.5,7,6.5,5.5])+heads(summary,[8])+'<tbody>'+orders.map(summaryRow).join('')+'</tbody></table>'+
  '<h4>B. RED-PEN CUTTING REGISTER <small>Use the matching Ref. from the summary</small></h4>'+
  '<table class="cut03-register" aria-label="Red-pen cutting register">'+widths([4.5,3.8,12.5,13.6,7.5,13.5,13.5,7,6.5,6.1,11.5])+heads(register,[3,4,6,7,8,9,10])+orders.map(registerRows).join('')+'</table>'+
- '<div class="sheetfooter"><b>Target:</b> use saved size; if blank, verify the approved measurement before cutting. <b>Actual:</b> record after cutting, in red pen. <b>Roll CLOSE:</b> tick only on the last line if this SRL is physically empty. <b>Balance:</b> order less saved cutting.<br>'+
+ '<div class="sheetfooter"><b>Target:</b> use saved size; if blank, verify the approved measurement before cutting. Saved size references are not approved L × W targets. <b>Actual:</b> record after cutting, in red pen. <b>Roll CLOSE:</b> tick only on the last line if this SRL is physically empty. <b>Balance:</b> order less saved cutting.<br>'+
  'Cloud snapshot '+esc(updated||'—')+'. Historical dispatch corrections are excluded from repeat cutting. Handwriting on this sheet does not update ERP or stock.</div></article>';
 }
 function followupSheet(rows,n,total,date){
