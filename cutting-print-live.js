@@ -29,7 +29,7 @@ function renderChoices(){
   box.onchange=()=>{if(box.checked&&openOrder(o))selected.add(o.workNo);else selected.delete(o.workNo);renderCount();renderPages()};
   const info=document.createElement('span');
   const b=document.createElement('b');b.textContent=String(o.workNo||'No Work No')+' • '+String(o.party||'');
-  const note=document.createElement('small');note.textContent=String(o.description||'')+' | PO '+String(o.poNo||o.customerPoNo||'—')+' | '+(openOrder(o)?'Cutting pending '+fmt(verdict.cutting):verdict?.cutReview||(verdict?.shipped?'Dispatched':verdict?.cutting===0?'Cutting complete':'Not available for print'));
+  const note=document.createElement('small');note.textContent=String(o.description||'')+' | PO '+String(o.poNo||o.customerPoNo||'—')+' | '+(openOrder(o)?'Cutting pending '+fmt(verdict.cutting):verdict?.cutReview||(verdict?.shipped?(verdict.historicalApplied?'Historical dispatch confirmed · do not re-cut':'Dispatched'):verdict?.cutting===0?'Cutting complete':'Not available for print'));
   info.append(b,note);label.append(box,info);fragment.appendChild(label);
  });
  if(!records.length){const empty=document.createElement('p');empty.className='empty';empty.textContent='No matching Work Orders. Check filter or refresh cloud.';fragment.append(empty);}
@@ -113,7 +113,7 @@ function renderSheet(orders,n,total,date,capacity){
  '<h4>B. RED-PEN CUTTING REGISTER <small>Use the matching Ref. from the summary</small></h4>'+
  '<table class="cut03-register" aria-label="Red-pen cutting register">'+widths([4.5,3.8,12.5,13.6,7.5,13.5,13.5,7,6.5,6.1,11.5])+heads(register,[3,4,6,7,8,9,10])+orders.map(registerRows).join('')+'</table>'+
  '<div class="sheetfooter"><b>Target:</b> use saved size; if blank, verify the approved measurement before cutting. <b>Actual:</b> record after cutting, in red pen. <b>Roll CLOSE:</b> tick only on the last line if this SRL is physically empty. <b>Balance:</b> order less saved cutting.<br>'+
- 'Cloud snapshot '+esc(updated||'—')+'. Handwriting on this sheet does not update ERP or stock.</div></article>';
+ 'Cloud snapshot '+esc(updated||'—')+'. Historical dispatch corrections are excluded from repeat cutting. Handwriting on this sheet does not update ERP or stock.</div></article>';
 }
 function renderPages(){
  const orders=sorted().filter(o=>openOrder(o)&&selected.has(o.workNo)),page=el('pages'),capacity=pageSize(),total=Math.ceil(orders.length/capacity);
@@ -126,13 +126,14 @@ async function load(){
  try{
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),20000);
   let response;
-  try{response=await fetch(CLOUD_URL+'/rest/v1/cfm_shared_state?id=eq.main&select=version%2Cupdated_at%2Cpending%3Apayload-%3Epending%2CpackingSlips%3Apayload-%3EpackingSlips%2Ccutting%3Apayload-%3Ecutting',
+  try{response=await fetch(CLOUD_URL+'/rest/v1/cfm_shared_state?id=eq.main&select=version%2Cupdated_at%2Cpending%3Apayload-%3Epending%2CpackingSlips%3Apayload-%3EpackingSlips%2Ccutting%3Apayload-%3Ecutting%2Caudit%3Apayload-%3Emeta-%3EpenReconciliation20261230',
    {cache:'no-store',signal:controller.signal,headers:{apikey:ANON,Authorization:'Bearer '+ANON,'x-cfm-key':ACCESS,Accept:'application/json'}})}
   finally{clearTimeout(timer)}
   if(!response.ok)throw Error('Cloud HTTP '+response.status);
   const data=await response.json();const row=data?.[0];if(!Array.isArray(row?.pending))throw Error('Live Work Order list missing');
   if(typeof window.CFM_TARGET_SIZES?.joinForPrint!=='function')throw Error('Target Size module not loaded. Refresh the page.');
-  const assessed=window.CFM_PENDING_BALANCES.assess(row);
+  if(typeof window.CFM_PENDING_BALANCES?.reportAssess!=='function')throw Error('Updated cutting balance module not loaded. Refresh the page.');
+  const assessed=window.CFM_PENDING_BALANCES.reportAssess({...row,meta:{penReconciliation20261230:row.audit}});
   all.splice(0,all.length,...assessed.keys());
   eligible.clear();
   for(const [w,result] of assessed)eligible.set(w,result);
@@ -142,7 +143,7 @@ async function load(){
   revision={version:row.version,updated_at:row.updated_at};
   updated=row.updated_at?new Date(row.updated_at).toLocaleString('en-IN'):'unknown';
   const max=Math.max(0,...all.map(x=>digits(x.workNo)));
-  status('Cloud connected • '+all.filter(openOrder).length+' pending for cutting • '+all.filter(reviewOrder).length+' verify, do not re-cut • '+all.length+' cloud Work Orders • Last CFM-'+max+' • Updated '+updated);
+  status('Cloud connected • '+all.filter(openOrder).length+' pending for cutting • '+all.filter(reviewOrder).length+' verify, do not re-cut • '+[...assessed.values()].filter(v=>v.historicalApplied).length+' owner-confirmed historical dispatch adjustments • '+all.length+' cloud Work Orders • Last CFM-'+max+' • Updated '+updated);
   renderChoices();renderPages();return true;
  }catch(e){
   status('Cloud refresh failed: '+(e?.message||e)+'. Do not print old orders until connection works.',true);

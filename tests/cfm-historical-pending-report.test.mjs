@@ -42,3 +42,12 @@ test('only report UI accesses report overlay; bill and packing ledger remain int
  assert.doesNotMatch(read('cfm-packing-slip-dispatch-v355.js'),/reportAssess/);
  assert.doesNotMatch(read('cfm-advanced-bill-request-v444.js'),/reportAssess/);
 });
+
+test('cutting print and top dashboard use the owner-confirmed report overlay; stock, bill and packing still use actual records',()=>{
+ const print=read('cutting-print-live.js');
+ assert.match(print,/audit%3Apayload-%3Emeta-%3EpenReconciliation20261230/);
+ assert.match(print,/CFM_PENDING_BALANCES.reportAssess/);
+ assert.match(read('cfm-department-first-dashboard.js'),/reportAssess/);
+ assert.match(read('cutting-print-live.html'),/pending-balances\.js\?v=r479/);
+ assert.doesNotMatch(read('cfm-cutting-completion-form.js'),/reportAssess/);
+});

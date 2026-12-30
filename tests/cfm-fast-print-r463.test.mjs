@@ -38,7 +38,7 @@ function cuttingHarness(){
  const c=context({document:doc,location:{search:'?date=2026-12-26'},URLSearchParams,alert:x=>alerts.push(x),fetch:async u=>{if(u.includes('select=version,updated_at')){meta++;return {ok:true,json:async()=>[{...stamp,version:latest}]}}full++;return {ok:true,json:async()=>[{...stamp,version:latest,pending:[{workNo:'CFM-TEST',party:'TEST',description:'CF Bag 48 Ordinary',orderQty:qty,cutQty:0}],cutting:[],packingSlips:[]}]}}});
  c.window.print=()=>prints++;
  c.window.CFM_TARGET_SIZES={joinForPrint:()=>[]};
- c.window.CFM_PENDING_BALANCES={assess:p=>new Map(p.pending.map(r=>[r,{cutOpen:true,cutting:r.orderQty,sent:0}]))};
+ c.window.CFM_PENDING_BALANCES={reportAssess:p=>new Map(p.pending.map(r=>[r,{cutOpen:true,cutting:r.orderQty,sent:0}]))};
  const src=read('cutting-print-live.js').replace(/\nload\(\);\n\}\)\(\);\s*$/, '\nwindow.testLoad=load;\n})();');
  vm.runInContext(src,c);return{nodes,alerts,load:()=>c.window.testLoad(),stats:()=>({full,meta,prints}),update:()=>{latest++;qty++}};
 }
