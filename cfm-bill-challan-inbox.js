@@ -17,9 +17,9 @@ function lines(p){
  for(const s of slips){
   const items=A(s.items).length?s.items:[s];
   for(const i of items){
-   const wo=W(i.workNo),hit=orders.filter(o=>W(o.workNo)===wo),o=hit[0],q=i.thisDispatched??i.qty,po=T(i.poNo||o?.poNo||(!A(s.items).length?s.poNo:'')),party=T(s.party||o?.party);
-   const valid=!!T(s.id)&&!!T(s.slipNo)&&slips.filter(x=>T(x.id)===T(s.id)).length===1&&slips.filter(x=>N(x.slipNo)===N(s.slipNo)).length===1&&/^CFM-\d+$/.test(wo)&&hit.length===1&&active(o)&&items.filter(x=>W(x.workNo)===wo).length===1&&qty(q)&&qty(o.orderQty)&&Number(q)<=Number(o.orderQty)&&!!party&&N(party)===N(o.party)&&(!i.poNo||!o.poNo||N(i.poNo)===N(o.poNo));
-   rows.push({key:rowKey(T(s.id),wo),id:T(s.id),slip:T(s.slipNo),wo,party,po,category:poClass(po),code:T(i.efpplCode||o?.efpplCode||o?.eagleCode),product:T(i.description||o?.description),qty:qty(q)?Number(q):null,valid,legacy:!!T(i.billNo||i.invoiceNo||s.billNo||s.invoiceNo||o?.billNo||i.challanNo||s.challanNo||o?.challanNo)});
+   const wo=W(i.workNo),hit=orders.filter(o=>W(o.workNo)===wo),o=hit[0],q=i.thisDispatched??i.qty,po=T(i.poNo),poKnown=Object.prototype.hasOwnProperty.call(i,'poNo')&&i.poNo!=null,currentPO=T(o?.poNo),party=T(s.party||o?.party);
+   const valid=!!T(s.id)&&!!T(s.slipNo)&&slips.filter(x=>T(x.id)===T(s.id)).length===1&&slips.filter(x=>N(x.slipNo)===N(s.slipNo)).length===1&&/^CFM-\d+$/.test(wo)&&hit.length===1&&active(o)&&items.filter(x=>W(x.workNo)===wo).length===1&&qty(q)&&qty(o.orderQty)&&Number(q)<=Number(o.orderQty)&&!!party&&N(party)===N(o.party)&&poKnown&&!(poClass(po)==='PO AVAILABLE'&&poClass(currentPO)==='PO AVAILABLE'&&N(po)!==N(currentPO));
+   rows.push({key:rowKey(T(s.id),wo),id:T(s.id),slip:T(s.slipNo),wo,party,po,currentPO,dispatchCategory:poKnown?poClass(po):'PO SOURCE UNKNOWN',category:poKnown?poClass(po):'PO SOURCE UNKNOWN',code:T(i.efpplCode||o?.efpplCode||o?.eagleCode),product:T(i.description||o?.description),qty:qty(q)?Number(q):null,valid,legacy:!!T(i.billNo||i.invoiceNo||s.billNo||s.invoiceNo||o?.billNo||i.challanNo||s.challanNo||o?.challanNo)});
   }
  }
  // A work order with an inconsistent verified dispatch ledger is never closed by a document.
@@ -43,7 +43,7 @@ function tracker(p){
    if(poClass(a.po)==='PO AVAILABLE')po.add(N(a.po));
    refs.push(d.kind+' '+d.no+' ('+a.qty+')');
   }
-  const held=!r.valid||r.legacy||bad.has(r.key)||bill>r.qty||challan>r.qty||po.size>1;
+  const held=!r.valid||r.legacy||bad.has(r.key)||bill>r.qty||challan>r.qty||po.size>1||(po.size===1&&poClass(r.currentPO)==='PO AVAILABLE'&&![...po].includes(N(r.currentPO)));
   const status=held?'VERIFY SOURCE':bill===r.qty?'BILLED':bill>0?'PART BILLED':challan>0?'CHALLAN / BILL NOT RECORDED':challanRequested?'CHALLAN REQUESTED / DOCUMENT NOT RECORDED':'DOCUMENT NOT RECORDED';
   // An invoice on a packing slip is not automatically an invoice against a particular challan.
   const linked=found.filter(x=>x.d.kind==='BILL'&&x.a.challanKey).reduce((n,x)=>n+Number(x.a.qty),0),challanBalance=held||linked>challan||bill>linked&&challan>0?null:challan-linked;
@@ -91,7 +91,7 @@ function match(p,d){
   else if(!x.slip&&!d.slips.length&&!d.challanRefs.length)throw Error('No packing slip, saved challan or exact PO reference; cannot safely allocate '+(x.wo||x.code));
   if(hits.length!==1)throw Error('No unique confirmed shipment for '+x.wo+'; no quantities saved.');
   const r=hits[0],poref=T(x.po||d.po);if(used.has(r.key)||!qty(x.qty)||Number(x.qty)>r.qty-(d.kind==='BILL'?r.bill:r.challan))throw Error('Duplicate or excess '+d.kind+' qty for '+r.wo);
-  if(poClass(poref)==='PO AVAILABLE'&&r.category==='PO AVAILABLE'&&N(poref)!==N(r.trackedPO))throw Error('PO differs from recorded shipment; review source.');
+  if(poClass(poref)==='PO AVAILABLE'&&((r.category==='PO AVAILABLE'&&N(poref)!==N(r.trackedPO))||(poClass(r.currentPO)==='PO AVAILABLE'&&N(poref)!==N(r.currentPO))))throw Error('PO differs from recorded shipment; review source.');
   let challanKey='';
   if(d.kind==='BILL'&&d.challanRefs.length){
    const source=docs.filter(z=>z.kind==='CHALLAN'&&d.challanRefs.includes(N(z.no))&&N(z.party)===N(d.party)&&A(z.allocations).some(v=>rowKey(v.slipId,v.wo)===r.key));
@@ -114,21 +114,21 @@ root.CFM_BILL_CHALLAN_INBOX={lines,tracker,parse,match,prepare,docKey,poClass};
 if(typeof document==='undefined')return;
 const e=(tag,txt)=>{const x=document.createElement(tag);if(txt!=null)x.textContent=txt;return x},button=(txt,fn)=>{const b=e('button',txt);b.type='button';b.onclick=fn;return b};
 let card,detail,body,status,filter,stageFilter,search,dialog,receipt,preview,save,check,upload,payload,rows=[],checkedAt=0,draft=null,file=null,seq=0,busy=false;
-const label=x=>x==null?'Verify':String(x),heads=['Packing slip','WO','Customer / product','PO type','PO number','Dispatched','Accounts request','Challan recorded','Billed recorded','Challan bill balance','Qty without recorded bill','Document refs','Status'];
-const rowCells=r=>[r.slip,r.wo,r.party+' / '+r.product,r.category,r.trackedPO||'—',r.qty,r.requestType||'—',r.challan,r.bill,r.challanBalance,r.unrecorded,r.refs.join(', '),r.status];
-function selected(){const q=N(search?.value);return rows.filter(r=>(!filter?.value||r.category===filter.value)&&(!stageFilter?.value||(stageFilter.value==='CHALLAN'&&(r.challanRequested||r.challan>0))||(stageFilter.value==='UNRECORDED'&&r.unrecorded>0)||(stageFilter.value==='BILLED'&&r.status==='BILLED')||(stageFilter.value==='REVIEW'&&r.held))&&(!q||N([r.party,r.slip,r.wo,r.trackedPO,r.product,r.refs.join(' ')].join(' ')).includes(q)))}
+const label=x=>x==null?'Verify':String(x),heads=['Packing slip','WO','Customer / product','Dispatch PO type','Tracked PO type','Recorded PO number','Current WO PO','Dispatched','Accounts request','Challan recorded','Billed recorded','Challan bill balance','Qty without recorded bill','Document refs','Status'];
+const rowCells=r=>[r.slip,r.wo,r.party+' / '+r.product,r.dispatchCategory,r.category,r.trackedPO||'—',r.currentPO||'—',r.qty,r.requestType||'—',r.challan,r.bill,r.challanBalance,r.unrecorded,r.refs.join(', '),r.status];
+function selected(){const q=N(search?.value);return rows.filter(r=>(!filter?.value||r.dispatchCategory===filter.value)&&(!stageFilter?.value||(stageFilter.value==='CHALLAN'&&(r.challanRequested||r.challan>0))||(stageFilter.value==='UNRECORDED'&&r.unrecorded>0)||(stageFilter.value==='BILLED'&&r.status==='BILLED')||(stageFilter.value==='REVIEW'&&r.held))&&(!q||N([r.party,r.slip,r.wo,r.trackedPO,r.currentPO,r.product,r.refs.join(' ')].join(' ')).includes(q)))}
 function tab(data){const t=e('table');t.style.cssText='border-collapse:collapse;width:100%;min-width:1100px;font-size:12px';const tr=e('tr');for(const h of heads){const th=e('th',h);th.style.cssText='background:#edf4fa;padding:6px;text-align:left';tr.append(th)}t.append(tr);for(const r of data){const tr=e('tr');for(const c of rowCells(r)){const td=e('td',label(c));td.style.cssText='padding:6px;border-bottom:1px solid #dbe5ee';tr.append(td)}t.append(tr)}return t}
 function paint(){
  if(!card||!payload)return;
  const fresh=navigator.onLine&&Date.now()-checkedAt<120000;
- status.textContent=(fresh?'Live Cloud':'Last verified')+' · '+rows.length+' dispatch lines · '+rows.filter(x=>x.category==='PO AVAILABLE').length+' PO · '+rows.filter(x=>x.category==='VERBAL').length+' verbal · '+rows.filter(x=>x.category==='WITHOUT PO').length+' without PO · '+A(payload.billChallanDocumentsV1).length+' checked documents · '+rows.filter(x=>x.challanRequested).length+' exact challan-request lines. Unrecorded does not mean unpaid.';
+ status.textContent=(fresh?'Live Cloud':'Last verified')+' · '+rows.length+' dispatch lines · '+rows.filter(x=>x.dispatchCategory==='PO AVAILABLE').length+' PO · '+rows.filter(x=>x.dispatchCategory==='VERBAL').length+' verbal · '+rows.filter(x=>x.dispatchCategory==='WITHOUT PO').length+' without PO · '+A(payload.billChallanDocumentsV1).length+' checked documents · '+rows.filter(x=>x.challanRequested).length+' exact challan-request lines. Unrecorded does not mean unpaid.';
  if(detail.open){const data=selected();body.replaceChildren(e('p',data.length+' matching lines'),tab(data))}
 }
 function accept(p){try{rows=tracker(p);payload=p;checkedAt=Date.now();paint()}catch(_){payload=null;rows=[];if(status)status.textContent='Verified Cloud data unavailable; no billing status inferred';if(body)body.replaceChildren()}}
 function print(){
  if(!payload)return;const w=window.open('','_blank');if(!w){status.textContent='Allow print preview popup';return}
  const d=w.document;d.title='CFM Bill / Challan Tracker';const style=d.createElement('style');style.textContent='@page{size:A4 landscape;margin:8mm}body{font:11px Arial;color:#163249}table{font-size:8pt!important;min-width:0!important;width:100%!important}tr{break-inside:avoid}th,td{border:1px solid #b6c7d4;overflow-wrap:anywhere}@media print{button{display:none}}';d.head.append(style);
- d.body.append(e('h2','EAGLE FILTRATION PRODUCT PRIVATE LIMITED'),e('h3','Challan to Bill Tracker'),e('p','Verified records only. No document recorded is not proof that a bill is unpaid.'),button('Print A4 / Save PDF',()=>w.print()),tab(selected()));
+ d.body.append(e('h2','EAGLE FILTRATION PRODUCT PRIVATE LIMITED'),e('h3','Challan to Bill Tracker'),e('p','Original dispatch PO type is preserved. Current WO PO is not proof of a bill or challan. No recorded bill is not proof of unpaid status.'),button('Print A4 / Save PDF',()=>w.print()),tab(selected()));
 }
 function mount(){
  if(card?.isConnected)return true;const anchor=document.getElementById('cfmFrontShortcuts');if(!anchor)return false;
@@ -136,7 +136,7 @@ function mount(){
  status=e('p','Checking Cloud…');status.style.fontSize='12px';const title=e('h3','Bill / Challan Tracker');title.style.margin='0';
  detail=e('details');detail.append(e('summary','PO / verbal / without PO — dispatch & document history'));
  const controls=e('div');controls.style.cssText='display:flex;flex-wrap:wrap;gap:6px;margin:8px 0';
- filter=e('select');for(const v of ['','PO AVAILABLE','VERBAL','WITHOUT PO'])filter.append(new Option(v||'All PO types',v));filter.onchange=paint;
+ filter=e('select');for(const v of ['','PO AVAILABLE','VERBAL','WITHOUT PO','PO SOURCE UNKNOWN'])filter.append(new Option(v||'All original PO types',v));filter.onchange=paint;
  stageFilter=e('select');for(const [v,l] of [['','All dispatch'],['CHALLAN','Challan requested / recorded'],['UNRECORDED','No recorded bill balance'],['BILLED','Billed'],['REVIEW','Needs source review']])stageFilter.append(new Option(l,v));stageFilter.onchange=paint;
  search=e('input');search.type='search';search.placeholder='Party / WO / PO / slip';search.oninput=paint;
  controls.append(filter,stageFilter,search,button('Print A4',print));body=e('div');body.style.cssText='overflow:auto;max-height:480px';detail.append(controls,body);detail.ontoggle=paint;

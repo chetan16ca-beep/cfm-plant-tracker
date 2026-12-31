@@ -17,3 +17,29 @@ test('PO conflict not allowed; no PO source without later evidence remains witho
 test('duplicate slip or archived order held',()=>{const p=base();p.packingSlips.push({...p.packingSlips[0]});assert.equal(api.tracker(p)[0].status,'VERIFY SOURCE');assert.throws(()=>save(p,read()));});
 test('challan request is tracked but is not an issued document',()=>{const p=base();p.accountsQtyRequests=[{type:'CHALLAN',sourcePackingSlip:{id:'s1',slipNo:'PK/TEST/1'},items:[{workNo:'CFM-718',qty:10}]}];const [r]=api.tracker(p);assert.equal(r.challanRequested,true);assert.equal(r.challan,0);assert.equal(r.bill,0);assert.match(r.status,/CHALLAN REQUESTED/)});
 test('exact partial invoice against challan reduces challan balance only',()=>{const p=save(base(),read('CHALLAN','D-1',10),'a').next;const d=read('BILL','B-1',4,'PO-1','Challan No: D-1');const r=save(p,d,'b');assert.equal(api.tracker(r.next)[0].challanBalance,6);assert.equal(api.tracker(r.next)[0].trackedPO,'PO-1');assert.throws(()=>save(r.next,read('BILL','B-2',7,'PO-1','Challan No: D-1'),'c'),/excess/);});
+test('historical verbal dispatch remains visible after WO PO is added; exact bill confirms later PO',()=>{
+ const p=base();p.pending[0].poNo='PO-LATER';
+ let [r]=api.tracker(p);assert.equal(r.held,false);assert.equal(r.dispatchCategory,'VERBAL');assert.equal(r.category,'VERBAL');assert.equal(r.currentPO,'PO-LATER');assert.equal(r.unrecorded,10);
+ assert.throws(()=>save(p,read('BILL','B-1',4,'OTHER-PO')),/PO differs/);
+ const next=save(p,read('BILL','B-1',4,'PO-LATER')).next;[r]=api.tracker(next);
+ assert.equal(r.dispatchCategory,'VERBAL');assert.equal(r.category,'PO AVAILABLE');assert.equal(r.trackedPO,'PO-LATER');assert.equal(r.unrecorded,6);
+ assert.equal(next.packingSlips[0].poNo,'VERBLE');
+});
+test('explicit blank slip remains without PO despite later WO update; missing slip PO held',()=>{
+ const p=base();p.packingSlips[0].poNo='';p.pending[0].poNo='PO-LATER';
+ let [r]=api.tracker(p);assert.equal(r.category,'WITHOUT PO');assert.equal(r.unrecorded,10);
+ [r]=api.tracker(save(p,read('BILL','B-1',4,'PO-LATER')).next);
+ assert.equal(r.dispatchCategory,'WITHOUT PO');assert.equal(r.category,'PO AVAILABLE');assert.equal(r.unrecorded,6);
+ delete p.packingSlips[0].poNo;[r]=api.tracker(p);assert.equal(r.category,'PO SOURCE UNKNOWN');assert.equal(r.held,true);
+});
+test('real historical PO conflict remains held and a later WO PO alone cannot allocate a bill',()=>{
+ const p=base();p.pending[0].poNo='PO-LATER';assert.throws(()=>save(p,read('BILL','B-1',4,'PO-LATER','')),/unique/);
+ p.packingSlips[0].poNo='PO-OLD';assert.equal(api.tracker(p)[0].held,true);
+});
+test('later actual PO does not lose a 10-piece challan; 4 billed leaves 6 against original dispatch',()=>{
+ let p=save(base(),read('CHALLAN','D-1',10),'a').next;p.pending[0].poNo='PO-LATER';
+ assert.equal(api.tracker(p)[0].challanBalance,10);
+ p=save(p,read('BILL','B-1',4,'PO-LATER','Challan No: D-1'),'b').next;
+ const [r]=api.tracker(p);assert.equal(r.dispatchCategory,'VERBAL');assert.equal(r.trackedPO,'PO-LATER');assert.equal(r.challanBalance,6);assert.equal(r.unrecorded,6);
+ assert.throws(()=>save(p,read('BILL','B-2',7,'PO-LATER','Challan No: D-1'),'c'),/excess/);
+});
