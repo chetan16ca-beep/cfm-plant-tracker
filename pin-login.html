@@ -3,26 +3,42 @@
 *{box-sizing:border-box}body{margin:0;min-height:100dvh;display:grid;place-items:center;background:#eaf2f7;color:#15354c;font:16px/1.5 system-ui,sans-serif;padding:20px}main{background:white;width:min(440px,100%);border-radius:18px;padding:24px;box-shadow:0 12px 40px #14364f25}header{display:flex;align-items:center;gap:12px}header img{width:64px;height:64px;object-fit:contain}h1{font-size:24px;margin:0}small{color:#526674}h2{font-size:19px;margin:20px 0 5px}label{display:block;font-weight:650;margin-top:13px;font-size:14px}input{width:100%;padding:13px;font-size:24px;letter-spacing:.45em;border:1px solid #9eb7c7;border-radius:10px;text-align:center;margin-top:5px}button{display:block;width:100%;border:none;border-radius:10px;padding:13px;background:#126399;color:#fff;font:700 16px system-ui;margin-top:18px}button:disabled{opacity:.55}#status{display:block;padding:12px;background:#edf6fa;border-radius:10px;font-size:14px;min-height:48px;margin-top:15px}#setupNote{font-size:13px;color:#536775}a{color:#126399}hr{border:0;border-top:1px solid #e1e8ed;margin:20px 0}[hidden]{display:none!important}
 </style></head><body><main><header><img src="icons/icon-192.svg" alt="CFM"><div><h1>CFM ERP</h1><small>Individual device PIN access</small></div></header>
 <h2 id="who">Secure setup</h2><p id="setupNote">Waiting for device registration.</p>
-<form id="form" hidden><label for="pin">4-digit PIN</label><input id="pin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" required>
+<form id="setupLinkForm" hidden><label for="setupLink">Private one-time setup link</label><input id="setupLink" type="password" autocomplete="off" style="font-size:14px;letter-spacing:0;text-align:left" placeholder="Paste the link for this device" required><button type="submit">Continue setup</button><small>Use only the link for this device. A used link needs an owner-issued replacement.</small></form><form id="form" hidden><label for="pin">4-digit PIN</label><input id="pin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" required>
 <div id="confirmBox" hidden><label for="confirmPin">Confirm PIN</label><input id="confirmPin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off"></div>
 <button id="submit" type="submit">Unlock</button></form><p id="status" role="status" aria-live="polite">Loading…</p>
 <hr><small>PIN is verified by the server. Only registered device can sign in. The old ERP access stays active during the enrollment stage; full cloud access restriction is pending owner cutover.</small><p><a href="./">Return to ERP</a></p></main>
-<script src="./cfm-pin-client.js?v=r484"></script>
+<script src="./cfm-pin-client.js?v=r489"></script>
 <script>
 (()=>{
 const $=id=>document.getElementById(id),api=window.CFM_PIN_CLIENT,names={lala:'Lala Bhai • Mobile 1',chetan:'Chetan • Mobile 2',cfm:'CFM • PC'};
-const fragment=new URLSearchParams(location.hash.slice(1)),requested=fragment.get('user')||'',invite=fragment.get('invite')||'';
+let fragment=new URLSearchParams(location.hash.slice(1)),requested=fragment.get('user')||'',invite=fragment.get('invite')||'';
 if(location.hash)history.replaceState(null,'',location.pathname+location.search);
-let saved=api.device(),enrol=Boolean(names[requested]&&/^[0-9a-f]{64}$/.test(invite));
+let saved=api.device(),enrol=Boolean(Object.hasOwn(names,requested)&&/^[0-9a-f]{64}$/.test(invite));
 if(enrol&&saved&&saved.login!==requested){$('status').textContent='This browser already has a different registered device. Use the intended device.';return}
 let d=enrol?(saved||{login:requested,device:api.random()}):saved;
-if(!d||!names[d.login]){$('status').textContent='Device not registered. Open the one-time setup link from the owner.';return}
-$('who').textContent=names[d.login];$('setupNote').textContent=enrol?'Choose your own PIN privately. Do not share it.':'Enter your PIN to unlock the ERP.';
-$('form').hidden=false;$('confirmBox').hidden=!enrol;$('confirmPin').required=enrol;$('submit').textContent=enrol?'Set PIN & Open ERP':'Unlock ERP';$('status').textContent='Ready';
+function showPin(){
+ $('setupLinkForm').hidden=true;$('setupLink').value='';
+ $('who').textContent=names[d.login];$('setupNote').textContent=enrol?'Choose your own PIN privately. Do not share it.':'Enter your PIN to unlock the ERP.';
+ $('form').hidden=false;$('confirmBox').hidden=!enrol;$('confirmPin').required=enrol;$('submit').textContent=enrol?'Set PIN & Open ERP':'Unlock ERP';$('status').textContent='Ready';
+}
+if(!d||!Object.hasOwn(names,d.login)){
+ $('status').textContent='This installed ERP is not registered. Paste its private setup link here.';
+ $('setupLinkForm').hidden=false;
+ $('setupLinkForm').onsubmit=e=>{
+  e.preventDefault();
+  try{
+   const u=new URL($('setupLink').value.trim()),here=new URL(location.href);
+   if(u.origin!==here.origin||u.pathname!==here.pathname||u.username||u.password)throw Error();
+   const args=new URLSearchParams(u.hash.slice(1)),user=args.get('user'),code=args.get('invite');
+   if(!Object.hasOwn(names,user)||!/^[0-9a-f]{64}$/.test(code||''))throw Error();
+   requested=user;invite=code;enrol=true;d={login:user,device:api.random()};showPin();
+  }catch(_){$('setupLink').value='';$('status').textContent='Invalid setup link. Use the complete private link from the owner.';}
+ };
+}else showPin();
 $('form').onsubmit=async e=>{e.preventDefault();const pin=$('pin').value;if(!/^[0-9]{4}$/.test(pin)){ $('status').textContent='Enter exactly 4 digits.';return }
 if(enrol&&pin!==$('confirmPin').value){$('status').textContent='PINs do not match.';return}
 $('submit').disabled=true;$('status').textContent='Verifying securely…';
-try{if(enrol)api.saveDevice(d);await api.unlock(d,pin,enrol?invite:'');$('pin').value='';$('confirmPin').value='';$('status').textContent='Verified. Opening ERP…';location.replace('./?v=r484')}
+try{await api.unlock(d,pin,enrol?invite:'');$('pin').value='';$('confirmPin').value='';$('status').textContent='Verified. Opening ERP…';location.replace('./?v=r489')}
 catch(err){$('status').textContent=err.message;$('pin').value='';$('confirmPin').value='';$('pin').focus()}
 finally{$('submit').disabled=false}};
 })();

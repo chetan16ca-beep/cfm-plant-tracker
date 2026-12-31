@@ -2,7 +2,18 @@
 (function(root){
 'use strict';
 const api=root.CFM_PIN_CLIENT;if(!api){root.cfmPinReady=Promise.resolve(true);return}
-const d=api.device();if(!d){root.cfmPinReady=Promise.resolve(true);return}
+function mountAccess(session=null){
+ const add=()=>{
+  const b=document.getElementById('cfmPinLockBtn');if(!b)return;
+  b.textContent=session?'🔒 '+session.name+' · Lock':'🔒 PIN Setup / Login';
+  b.title=session?'Lock this ERP device':'Register this installed ERP using its private setup link';
+  b.disabled=false;
+  b.onclick=async()=>{if(!confirm('Save any unfinished entry before continuing. '+(session?'Lock ERP now?':'Open PIN setup in this ERP?')))return;
+   b.disabled=true;if(session)await api.lock();location.replace(new URL('pin-login.html',location.href).href);};
+ };
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',add,{once:true});else add();
+}
+const d=api.device();if(!d){root.cfmPinReady=Promise.resolve(true);mountAccess();return}
 document.documentElement.style.visibility='hidden';
 const nativeFetch=root.fetch.bind(root);
 root.fetch=async(input,init)=>{
@@ -16,9 +27,7 @@ root.cfmPinReady=(async()=>{
  const session=await api.check();
  if(!session){api.clearSession();location.replace(new URL('pin-login.html',location.href).href);return false}
  root.CFM_PIN_SESSION=Object.freeze(session);document.documentElement.style.visibility='';
- const add=()=>{const nav=document.getElementById('cfmWorkNav');if(!nav||document.getElementById('cfmPinLockBtn'))return;
- const b=document.createElement('button');b.type='button';b.id='cfmPinLockBtn';b.textContent='🔒 '+session.name+' · Lock';b.title='Lock this ERP device';b.onclick=async()=>{if(!confirm('Save any unfinished entry before locking. Lock ERP now?'))return;b.disabled=true;await api.lock();location.replace(new URL('pin-login.html',location.href).href)};nav.appendChild(b);};
- if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',add,{once:true});else add();
+ mountAccess(session);
  return true;
 })();
 })(window);
