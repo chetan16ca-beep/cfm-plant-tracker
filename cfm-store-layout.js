@@ -949,6 +949,74 @@ const clothScanCss=`
 `;
 window.CFM_CLOTH_SCAN=Object.freeze({parse:canonicalScan,rollLink,model:scanRollModel,open:showClothScan});
 
+
+/* Historical closing list: a read-only view of the actual saved Store closure status.
+   Never promote zero/unknown/absent stock to a closure or infer a physical shortage. */
+const closingColumns=['SRL No.','Cloth / EFPPL','Width (in)','Supplier','Opening MTR','Inward Date','Issue Date','Closing Date','Balance MTR','Verified Shortage','Unreconciled Difference'];
+function closureRows(payload){
+ const by=new Map();
+ for(const r of Array.isArray(payload?.store)?payload.store:[]){
+  const key=norm(r?.srlNo);if(!key)continue;
+  if(!by.has(key))by.set(key,[]);by.get(key).push(r);
+ }
+ const number=v=>S(v)!==''&&Number.isFinite(Number(v))?Number(v):null;
+ const rows=[];let duplicates=0;
+ for(const entries of by.values()){
+  const closed=entries.filter(r=>norm(r.status||r.excelTrackerStatus)==='CLOSED');
+  if(!closed.length)continue;
+  if(entries.length!==1){duplicates++;continue;}
+  const r=closed[0],date=registerDate(r.closeDate||r.closingDate);
+  const shortage=r._rollCloseV1&&r._rollCloseV1.kind==='ROLL_SHORTAGE'?number(r._rollCloseV1.shortageMtr):null;
+  rows.push({serial:S(r.srlNo),cloth:S(r.quality),code:S(r.efpplCode),width:S(r.width),supplier:S(r.supplier||r.party||r.vendor),
+   opening:number(r.openingMtr),inward:registerDate(r.entryDate||r.openingDate),issue:registerDate(r.issueDate),date,
+   balance:0,shortage,variance:r._cuttingClosureConsumptionNeedsReconciliation?number(r._cuttingClosureVarianceMtr):null});
+ }
+ rows.sort((a,b)=>b.date.localeCompare(a.date)||a.serial.localeCompare(b.serial,undefined,{numeric:true}));
+ return {rows,duplicates};
+}
+function closureFilter(rows,{query='',cloth='',from='',to=''}={}){
+ const q=norm(query).split(/\s+/).filter(Boolean);
+ return rows.filter(r=>(!cloth||r.cloth===cloth)&&(!from||(r.date&&r.date>=from))&&(!to||(r.date&&r.date<=to))&&q.every(x=>norm([r.serial,r.cloth,r.code,r.width,r.supplier].join(' ')).includes(x)));
+}
+function closureTable(rows){
+ const fmt=v=>v==null||v===''?'—':typeof v==='number'?stockFmt.format(v):v;
+ const date=v=>v?dateCaption(v):'—';
+ return '<table aria-label="Closed cloth rolls"><thead><tr>'+closingColumns.map(x=>'<th scope="col">'+esc(x)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+[r.serial,[r.cloth,r.code].filter(Boolean).join(' / '),r.width,r.supplier,r.opening,date(r.inward),date(r.issue),date(r.date),r.balance,r.shortage,r.variance].map(x=>'<td>'+esc(fmt(x))+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
+}
+function openClosingList(){
+ let dlg=$('cfmClosingList');
+ if(dlg){if(!dlg.open)dlg.showModal();dlg.reload();return;}
+ dlg=document.createElement('dialog');dlg.id='cfmClosingList';dlg.setAttribute('aria-label','Cloth Closing List');
+ dlg.style.cssText='box-sizing:border-box;width:min(96vw,1400px);max-height:92vh;overflow:auto;border:1px solid #bdd1e5;border-radius:12px;background:#fff;color:#183652;padding:14px';
+ const style=document.createElement('style');style.textContent='#cfmClosingList .close-tools{display:flex;flex-wrap:wrap;align-items:end;gap:8px;margin:10px 0}#cfmClosingList label{display:grid;gap:4px;font-size:12px;font-weight:700}#cfmClosingList input,#cfmClosingList select{min-height:36px;max-width:100%;padding:5px}#cfmClosingList .close-scroll{overflow:auto;max-height:58vh;border:1px solid #ccdce9;border-radius:7px}#cfmClosingList table{border-collapse:separate;border-spacing:0;min-width:1050px;width:100%;font-size:12px}#cfmClosingList th,#cfmClosingList td{padding:7px 8px;border-bottom:1px solid #dce6ef;text-align:left;vertical-align:top}#cfmClosingList th{position:sticky;top:0;background:#143c65;color:white;z-index:2}#cfmClosingList td:first-child{position:sticky;left:0;background:#eef4fb;font-weight:700;white-space:nowrap}#cfmClosingList th:first-child{left:0;z-index:3}';
+ dlg.append(style);
+ dlg.insertAdjacentHTML('beforeend','<div class="close-tools" style="justify-content:space-between"><h2 style="margin:0">Cloth Closing List</h2><button type="button" class="btn" data-cl="close">Back</button></div><p>All saved closed cloth rolls since ERP start. New closures appear automatically. Unreconciled difference is not confirmed shortage.</p><p data-cl="status" role="status">Checking Cloud…</p><div class="close-tools"><label>Search SRL / supplier<input type="search" data-cl="query" placeholder="e.g. EFPPL03/0346"></label><label>Cloth<select data-cl="cloth"><option value="">All cloth</option></select></label><label>Closing from<input type="date" data-cl="from"></label><label>Closing to<input type="date" data-cl="to"></label><button type="button" class="btn btn-sm" data-cl="reset">All dates / clear</button><button type="button" class="btn btn-sm" data-cl="refresh">Refresh</button><button type="button" class="btn btn-primary" data-cl="print" disabled>Print A4</button></div><div class="close-scroll" data-cl="table"></div>');
+ const el=k=>dlg.querySelector('[data-cl="'+k+'"]');
+ let model={rows:[],duplicates:0},loaded='',fresh=false,pending=false,request=0,timer=0;
+ const selected=()=>closureFilter(model.rows,{query:el('query').value,cloth:el('cloth').value,from:el('from').value,to:el('to').value});
+ function paint(){const rows=selected();
+  el('status').textContent=(loaded?(fresh?'Cloud verified: ':'Last saved Cloud check: ')+loaded:'Cloud not loaded')+' | '+rows.length+' shown / '+model.rows.length+' closed SRLs'+(model.duplicates?' | '+model.duplicates+' duplicate SRLs need review':'');
+  el('table').innerHTML=rows.length?closureTable(rows):'<p style="padding:8px">No closed rolls match.</p>';el('print').disabled=!fresh||!rows.length;
+ }
+ dlg.reload=async()=>{if(pending)return;pending=true;const seq=++request;el('refresh').disabled=true;
+  try{const out=await cloudFetch(AbortSignal.timeout(10000));if(seq!==request)return;if(!Array.isArray(out?.payload?.store))throw Error('Incomplete store.');
+   model=closureRows(out.payload);loaded=new Date().toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+' IST';fresh=true;
+   const prev=el('cloth').value,values=[...new Set(model.rows.map(r=>r.cloth).filter(Boolean))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));el('cloth').replaceChildren(new Option('All cloth',''),...values.map(x=>new Option(x,x)));if(values.includes(prev))el('cloth').value=prev;
+  }catch(_){fresh=false;}finally{pending=false;el('refresh').disabled=false;if(dlg.open)paint();}
+ };
+ for(const k of ['query','cloth','from','to'])el(k).addEventListener(k==='query'?'input':'change',paint);
+ el('reset').onclick=()=>{for(const k of ['query','cloth','from','to'])el(k).value='';paint();};
+ el('refresh').onclick=()=>dlg.reload();
+ el('close').onclick=()=>dlg.close();
+ const start=()=>{clearInterval(timer);timer=setInterval(()=>{if(dlg.open)dlg.reload()},30000);};
+ dlg.addEventListener('close',()=>{clearInterval(timer);fresh=false;});new MutationObserver(()=>{if(dlg.open)start();else clearInterval(timer)}).observe(dlg,{attributes:true,attributeFilter:['open']});
+ el('print').onclick=()=>{if(!fresh)return;const rows=selected(),w=window.open('','_blank');if(!w){window.alert('Allow pop-ups to print.');return;}
+  w.document.open();w.document.write('<!doctype html><meta charset="utf-8"><title>CFM Cloth Closing List</title><style>@page{size:A4 landscape;margin:9mm}body{font:10px Arial;color:#111}h1{font-size:18px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #aaa;padding:4px;text-align:left;vertical-align:top}th{background:#dce7f2}thead{display:table-header-group}tr{break-inside:avoid}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}</style><h1>Eagle Filtration | Cloth Closing List</h1><p>'+rows.length+' selected / '+model.rows.length+' closed SRLs · Cloud '+esc(loaded)+' · '+esc([el('cloth').value,el('from').value,el('to').value,el('query').value].filter(Boolean).join(' / ')||'All dates')+'</p><p>Unreconciled difference is not confirmed shortage. Blank = not recorded.</p>'+closureTable(rows));w.document.close();w.focus();w.setTimeout(()=>w.print(),150);
+ };
+ document.body.append(dlg);dlg.showModal();start();dlg.reload();
+}
+window.CFM_CLOSING_LIST=Object.freeze({rows:closureRows,filter:closureFilter,table:closureTable,open:openClosingList});
+
 function polishNewSrlEntry(){
  const dlg=$('editDialog'),form=$('editForm');
  if(!dlg||!form)return;
@@ -989,7 +1057,7 @@ function setup(){
   const panel=document.createElement('div');panel.className='cfmSrlSheetBar';
   panel.innerHTML='<div><strong>A4 Label Sheet</strong> <span class="cfmSrlSelectedCount" aria-live="polite"></span><small class="cfmSrlSelectedNames"></small></div>';
   panel.append(button('Print A4 Labels','btn btn-primary',()=>{if(selected.size)showLabel([...selected.values()]);}),button('Clear selection','btn',()=>{selected.clear();updateSelection();}));
-  if(key==='store'){bar.append(button('Scan Cloth SRL','btn btn-primary',()=>showClothScan()));bar.append(button('Stock Register / Print','btn btn-primary',openFullStockRegister));bar.append(button('Next Purchase Plan','btn btn-primary',openPurchasePlan));mountStockRegister(v,bar);mountAllSRL(v,list);}else bar.after(panel);
+  if(key==='store'){bar.append(button('Scan Cloth SRL','btn btn-primary',()=>showClothScan()));bar.append(button('Stock Register / Print','btn btn-primary',openFullStockRegister));bar.append(button('Closing List','btn btn-primary',openClosingList));bar.append(button('Next Purchase Plan','btn btn-primary',openPurchasePlan));mountStockRegister(v,bar);mountAllSRL(v,list);}else bar.after(panel);
   if(key==='srltracker'){
    const nav=document.createElement('div');nav.className='card-actions';
    nav.append(button('Back to Store','btn',()=>showView('store')));head.append(nav);
@@ -998,7 +1066,7 @@ function setup(){
   new MutationObserver(()=>decorate(list)).observe(list,{childList:true});
  });
  const dash=$('view-dashboard'), physicalDash=$('cfmPhysicalStockDashboard');
- if(dash){const quick=button('Cloth Roll Scan','btn btn-primary',()=>showClothScan());quick.id='cfmClothScanShortcut';(dash.querySelector('.section-head')||dash).append(quick);if(physicalDash?.nextSibling && physicalDash.nextSibling.nodeType===1)mountStockRegister(dash,physicalDash.nextSibling);else mountStockRegister(dash);}
+ if(dash){const quick=button('Cloth Roll Scan','btn btn-primary',()=>showClothScan());quick.id='cfmClothScanShortcut';(dash.querySelector('.section-head')||dash).append(quick);const closeList=button('Closing List','btn btn-primary',openClosingList);closeList.id='cfmClosingListShortcut';(dash.querySelector('.section-head')||dash).append(closeList);if(physicalDash?.nextSibling && physicalDash.nextSibling.nodeType===1)mountStockRegister(dash,physicalDash.nextSibling);else mountStockRegister(dash);}
  try{const deep=new URL(window.parent.location.href).searchParams.get('clothSrl');if(canonicalScan(deep)){window.showView?.('store');showClothScan(deep);}}catch(_){}
  window.addEventListener('cfm:store-srl-confirmed',ev=>{
   const r=ev.detail;if(!S(r?.srlNo))return;
