@@ -39,7 +39,7 @@ test('request draft uses exact confirmed partial shipment, and duplicate request
  const slip={...saved,poNo:'PO1',operator:'Office',partyAddress:'Verified customer shipping address'};
  const p={pending:[wo],packingSlips:[slip],accountsQtyRequests:[]};
  const before=JSON.stringify(p),made=api.buildPackingRequest(p,slip,'BILL','Office');
- assert.equal(made.req.items[0].qty,3);assert.equal(made.req.sourcePackingSlip.id,'a');assert.equal(made.req.sourcePackingSlip.slipNo,'PS-1');assert.match(api.format(made.req),/Packing Slip: PS-1/);
+ assert.equal(made.req.items[0].qty,3);assert.equal(made.req.sourcePackingSlip.id,'a');assert.equal(made.req.sourcePackingSlip.slipNo,'PS-1');assert.match(api.format(made.req),/Packing Slip No\.: PS-1/);
  assert.equal(JSON.stringify(p),before);
  api.transition(p,made.req);assert.equal(p.accountsQtyRequests.length,1);
  assert.throws(()=>api.buildPackingRequest(p,slip,'BILL','Office'),/already has a request/);
@@ -59,10 +59,41 @@ test('packing history Copy Bill Request is adjacent to Bill Request and never po
  assert.equal(await api.copyPackingRequest(slip,x=>messages.push(x)),false);assert.equal(clipboard.length,0);
  const made=api.buildPackingRequest(payload,slip,'BOTH','Office');api.transition(payload,made.req);
  const before=JSON.stringify(payload);assert.equal(await api.copyPackingRequest(slip,x=>messages.push(x)),true);
- assert.equal(clipboard.length,1);assert.match(clipboard[0],/Packing Slip: PS-1/);assert.match(clipboard[0],/WO: CFM-101/);assert.match(clipboard[0],/Qty: 3 Nos\./);assert.match(clipboard[0],/Total Qty: 3 Nos\./);assert.doesNotMatch(clipboard[0],/Order Qty: 10|Ship-to|Internal request|Requested By/);
+ assert.equal(clipboard.length,1);assert.match(clipboard[0],/Packing Slip No\.: PS-1/);assert.match(clipboard[0],/WO: CFM-101/);assert.match(clipboard[0],/Qty: 3 Nos\./);assert.match(clipboard[0],/Total Qty: 3 Nos\./);assert.doesNotMatch(clipboard[0],/Order Qty: 10|Ship-to|Internal request|Requested By/);
  assert.equal(JSON.stringify(payload),before);assert.equal(writes,0);
  assert.equal(await api.copyPackingRequest({...slip,id:'wrong'},x=>messages.push(x)),null);
  payload.accountsQtyRequests.push({...payload.accountsQtyRequests[0],id:'second',requestNo:'REQ-2'});
  assert.equal(await api.copyPackingRequest(slip,x=>messages.push(x)),null);assert.equal(clipboard.length,1);
  assert.match(messages.at(-1),/Multiple saved requests/);assert.ok(reads>=4);
+});
+
+function pricingFixture(){
+ const src=read('cfm-advanced-bill-request-v444.js'),c=vm.createContext({setInterval:()=>0,window:{CFM_BILL_DISPATCH_LEDGER:{summarize:()=>({confirmedDispatchQty:3,balanceQty:7,needsLegacyReview:false,manualVerified:true})}},document:{readyState:'loading',addEventListener(){},getElementById(){return null}}});
+ vm.runInContext(src,c);
+ const wo={workNo:'CFM-101',party:'Test',poNo:'VERBLE',description:'CF Bag',description2:'5 micron',orderQty:10,rate:'266.40',itemCode:'EFPPL-2000-CF-48-TLT'};
+ const slip={...saved,poNo:'VERBLE',operator:'Office',partyAddress:'Verified address'};
+ const p={pending:[wo],packingSlips:[slip],accountsQtyRequests:[],billChallanDocumentsV1:[{kind:'CHALLAN',no:'DC-123',party:'TEST',allocations:[{slipId:'a',slipNo:'PS-1',wo:'CFM-101',qty:3}]}]};
+ return {api:c.window.CFM_ADV_BILL_V444,wo,slip,p};
+}
+test('approved MNC request format preserves actual PO and uses VERBL exactly',()=>{
+ const {api,wo,slip,p}=pricingFixture(),req=api.buildPackingRequest(p,slip,'BILL','Office').req;
+ const out=api.formatPackingCopy(req,slip,p);
+ assert.match(out,/EAGLE FILTRATION PRODUCT PVT\. LTD\./);assert.match(out,/PO No\.: VERBL\n/);assert.match(out,/Challan No\.: DC-123/);
+ assert.match(out,/Qty: 3 Nos\. \| Rate: ₹266\.40 \| Amount: ₹799\.20/);
+ assert.match(out,/Total Basic: ₹799\.20/);assert.doesNotMatch(out,/Ship-to|Order Qty:|Requested By:/);
+ assert.equal(api.poLabel('9300911354'),'9300911354');assert.equal(api.poLabel('VERBL'),'VERBL');assert.equal(api.poLabel(''),'WITHOUT PO');
+ assert.equal(api.format(req,p),api.formatPackingCopy(req,slip,p));
+});
+test('rate only from exact current WO; missing, zero and material rate never treated as sales',()=>{
+ const {api,wo,slip,p}=pricingFixture();delete wo.rate;wo.clothRate=800;
+ const req=api.buildPackingRequest(p,slip,'BILL','Office').req,out=api.formatPackingCopy(req,slip,p);
+ assert.match(out,/Rate: Rate Pending \| Amount: Pending/);assert.match(out,/Total Basic: RATE \/ QTY PENDING/);assert.doesNotMatch(out,/₹0\.00|₹800/);
+ for(const bad of ['',0,-1,'1,200','123.456','INR 200',true])assert.equal(api.basicRatePaise(bad),null);
+});
+test('verified rate snapshot cannot drift during request save; old copy never edits history',()=>{
+ const {api,wo,slip,p}=pricingFixture(),req=api.buildPackingRequest(p,slip,'BILL','Office').req;assert.equal(req.items[0].basicRate,266.4);
+ wo.rate=300;assert.throws(()=>api.transition(p,req),/basic rate changed/);assert.equal(p.accountsQtyRequests.length,0);
+ wo.rate=266.4;const rec=api.transition(p,req),before=JSON.stringify(p);wo.rate=300;assert.match(api.format(rec,p),/Rate: ₹266\.40/);wo.rate=266.4;assert.equal(JSON.stringify(p),before);
+ const old={...rec,items:rec.items.map(({basicRate,rateBasis,...i})=>i)};assert.match(api.format(old,p),/Rate source: Current matching WO/);
+ wo.description2='Different spec';assert.match(api.format(old,p),/Rate Pending/);
 });

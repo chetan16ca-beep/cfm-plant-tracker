@@ -56,6 +56,7 @@ function transition(p,req){
   if(seen.has(N(i.workNo)))throw Error('Duplicate Work Order in request');seen.add(N(i.workNo));
   const r=A(p.pending).find(x=>N(x.workNo)===N(i.workNo));
   if(!r||identity(r)!==i.identity||r.archived||N(r.status)==='ARCHIVED')throw Error('Work Order changed; refresh');
+  if(i.rateBasis==='WO BASIC RATE'&&basicRatePaise(r.rate)!==basicRatePaise(i.basicRate))throw Error(r.workNo+' basic rate changed. Refresh preview.');
   if(source&&(!sourceLines.has(packingKey(i.workNo))||i.qty>sourceLines.get(packingKey(i.workNo)).q))throw Error('Request exceeds the selected Packing Slip quantity.');
   const s=summary(p,r,req.type);
   if(!s.packed)throw Error(r.workNo+' needs a saved Packing Slip before Bill/Challan Request.');
@@ -87,66 +88,87 @@ function msg(t){$('abrStatus').textContent=t}
 function productCode(r){const stored=T(r.itemCode||r.efpplCode);return /^EFPPL[- ]/i.test(stored)?stored:window.CFM_EFPPL?.codeForRow?.(r)?.code||'VERIFY CODE'}
 function makeReq(){const items=[];for(const [id,q] of selected){const r=A(snap?.payload.pending).find(x=>N(x.workNo)===id);if(!r)throw Error('Work Order missing');const s=summary(snap.payload,r,kind()),qty=Number(q);
  if(s.legacy||!Number.isSafeInteger(qty)||qty<1||qty>s.remaining)throw Error('Verify '+r.workNo+' quantity');
- items.push({identity:identity(r),workNo:r.workNo,party:r.party,poNo:r.poNo||'',poDate:r.poDate||r.purchaseOrderDate||'',code:productCode(r),description:r.description,specification:r.description2||'',orderQty:s.order,qty,requestBalance:s.remaining-qty,previousBill:s.bill,previousChallan:s.challan,actualDispatch:s.actual,dispatchPending:s.dispatchPending,packingSlipNos:s.packingRefs});}
+ items.push({identity:identity(r),workNo:r.workNo,party:r.party,poNo:r.poNo||'',poDate:r.poDate||r.purchaseOrderDate||'',code:productCode(r),description:r.description,specification:r.description2||'',orderQty:s.order,qty,requestBalance:s.remaining-qty,previousBill:s.bill,previousChallan:s.challan,actualDispatch:s.actual,dispatchPending:s.dispatchPending,packingSlipNos:s.packingRefs,...rateSnapshot(r)});}
  if(!items.length)throw Error('Select at least one Work Order');return {id:ID(),type:kind(),actor:T($('abrActor').value),remark:T($('abrRemark').value),items};}
 const requestText=v=>T(v).replace(/\s+/g,' ');
 const requestDate=v=>{
  const value=T(v);if(!value)return '';
  const d=new Date(value);
- return Number.isFinite(d.getTime())?new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric'}).format(d):'';
+ return Number.isFinite(d.getTime())?new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',day:'2-digit',month:'2-digit',year:'numeric'}).format(d):'';
 };
-function formatRequestCompact(rows,type,remark,date,qtyFor,codeFor,meta={}){
+// Only this exact sales-order field is accepted; no cloth/cost/master or previous-order prices.
+function basicRatePaise(v){
+ const raw=T(v);if(!/^\d{1,9}(?:\.\d{1,2})?$/.test(raw))return null;
+ const n=Math.round(Number(raw)*100);return Number.isSafeInteger(n)&&n>0?n:null;
+}
+function rateSnapshot(r){const q=basicRatePaise(r.rate);return q===null?{}:{basicRate:q/100,rateBasis:'WO BASIC RATE'};}
+function matchedWork(p,i){
+ const hits=A(p?.pending).filter(r=>packingKey(r.workNo)===packingKey(i.workNo));
+ if(hits.length!==1||hits[0].archived||['ARCHIVED','CANCELLED','CANCELED','DELETED'].includes(N(hits[0].status)))return null;
+ const r=hits[0];
+ if(i.identity&&i.identity!==identity(r))return null;
+ if(N(r.party)!==N(i.party)||N(r.poNo)!==N(i.poNo)||N(r.description)!==N(i.description)||N(r.description2||r.specification)!==N(i.specification??i.description2??''))return null;
+ return r;
+}
+function displayRate(i,p,preview){
+ if(i.rateBasis==='WO BASIC RATE')return basicRatePaise(i.basicRate);
+ if(p){const r=matchedWork(p,i);return r?basicRatePaise(r.rate):null;}
+ if(preview&&i.identity==null)return basicRatePaise(i.rate);
+ return null;
+}
+function poLabel(po){
+ const v=requestText(po);
+ if(/^(?:verbl|verbal|verble|verbel|oral)(?:\s+po)?$/i.test(v))return 'VERBL';
+ if(!v||/^(?:without po|no po|po awaited|awaited|pending|n\/?a|[-–])$/i.test(v))return 'WITHOUT PO';
+ return v;
+}
+function refsFor(i,meta,p){
+ if(T(meta?.sourcePackingSlip?.slipNo))return [T(meta.sourcePackingSlip.slipNo)];
+ if(A(i.packingSlipNos).length)return [...new Set(i.packingSlipNos.map(T).filter(Boolean))];
+ if(p){const r=matchedWork(p,i)||(!i.identity?i:null);if(r)try{return packingProof(p,r).refs}catch(_){}}
+ return [];
+}
+function challansFor(i,refs,p){
+ if(!p||refs.length!==1)return '—';
+ const docs=A(p.billChallanDocumentsV1),hits=[];
+ for(const d of docs.filter(d=>d.kind==='CHALLAN'&&N(d.party)===N(i.party)&&T(d.no))){
+  if(A(d.allocations).some(a=>packingKey(a.wo)===packingKey(i.workNo)&&refs.includes(T(a.slipNo))&&A(p.packingSlips).some(s=>T(s.id)===T(a.slipId)&&T(s.slipNo)===T(a.slipNo))))hits.push(T(d.no));
+ }
+ // Exact packing-line references only; a WO-level reference cannot establish slip allocation.
+ for(const ref of refs){const slips=A(p.packingSlips).filter(s=>T(s.slipNo)===ref&&T(s.id)&&!s.draft&&!s.deleted&&['MANUAL CONFIRMED SHIPMENT','MANUAL CONFIRMED COMBINED SHIPMENT'].includes(N(s.source)));
+  if(slips.length!==1)continue;const s=slips[0],lines=(A(s.items).length?s.items:[s]).filter(l=>packingKey(l.workNo)===packingKey(i.workNo));
+  if(lines.length===1&&N(s.party)===N(i.party)){const actual=T(lines[0].challanNo||s.challanNo);if(actual)hits.push(actual);}
+ }
+ return [...new Set(hits)].join(', ')||'—';
+}
+const rupee=paise=>'₹'+(paise/100).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
+function formatRequestCompact(rows,type,remark,date,qtyFor,codeFor,meta={},p=null){
  if(!rows.length)return 'Select Work No.';
  const title=type==='BOTH'?'BILL + CHALLAN REQUEST':type==='CHALLAN'?'CHALLAN REQUEST':'BILL REQUEST';
- const ref=requestText(meta.requestNo);
- const lines=['*'+title+' | '+(ref||'DRAFT – NO REQUEST NO.')+'*','EAGLE FILTRATION PRODUCT PVT. LTD.'];
- if(date)lines.push((ref?'Request Date: ':'Preview Date: ')+requestText(date));
- if(requestText(meta.actor))lines.push('Requested By: '+requestText(meta.actor));
- const companies=new Map(),review=new Set();
- let total=0,allQty=true;
- for(const r of rows){
-  const party=requestText(r.party)||'COMPANY NOT RECORDED';
-  const po=requestText(r.poNo);
-  const verbal=/^(?:verbal|verble|verbel|oral)(?:\s+po)?$/i.test(po);
-  const label=verbal?'PO: Verbal (no written PO)':po?'PO No.: '+po:'PO No.: Awaited / not recorded';
-  if(!companies.has(party))companies.set(party,new Map());
-  const groups=companies.get(party);
-  if(!groups.has(label))groups.set(label,[]);
-  groups.get(label).push(r);
-  if(!po)review.add('missing PO');
-  if(!requestText(r.party))review.add('missing company');
+ const lines=['*EAGLE FILTRATION PRODUCT PVT. LTD.*','━━━━━━━━━━━━━━━━━━','*'+title+'*','Date: '+(requestText(date)||requestDate(new Date().toISOString()))];
+ if(T(meta.requestNo))lines.push('Request No.: '+requestText(meta.requestNo));
+ const grouped=new Map();let qtyTotal=0,amountTotal=0,allQty=true,allRates=true,legacyRate=false;
+ for(const i of rows){
+  const refs=refsFor(i,meta,p),party=requestText(i.party)||'COMPANY NOT RECORDED',po=poLabel(i.poNo),dc=challansFor(i,refs,p);
+  const key=JSON.stringify([party,refs,po,dc]);
+  if(!grouped.has(key))grouped.set(key,{party,refs,po,dc,items:[]});
+  grouped.get(key).items.push(i);
  }
- for(const [party,groups] of companies){
-  lines.push('','*Company: '+party+'*');
-  for(const [label,items] of groups){
-   lines.push('*'+label+'*');
-   const dates=[...new Set(items.map(r=>requestText(r.poDate||r.purchaseOrderDate)).filter(Boolean))];
-   if(dates.length===1)lines.push('PO Date: '+dates[0]);
-   if(dates.length>1){lines.push('PO Date: VERIFY (multiple dates)');review.add('PO date');}
-   for(const r of items){
-    const raw=requestText(qtyFor(r)),qty=Number(raw),order=Number(r.orderQty);
-    const valid=raw!==''&&Number.isSafeInteger(qty)&&qty>0&&Number.isSafeInteger(order)&&qty<=order;
-    if(valid)total+=qty;else{allQty=false;review.add('request quantity');}
-    const wo=requestText(r.workNo)||'WO NOT RECORDED';
-    if(!requestText(r.workNo))review.add('missing WO');
-    const product=requestText(r.description)||'NOT RECORDED';
-    if(!requestText(r.description))review.add('product description');
-    const code=requestText(codeFor(r));
-    const hasCode=/^EFPPL[- ]\S/i.test(code);
-    if(!hasCode)review.add('EFPPL code');
-    lines.push('','*WO '+wo+' | Request Qty: '+(valid?qty+' Nos.':'VERIFY')+'*','Product: '+product,'EFPPL Code: '+(hasCode?code:'PENDING VERIFICATION'));
-    const spec=requestText(r.description2||r.specification||r.productDetails);
-    if(spec)lines.push('Specification: '+spec);
-    if(Number.isSafeInteger(order)&&order>0)lines.push('Order Qty: '+order+' Nos.');
-    if(Number.isSafeInteger(r.requestBalance)&&r.requestBalance>=0)lines.push('Qty left to request: '+r.requestBalance+' Nos.');
-   }
-   lines.push('');
+ for(const group of grouped.values()){
+  lines.push('','Party: '+group.party,'Packing Slip No.: '+((group.refs.join(', ')+(group.refs.length>1?' (allocation not recorded)':''))||'Not recorded'),'PO No.: '+group.po,'Challan No.: '+group.dc,'━━━━━━━━━━━━━━━━━━');
+  for(const i of group.items){
+   const raw=requestText(qtyFor(i)),q=Number(raw),order=Number(i.orderQty),valid=raw!==''&&Number.isSafeInteger(q)&&q>0&&Number.isSafeInteger(order)&&q<=order;
+   const rate=displayRate(i,p,!meta.requestNo),amount=valid&&rate!==null&&Number.isSafeInteger(q*rate)?q*rate:null;
+   if(valid)qtyTotal+=q;else allQty=false;
+   if(amount!==null&&Number.isSafeInteger(amountTotal+amount))amountTotal+=amount;else allRates=false;
+   if(rate!==null&&i.rateBasis!=='WO BASIC RATE'&&meta.requestNo)legacyRate=true;
+   const desc=requestText(i.description)||'Description pending',spec=requestText(i.specification||i.description2||i.productDetails),code=requestText(codeFor(i));
+   lines.push('WO: '+(requestText(i.workNo)||'VERIFY'),'Description: '+desc+(spec?' | '+spec:'')+( /^EFPPL[- ]\S/i.test(code)?' | '+code:''),'Qty: '+(valid?q+' Nos.':'VERIFY')+' | Rate: '+(rate===null?'Rate Pending':rupee(rate))+' | Amount: '+(amount===null?'Pending':rupee(amount)),'');
   }
  }
- lines.push('*Total Request Qty: '+(allQty?total+' Nos.':'VERIFY')+'*');
+ lines.push('*Total Qty: '+(allQty?qtyTotal+' Nos.':'VERIFY QTY')+'*','*Total Basic: '+(allQty&&allRates?rupee(amountTotal):'RATE / QTY PENDING')+'*','━━━━━━━━━━━━━━━━━━');
+ if(legacyRate)lines.push('Rate source: Current matching WO (older request).');
  if(requestText(remark))lines.push('Remark: '+requestText(remark));
- if(review.size)lines.push('*Verify before processing:* '+[...review].join(', ')+'.');
- lines.push(ref?'Internal request only. This is not an invoice or a challan.':'Draft only. Save to assign the Request No.');
  return lines.join('\n');
 }
 function packingShipAddress(s){
@@ -154,27 +176,10 @@ function packingShipAddress(s){
  return a.length>=12&&a.length<=800&&!/[\u0000-\u0009\u000b-\u001f\u007f]/.test(a)&&!/\b(?:no address|not available|not recorded|verify address|address pending|unknown|same as above)\b/i.test(a)?a:'';
 }
 function format(req,p=null){
- const items=A(req.items),text=formatRequestCompact(items,req.type,req.remark,requestDate(req.createdAt),r=>r.qty,r=>r.code,req);
- let no=T(req.sourcePackingSlip?.slipNo),address=no?packingShipAddress({partyAddress:req.sourcePackingSlip?.shipToAddress}):'';
- // Older requests did not store Ship-to. Read it only from one unambiguous, confirmed slip.
- if(!address&&p){
-  if(req.sourcePackingSlip){
-   try{address=packingShipAddress(savedPackingReceipt(p,req.sourcePackingSlip));}catch(_){}
-  }else if(items.length&&items.every(i=>A(i.packingSlipNos).length===1&&T(i.packingSlipNos[0])===T(items[0].packingSlipNos[0]))){
-   const ref=T(items[0].packingSlipNos[0]),matches=A(p.packingSlips).filter(s=>s?.id&&T(s.slipNo)===ref);
-   if(ref&&matches.length===1)try{
-    const s=savedPackingReceipt(p,matches[0]);
-    const lines=A(s.items).length?s.items:[s];
-    if(items.every(i=>lines.some(l=>packingKey(l.workNo)===packingKey(i.workNo)&&N(s.party)===N(i.party)&&(!T(i.poNo)||N(l.poNo)===N(i.poNo))&&Number(l.thisDispatched??l.qty)===Number(i.qty)))){
-     address=packingShipAddress(s);if(address)no=s.slipNo;
-    }
-   }catch(_){}
-  }
- }
- return no?text.replace('EAGLE FILTRATION PRODUCT PVT. LTD.','EAGLE FILTRATION PRODUCT PVT. LTD.\nPacking Slip: '+no+(address?'\nShip-to (from Packing Slip): '+requestText(address):'')):text;
+ return formatRequestCompact(A(req.items),req.type,req.remark,requestDate(req.createdAt),r=>r.qty,r=>r.code,req,p);
 }
 
-function preview(){try{$('abrPreview').textContent=format(makeReq())}catch(e){$('abrPreview').textContent=e.message}}
+function preview(){try{$('abrPreview').textContent=format(makeReq(),snap?.payload)}catch(e){$('abrPreview').textContent=e.message}}
 function draw(){
  if(!snap)return;const p=snap.payload,party=N($('abrParty').value),search=N($('abrSearch').value),filter=$('abrFilter').value;let data=[];
  for(const r of A(p.pending)){if(!r.workNo||r.archived||N(r.status)==='ARCHIVED'||!N(r.party))continue;if(party&&N(r.party)!==party)continue;if(search&&!N([r.workNo,r.party,r.poNo,r.description].join(' ')).includes(search))continue;try{const s=summary(p,r,kind());data.push({r,s})}catch(e){data.push({r,error:e.message})}}
@@ -197,7 +202,7 @@ function simpleItems(p,rows,type,qtyFor){
   if(!s.packed)throw Error(r.workNo+' needs a saved Packing Slip before Bill/Challan Request.');
    if(s.legacy)throw Error(r.workNo+' has older request history without a recorded quantity. Review before sending a new request.');
   if(!raw||!Number.isSafeInteger(q)||q<1||q>s.remaining)throw Error(r.workNo+' request balance '+s.remaining+' Nos. Enter valid quantity.');
-  return {identity:identity(r),workNo:r.workNo,party:r.party,poNo:r.poNo||'',poDate:r.poDate||r.purchaseOrderDate||'',code:productCode(r),description:r.description,specification:r.description2||r.specification||'',orderQty:s.order,qty:q,requestBalance:s.remaining-q,previousBill:s.bill,previousChallan:s.challan,actualDispatch:s.actual,dispatchPending:s.dispatchPending,packingSlipNos:s.packingRefs};
+  return {identity:identity(r),workNo:r.workNo,party:r.party,poNo:r.poNo||'',poDate:r.poDate||r.purchaseOrderDate||'',code:productCode(r),description:r.description,specification:r.description2||r.specification||'',orderQty:s.order,qty:q,requestBalance:s.remaining-q,previousBill:s.bill,previousChallan:s.challan,actualDispatch:s.actual,dispatchPending:s.dispatchPending,packingSlipNos:s.packingRefs,...rateSnapshot(r)};
  });
 }
 function simpleFormat(req){return format(req)}
@@ -221,7 +226,7 @@ async function simpleShare(req,mode,report=simpleStatus,source=null,compactSlip=
    }
   }
  }catch(e){report(e.message);return;}
- const text=source||compactSlip?formatPackingCopy(req,source||compactSlip):format(req,sharePayload);
+ const text=source||compactSlip?formatPackingCopy(req,source||compactSlip,sharePayload):format(req,sharePayload);
  if(mode==='share'){
   try{if(navigator.share){await navigator.share({text});return}}catch(e){if(e.name==='AbortError'){report('Request saved. Share cancelled; use saved history to send again.');return}}
  }
@@ -313,6 +318,7 @@ function installBillQuick(anchor){
   try{
    const s=await cloudFetch();if(ticket!==serial)return;
    if(!s||!validState(s.payload))throw Error('Cloud balance unavailable.');
+   snap=s;
    let review=0;
    for(const r of rows){
     const key=cfmBillKey442(r),live=A(s.payload.pending).filter(x=>N(x.workNo)===N(r.workNo));let d;
@@ -404,22 +410,10 @@ function findSavedSlipRequest(p,s,type){
  return requests.find(r=>!r.sourcePackingSlip&&[...lines].every(([k,{q}])=>A(r.items).some(i=>
   packingKey(i.workNo)===k&&Number(i.qty)===q&&A(i.packingSlipNos).length===1&&T(i.packingSlipNos[0])===T(s.slipNo))));
 }
-function formatPackingCopy(req,receipt){
+function formatPackingCopy(req,receipt,p=null){
  const slipNo=T(receipt?.slipNo),items=A(req?.items);
- if(!slipNo||!items.length||!items.every(i=>A(i.packingSlipNos).length===1&&T(i.packingSlipNos[0])===slipNo))return format(req);
- const title=req.type==='BOTH'?'BILL + CHALLAN REQUEST':req.type==='CHALLAN'?'CHALLAN REQUEST':'BILL REQUEST';
- const lines=['*'+title+'*','Packing Slip: '+slipNo];
- let total=0,previous='';
- for(const i of items){
-  const company=requestText(i.party),po=requestText(i.poNo),k=JSON.stringify([company,po]);
-  if(k!==previous){lines.push('','Company: '+(company||'Not recorded'),'PO No.: '+(po||'Awaited / not recorded'));previous=k;}
-  lines.push('','WO: '+requestText(i.workNo),'Product: '+requestText(i.description));
-  if(requestText(i.code))lines.push('EFPPL Code: '+requestText(i.code));
-  if(requestText(i.specification))lines.push('Specification: '+requestText(i.specification));
-  const q=Number(i.qty);total+=q;lines.push('Qty: '+q+' Nos.');
- }
- lines.push('','*Total Qty: '+total+' Nos.*');
- return lines.join('\n');
+ if(!slipNo||!items.length||!items.every(i=>A(i.packingSlipNos).length===1&&T(i.packingSlipNos[0])===slipNo))return format(req,p);
+ return format({...req,sourcePackingSlip:{...req.sourcePackingSlip,slipNo}},p);
 }
 // Direct history copy is read-only: exact verified receipt plus one saved request.
 function copyRequestForSlip(p,source){
@@ -459,7 +453,7 @@ function mountPackingRequest(host,receipt){
  host.replaceChildren();host.hidden=!receipt;
  if(!receipt)return;
  host.style.cssText='margin:8px 0;padding:10px;border:1px solid #abc7d4;border-radius:8px;background:#eff8fa';
- host.innerHTML='<details open><summary style="cursor:pointer;font-weight:700">📄 Bill Request · Auto from Saved Packing Slip</summary><p data-slip-status role="status"></p><label>Request Type <select data-slip-kind><option value="BILL">Bill</option><option value="CHALLAN">Challan</option><option value="BOTH">Bill + Challan</option></select></label><label>Requested By <input data-slip-actor autocomplete="name" maxlength="100"></label><button type="button" data-slip-prepare hidden>Retry Preview</button> <button type="button" data-slip-save hidden>Save &amp; Copy Request</button> <button type="button" data-slip-share hidden>Copy / Share Saved Request</button><pre data-slip-preview hidden style="white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.4 system-ui;max-height:190px;overflow:auto"></pre></details>';
+ host.innerHTML='<details open><summary style="cursor:pointer;font-weight:700">📄 Bill Request · Auto from Saved Packing Slip</summary><p data-slip-status role="status"></p><label>Request Type <select data-slip-kind><option value="BILL">Bill</option><option value="CHALLAN">Challan</option><option value="BOTH">Bill + Challan</option></select></label><label>Requested By <input data-slip-actor autocomplete="name" maxlength="100"></label><button type="button" data-slip-prepare hidden>Retry Preview</button> <button type="button" data-slip-save hidden>Save &amp; Copy Request</button> <button type="button" data-slip-share hidden>Copy / Share Saved Request</button><pre data-slip-preview hidden style="white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.4 system-ui;max-height:360px;overflow:auto;border:1px solid #c8dbe7;background:#fff;padding:10px;border-radius:8px"></pre></details>';
  const get=k=>host.querySelector('[data-slip-'+k+']'), type=get('kind'),actor=get('actor'),prep=get('prepare'),save=get('save'),share=get('share'),status=get('status'),preview=get('preview');
  const livePanel=()=>host.contains(status);
  actor.value=T(receipt.operator||$('abrActor')?.value||(typeof deviceLabel==='function'?deviceLabel():''));
@@ -479,13 +473,13 @@ function mountPackingRequest(host,receipt){
    if(!livePanel())return;
    const existing=findSavedSlipRequest(live.payload,slip,type.value);
    if(existing){
-    record=existing;preview.textContent=formatPackingCopy(existing,slip);preview.hidden=false;share.hidden=false;
+    record=existing;preview.textContent=formatPackingCopy(existing,slip,live.payload);preview.hidden=false;share.hidden=false;
     result('Already saved · '+existing.requestNo+' · use Copy / Share. No new request needed.');
     return;
    }
    if(!T(actor.value)){result('Enter Requested By to prepare the preview.');return;}
    const made=buildPackingRequest(live.payload,slip,type.value,actor.value);
-   draft=made.req;preview.textContent=formatPackingCopy(draft,slip);preview.hidden=false;save.hidden=false;
+   draft=made.req;preview.textContent=formatPackingCopy(draft,slip,live.payload);preview.hidden=false;save.hidden=false;
    result('READY · Quantity and details auto-filled. Tap Save & Copy Request.'+(made.skipped.length?' Already covered: '+made.skipped.join(', ')+'.':''));
   }catch(e){result(e.message);prep.hidden=false;}finally{lock(false)}
  }
@@ -499,9 +493,9 @@ function mountPackingRequest(host,receipt){
    if(!hit)throw Error('Save not confirmed. Retry the same request.');
    if(!livePanel())return;
    snap=live;if($('abrHistory'))showHistory(live.payload);
-   record=hit;attempted=false;preview.textContent=formatPackingCopy(hit,receipt);save.hidden=true;share.hidden=false;
+   record=hit;attempted=false;preview.textContent=formatPackingCopy(hit,receipt,live.payload);save.hidden=true;share.hidden=false;
    try{
-    await navigator.clipboard.writeText(formatPackingCopy(hit,receipt));result('Saved and copied '+hit.requestNo+'. Paste into Accounts when ready.');
+    await navigator.clipboard.writeText(formatPackingCopy(hit,receipt,live.payload));result('Saved and copied '+hit.requestNo+'. Paste into Accounts when ready.');
    }catch(_){result('Saved '+hit.requestNo+'. If you want to send it, tap Copy / Share Saved Request.');}
   }catch(e){result(e.message);if(!/^Save not confirmed|receipt not verified|Concurrent database/i.test(e.message)){attempted=false;save.hidden=true;prep.hidden=false;}}
   finally{lock(false);if(attempted){type.disabled=actor.disabled=prep.disabled=true;}}
@@ -513,9 +507,10 @@ function mountPackingRequest(host,receipt){
  };
  void prepare();
 }
+const mainPreviewFormat=(rows,type,remark,date,qtyFor,codeFor)=>formatRequestCompact(rows,type,remark,date,qtyFor,codeFor,{},snap?.payload||null);
 function mount(){
  // The existing plain form uses this global formatter for its live preview.
- if(typeof window.cfmBillRequestFormat442==='function'&&window.cfmBillRequestFormat442!==formatRequestCompact)window.cfmBillRequestFormat442=formatRequestCompact;
+ if(typeof window.cfmBillRequestFormat442==='function'&&window.cfmBillRequestFormat442!==mainPreviewFormat)window.cfmBillRequestFormat442=mainPreviewFormat;
  const anchor=$('billRequestPreview');if(!anchor||$('abrStatus'))return;
  const panel=document.createElement('div');panel.style.cssText='margin:8px 0;padding:8px;border:1px solid #c0d3e2;border-radius:8px';
  panel.innerHTML='<label>Requested By <input id="abrActor" autocomplete="name" placeholder="Name"></label><p id="abrStatus" role="status" aria-live="polite">Select Work Order and quantity, then use existing Copy / WhatsApp / Save buttons.</p><button id="abrNew" type="button">New Request</button> <details><summary>Saved Request History</summary><button id="abrHistoryRefresh" type="button">Load / Refresh History</button><div id="abrHistory"></div></details>';
@@ -528,6 +523,6 @@ function mount(){
  window.CFM_ADV_BILL_V444.simpleAction=simpleAction;
  try{window.updateBillRequestPreview?.()}catch(_){}
 }
-window.CFM_ADV_BILL_V444={summary,transition,format,mount,simpleItems,simpleFormat,packingProof,mountPackingRequest,buildPackingRequest,copyRequestForSlip,copyPackingRequest,formatPackingCopy};
+window.CFM_ADV_BILL_V444={summary,transition,format,mount,simpleItems,simpleFormat,packingProof,mountPackingRequest,buildPackingRequest,copyRequestForSlip,copyPackingRequest,formatPackingCopy,basicRatePaise,poLabel,rateSnapshot};
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount);else mount();let n=0;const timer=setInterval(()=>{mount();if($('abrStatus')||++n>120)clearInterval(timer)},500);
 })();
