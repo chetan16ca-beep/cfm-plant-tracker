@@ -1,7 +1,7 @@
 /* Arrange verified automation summaries together on the actual Dashboard. No data changes. */
 (function(root){
 'use strict';
-const ids=['cfmAutoEntryInbox','cfmMeasurementRecovery','cfmSmartCuttingGroups','cfmAutoStockViews','cfmRollCloseReport','cfmAutoProductionViews','cfmAutoCustomerViews','cfmAutoSystemSafety'];
+const ids=['cfmAutoEntryInbox','cfmBillChallanTracker','cfmMeasurementRecovery','cfmSmartCuttingGroups','cfmAutoStockViews','cfmRollCloseReport','cfmAutoProductionViews','cfmAutoCustomerViews','cfmAutoSystemSafety'];
 const el=(tag,txt)=>{const n=document.createElement(tag);if(txt!=null)n.textContent=txt;return n};
 function groups(payload){
  const m=new Map(), unknown=[],b=(root.CFM_VERIFIED_AUTO_DATA?.balances(payload)||root.CFM_PENDING_BALANCES.assess(payload));

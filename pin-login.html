@@ -7,7 +7,7 @@
 <div id="confirmBox" hidden><label for="confirmPin">Confirm PIN</label><input id="confirmPin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off"></div>
 <button id="submit" type="submit">Unlock</button></form><p id="status" role="status" aria-live="polite">Loading…</p>
 <hr><small>PIN is verified by the server. Only registered device can sign in. The old ERP access stays active during the enrollment stage; full cloud access restriction is pending owner cutover.</small><p><a href="./">Return to ERP</a></p></main>
-<script src="./cfm-pin-client.js?v=r491"></script>
+<script src="./cfm-pin-client.js?v=r492"></script>
 <script>
 (()=>{
 const $=id=>document.getElementById(id),api=window.CFM_PIN_CLIENT,names={lala:'Lala Bhai • Mobile 1',chetan:'Chetan • Mobile 2',cfm:'CFM • PC'};
@@ -38,7 +38,7 @@ if(!d||!Object.hasOwn(names,d.login)){
 $('form').onsubmit=async e=>{e.preventDefault();const pin=$('pin').value;if(!/^[0-9]{4}$/.test(pin)){ $('status').textContent='Enter exactly 4 digits.';return }
 if(enrol&&pin!==$('confirmPin').value){$('status').textContent='PINs do not match.';return}
 $('submit').disabled=true;$('status').textContent='Verifying securely…';
-try{await api.unlock(d,pin,enrol?invite:'');$('pin').value='';$('confirmPin').value='';$('status').textContent='Verified. Opening ERP…';location.replace('./?v=r491')}
+try{await api.unlock(d,pin,enrol?invite:'');$('pin').value='';$('confirmPin').value='';$('status').textContent='Verified. Opening ERP…';location.replace('./?v=r492')}
 catch(err){$('status').textContent=err.message;$('pin').value='';$('confirmPin').value='';$('pin').focus()}
 finally{$('submit').disabled=false}};
 })();

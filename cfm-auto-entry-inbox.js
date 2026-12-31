@@ -219,7 +219,7 @@ function mount(){
  const title=el('h3','Auto Entry Inbox');title.style.margin='0 0 5px';
  summary=el('div','Awaiting verified Cloud entries…');summary.style.fontSize='13px';status=el('small','PO and packing use their existing save screens. Cutting photo saves checked rows and actual verified MTR only.');status.setAttribute('role','status');
  const tools=el('div');tools.style.cssText='display:flex;gap:6px;flex-wrap:wrap;margin:7px 0';
- for(const [label,fn] of [['PO Photo / PDF',po],['Cutting Photo Review',stage],['Cutting Register (live)',()=>{const b=document.querySelector('[data-front-shortcut="cut"]');if(b)b.click();else status.textContent='Use Cutting Entry in Dashboard.'}],['Order Inbox',()=>launch('ocOpen')],['Packing Slip',()=>launch('packSlipOpen')]]){const b=el('button',label);b.type='button';b.className='btn btn-sm';b.onclick=fn;tools.append(b)}
+ for(const [label,fn] of [['PO Photo / PDF',po],['Bill / Challan Photo / PDF',()=>root.CFM_BILL_CHALLAN_INBOX?.open()],['Cutting Photo Review',stage],['Cutting Register (live)',()=>{const b=document.querySelector('[data-front-shortcut="cut"]');if(b)b.click();else status.textContent='Use Cutting Entry in Dashboard.'}],['Order Inbox',()=>launch('ocOpen')],['Packing Slip',()=>launch('packSlipOpen')]]){const b=el('button',label);b.type='button';b.className='btn btn-sm';b.onclick=fn;tools.append(b)}
  detail=el('details');const s=el('summary','Saved / pending / duplicate review');detail.append(s);box=el('div');detail.append(box);detail.ontoggle=()=>{if(detail.open)draw()};
  card.append(title,summary,tools,status,detail);anchor.before(card);return true;
 }

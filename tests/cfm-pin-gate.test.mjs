@@ -54,7 +54,7 @@ test('department dashboard keeps native URL constructor and opens direct alert s
  const html=fs.readFileSync(new URL('../department-dashboard.html',import.meta.url),'utf8');
  assert.doesNotMatch(html,/\b(?:const|let|var) URL\s*=/);
  assert.match(html,/const CFM_STATE_URL=/);
- assert.match(html,/cfm-pin-gate\.js\?v=r491/);
+ assert.match(html,/cfm-pin-gate\.js\?v=r492/);
  assert.match(html,/location.hash==='#cfmBackgroundAlerts'/);
 });
 
