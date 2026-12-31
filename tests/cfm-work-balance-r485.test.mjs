@@ -74,3 +74,34 @@ test('new FBD shows numeric 0 finished and waits at stitch; Kaccha takes only co
  assert.deepEqual(w.cutParts.map(x=>x.target),[2,38,38,2]);
  assert.equal(api.regularStageProgress(p.pending[0],'STITCHING','Kaccha / Pakka',p).left,1);
 });
+test('historical confirmed cutting person report releases next person work, not stock or dispatch',()=>{
+ const p=payload('CF Bag 48 Top L/T',2,0,0),w=p.pending[0];
+ w.orderDate='2026-12-29';p.customPersons=['A'];
+ const cut=rec('CUTTING','',2,21,{cfmPlanCountV1:true,cfmStageAutoRemarkV1:true,givenQty:2,person:'Sumit',poNo:''});
+ p.departmentWork=[cut,rec('STITCHING',H,1,22)];
+ const before=JSON.stringify(p),v=api.regularStageProgress(w,'STITCHING',H,p,'2026-12-31');
+ assert.equal(v.target,2);assert.equal(v.done,1);assert.equal(v.left,1);assert.match(v.note,/Daily cutting report: 2 Nos · Cutting Register: 0 Nos/);
+ assert.equal(api.suggestedPersonQty(v),'1');assert.equal(wb(p).cut,0);assert.equal(wb(p).conflict,true);
+ assert.equal(JSON.stringify(p),before);
+ const entry=rec('STITCHING',H,1,23,{date:'2026-12-31',givenQty:2,pendingQty:0,poNo:'',cfmWorkBalanceV1:true,cfmStageAutoRemarkV1:true,remark:api.personAutoRemark(v,1)});
+ assert.doesNotThrow(()=>api.verifyDashboardPerson(entry,p));
+ p.departmentWork.push(entry);const done=api.regularStageProgress(w,'STITCHING',H,p,'2026-12-31');assert.equal(done.left,0);assert.equal(api.suggestedPersonQty(done),'');assert.equal(wb(p).cut,0);
+});
+test('historical report fallback excludes future, incomplete, duplicate-conflicting and new orders',()=>{
+ const p=payload('CF Bag 48',2,0,0),w=p.pending[0];w.orderDate='2026-12-29';
+ const cut=rec('CUTTING','',2,30,{cfmPlanCountV1:true,cfmStageAutoRemarkV1:true,givenQty:2,poNo:''});
+ p.departmentWork=[cut,rec('STITCHING',H,1,31)];
+ const available=(day='2026-12-31')=>api.regularStageProgress(w,'STITCHING',H,p,day).left;
+ assert.equal(available('2026-12-29'),0);assert.equal(available(),1);
+ p.departmentWork.push({...cut,doneQty:1});assert.equal(available(),0);p.departmentWork.pop();
+ cut.cfmPlanCountV1=false;assert.equal(available(),0);cut.cfmPlanCountV1=true;
+ w.orderDate='2026-12-31';assert.equal(available(),0);
+ assert.equal(api.suggestedPersonQty({left:0}),'');assert.equal(api.suggestedPersonQty({left:4,error:'review'}),'');
+ assert.equal(api.suggestedPersonQty({left:5,checked:true}),'');assert.equal(api.suggestedPersonQty({left:4}),'4');
+});
+test('already fully shipped order never suggests a new stage quantity',()=>{
+ const p=payload('CF Bag 48',2,0,2),w=p.pending[0];
+ w.orderDate='2026-12-28';p.departmentWork=[rec('CUTTING','',2,61,{cfmPlanCountV1:true,cfmStageAutoRemarkV1:true,givenQty:2,poNo:''})];
+ const g=api.regularStageProgress(w,'STITCHING',H,p,'2026-12-31');
+ assert.equal(g.left,0);assert.equal(api.suggestedPersonQty(g),'');
+});
