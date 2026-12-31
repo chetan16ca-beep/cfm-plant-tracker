@@ -225,7 +225,8 @@
  if(typeof document!=='undefined'){
   const start=()=>{
    const target=document.getElementById('cfmNextDayPlan');if(!target)return;
-   const config=typeof URL==='string'&&typeof KEY==='string'?{snapshotUrl:URL,headers:{apikey:KEY,Authorization:'Bearer '+KEY,'x-cfm-key':'EAGLE-CFM-28'}}:null;
+   const stateUrl=typeof CFM_STATE_URL==='string'?CFM_STATE_URL:typeof URL==='string'?URL:null;
+   const config=stateUrl&&typeof KEY==='string'?{snapshotUrl:stateUrl,headers:{apikey:KEY,Authorization:'Bearer '+KEY,'x-cfm-key':'EAGLE-CFM-28'}}:null;
    mount(target,()=>config?load(config):Promise.reject(new Error('Cloud connection not configured on this page.')));
   };
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
