@@ -1066,7 +1066,9 @@ function setup(){
   new MutationObserver(()=>decorate(list)).observe(list,{childList:true});
  });
  const dash=$('view-dashboard'), physicalDash=$('cfmPhysicalStockDashboard');
- if(dash){const quick=button('Cloth Roll Scan','btn btn-primary',()=>showClothScan());quick.id='cfmClothScanShortcut';(dash.querySelector('.section-head')||dash).append(quick);const closeList=button('Closing List','btn btn-primary',openClosingList);closeList.id='cfmClosingListShortcut';(dash.querySelector('.section-head')||dash).append(closeList);if(physicalDash?.nextSibling && physicalDash.nextSibling.nodeType===1)mountStockRegister(dash,physicalDash.nextSibling);else mountStockRegister(dash);}
+ if(dash){const quick=button('Cloth Roll Scan','btn btn-primary',()=>showClothScan());quick.id='cfmClothScanShortcut';(dash.querySelector('.section-head')||dash).append(quick);const closeList=button('Closing List','btn btn-primary',openClosingList);closeList.id='cfmClosingListShortcut';
+ const mountCloseShortcut=()=>{const anchor=$('cfmFrontShortcuts');if(!anchor)return false;anchor.insertBefore(closeList,anchor.querySelector('details')||null);return true;};
+ if(!mountCloseShortcut()){const observer=new MutationObserver(()=>{if(mountCloseShortcut())observer.disconnect();});observer.observe(dash,{childList:true,subtree:true});}if(physicalDash?.nextSibling && physicalDash.nextSibling.nodeType===1)mountStockRegister(dash,physicalDash.nextSibling);else mountStockRegister(dash);}
  try{const deep=new URL(window.parent.location.href).searchParams.get('clothSrl');if(canonicalScan(deep)){window.showView?.('store');showClothScan(deep);}}catch(_){}
  window.addEventListener('cfm:store-srl-confirmed',ev=>{
   const r=ev.detail;if(!S(r?.srlNo))return;
