@@ -176,6 +176,10 @@ function confirmedPersonProfile(w){
  const group=personProductGroup(w),terms=productTerms(w);
  if(group==='RVPD')return {inactive:true,steps:[]};
  if(group==='SPARKLER')return {electra:true,steps:[]};
+ // Only an exact, owner-confirmed non-woven PNF work order may use the cut-pack route.
+ // It still requires real Cutting and Packing quantities and never fabricates labor.
+ const cp=w.cfmCutPackRouteV1;
+ if(group==='PNFB'&&/\bNON[\s-]*WOVEN\b/.test(N(w.cloth)+' '+terms)&&cp?.kind==='CUT_PACK_ONLY'&&cp.confirmedBy==='Chetan'&&/^Sentinel_[0-9a-f]+$/i.test(T(cp.sourceMessageId))&&T(cp.workNo)===T(w.workNo)&&N(cp.party)===N(w.party)&&N(cp.itemCode)===N(w.itemCode)&&N(cp.description)===N(w.description))return {cutPackOnly:true,steps:[]};
  if(group==='SPIRAL')return {trackCompletion:true,steps:['Patti Stitch','Patti Joint Stitch']};
  if(group==='BASKET')return {basket:true,steps:basketStitchSteps};
  if(group==='FILTER PRESS')return {trackCompletion:true,steps:/\bO[\s-]*RING\b|\bEFPPL[- ]?4004\b|\bFPC[- ]*ORING\b/.test(terms)?filterPressOringSteps:['Barrel Stitching','Pics Stitch']};
@@ -349,9 +353,10 @@ function productWorkBalance(w,payload,verified){
  // Explicit full and component-derived output refer to the same physical units.
  // Take the stronger count, never the sum. Incomplete historical component
  // records cannot cancel a separately recorded complete handoff.
- const stitched=applied.electra?cut:full.uncertain?null:full.seen?Math.max(full.done,implied??0):fresh&&applied.full?0:implied;
- const stats=[{label:'Cutting',done:cut,process:'CUTTING',people:[]},...(!applied.electra?[{label:'Stitching',done:stitched,process:'STITCHING',people:full.people}]:[])];
- for(const [label,process] of [...(applied.electra?[]:[['Thread Cut','THREAD CUTTING'],['Gun Finish','GUN']]),['Packing','PACKING']]){
+ const directCutPack=!!(applied.electra||applied.cutPackOnly);
+ const stitched=applied.cutPackOnly?null:applied.electra?cut:full.uncertain?null:full.seen?Math.max(full.done,implied??0):fresh&&applied.full?0:implied;
+ const stats=[{label:'Cutting',done:cut,process:'CUTTING',people:[]},...(!directCutPack?[{label:'Stitching',done:stitched,process:'STITCHING',people:full.people}]:[])];
+ for(const [label,process] of [...(directCutPack?[]:[['Thread Cut','THREAD CUTTING'],['Gun Finish','GUN']]),['Packing','PACKING']]){
   const c=workStageCount(w,process,'',payload);
   stats.push({label,process,done:c.uncertain||!c.seen&&!fresh?null:c.done,people:c.people});
  }
@@ -361,8 +366,9 @@ function productWorkBalance(w,payload,verified){
  // agree; otherwise preserve an honest unknown quantity.
  for(let i=stats.length-2;i>=0;i--)if(stats[i].done===null&&stats[i+1].done===target)stats[i].done=target;
  for(let i=1;i<stats.length;i++)if(stats[i].done===null&&stats[i-1].done===0)stats[i].done=0;
+ const skippedConflict=applied.cutPackOnly&&['STITCHING','THREAD CUTTING','GUN'].some(p=>A(payload.departmentWork).some(r=>key(r?.workNo)===key(w.workNo)&&N(r.process)===p&&Number(r.doneQty)>0&&!r.archived&&!r.deleted&&!['ARCHIVED','VOID','CANCELLED','DRAFT'].includes(N(r.status))));
  const sequence=stats.map(s=>s.done).filter(known);
- const transitiveConflict=sequence.some((n,i)=>i>0&&n>sequence[i-1]);
+ const transitiveConflict=!!skippedConflict||sequence.some((n,i)=>i>0&&n>sequence[i-1]);
  let prior=target,priorKnown=true,knownPending=0,conflict=transitiveConflict;
  for(const st of stats){st.target=target;st.totalPending=known(st.done)?target-st.done:null;
   if(priorKnown&&known(st.done)&&st.done<=prior){st.balance=prior-st.done;knownPending+=st.balance;}
@@ -388,6 +394,7 @@ function regularStageProgress(w,process,step,payload,asOf=plantWorkDay()){
  if(!w||!process||!personStages.some(x=>x[1]===process)||
     (process==='STITCHING'&&personEntryStitchOptions(w).length&&!step))return null;
  if(isCheckStage(process))return {checked:true,label:personStage(process)};
+ if(confirmedPersonProfile(w)?.cutPackOnly&&['STITCHING','THREAD CUTTING','GUN'].includes(process))return {target:Number(w.orderQty),done:0,left:0,available:0,error:'Cutting-only PNF: this stage is not applicable.',label:personStage(process),unit:'Nos'};
  const c=workStageCount(w,process,step,payload),target=Number(w.orderQty);
  let done=c.done,left=Math.max(0,target-done),available=null,error='',reportedCutNote='';
  let wb=null;try{if(confirmedPersonProfile(w)&&window.CFM_PENDING_BALANCES&&Array.isArray(payload?.cutting)&&Object.hasOwn(payload,'packingSlips'))wb=productWorkBalance(w,payload)}catch(_){}
@@ -457,7 +464,7 @@ function verifyDashboardPerson(record,payload){
  if(!w)reject('Work Order is closed, duplicated or no longer available. Refresh Dashboard.');
  const profile=confirmedPersonProfile(w);
  if(profile?.inactive)reject('This product is not in use for new Daily Person Work entries.');
- if(profile?.electra&&['STITCHING','THREAD CUTTING','GUN'].includes(record.process))reject('Sparkler uses Electra Cutting → Packing.');
+ if((profile?.electra||profile?.cutPackOnly)&&['STITCHING','THREAD CUTTING','GUN'].includes(record.process))reject(profile.cutPackOnly?'Confirmed cutting-only PNF uses Cutting → Packing.':'Sparkler uses Electra Cutting → Packing.');
  const basket=profile?.basket&&record.process==='STITCHING';
  if(basket?!basketLayers.includes(record.cfmBasketLayerV1):!!record.cfmBasketLayerV1)reject('Select Single Layer or Double Layer for Basket Bag stitching.');
  const finger=fingerEntryBalance(w,record.process,record.subDepartment,payload,record.date);
@@ -629,7 +636,7 @@ function syncEmployeeForm(){
  const person=$('cfmEmpPerson'),wo=$('cfmEmpWO'),stage=$('cfmEmpStage'),op=$('cfmEmpSub'),qty=$('cfmEmpQty'),button=$('cfmEmpSave');
  if(!button)return;
  const names=employeeChoices(employeeSnapshot),orders=filteredPersonOrders(employeeSnapshot).sort((a,b)=>T(b.workNo).localeCompare(T(a.workNo),undefined,{numeric:true}));
- const fingerprint=JSON.stringify([personProductPicked,names,orders.map(w=>[w.workNo,w.party,w.orderQty,savedPO(w),w.description,w.description2,w.actualProductType,w.product,w.productName,w.itemCode,w.efpplCode,w.eagleCode])]);
+ const fingerprint=JSON.stringify([personProductPicked,names,orders.map(w=>[w.workNo,w.party,w.orderQty,savedPO(w),w.description,w.description2,w.actualProductType,w.product,w.productName,w.itemCode,w.efpplCode,w.eagleCode,w.cfmCutPackRouteV1])]);
  if(fingerprint!==employeeFormSignature&&!employeeSaving&&!employeeDraft){
   const curPerson=person.value,curWO=wo.value;
   person.replaceChildren(new Option('Select employee',''),...names.map(name=>new Option(name,name)));
@@ -642,8 +649,8 @@ function syncEmployeeForm(){
  const profile=confirmedPersonProfile(w);
  const cutting=[...stage.options].find(x=>x.value==='CUTTING'),stitching=[...stage.options].find(x=>x.value==='STITCHING');
  if(cutting)cutting.textContent=profile?.electra?'Electra Cutting':'Cutting';
- if(stitching)stitching.hidden=stitching.disabled=!!profile?.electra;
- for(const x of stage.options)if(['THREAD CUTTING','GUN'].includes(x.value))x.hidden=x.disabled=!!profile?.electra;
+ if(stitching)stitching.hidden=stitching.disabled=!!(profile?.electra||profile?.cutPackOnly);
+ for(const x of stage.options)if(['THREAD CUTTING','GUN'].includes(x.value))x.hidden=x.disabled=!!(profile?.electra||profile?.cutPackOnly);
  const sig=JSON.stringify([ops,press,ops.map(step=>displayStitchStep(w,step))]);
  if(op.dataset.ops!==sig){
   op.replaceChildren(new Option('Select stitching step',''),...ops.map(l=>new Option(displayStitchStep(w,l),l)),...(press?[new Option('Manual step (type name)',manualStitchChoice)]:[]));op.dataset.ops=sig;custom.value='';
@@ -695,7 +702,7 @@ function syncEmployeeForm(){
  const preview=personOrderPreview(w,manual);
  if(detail.textContent!==preview)detail.textContent=preview;
  detail.hidden=!preview;
- button.disabled=employeeSaving||(!employeeDraft&&(isBasket&&!readBasketEntryLayer()||profile?.electra&&proc==='STITCHING'||finger&&(!!finger.error||!finger.left)||regular&&!regular.checked&&!regular.left||!employeeSnapshot||!person.value||(!w&&!manual)||!proc||(ops.length&&!op.value)||(manualSelected&&!validManualStitch(manualStitchName(custom.value)))));
+ button.disabled=employeeSaving||(!employeeDraft&&(isBasket&&!readBasketEntryLayer()||(profile?.electra||profile?.cutPackOnly)&&['STITCHING','THREAD CUTTING','GUN'].includes(proc)||finger&&(!!finger.error||!finger.left)||regular&&!regular.checked&&!regular.left||!employeeSnapshot||!person.value||(!w&&!manual)||!proc||(ops.length&&!op.value)||(manualSelected&&!validManualStitch(manualStitchName(custom.value)))));
  button.textContent=employeeSaving?'Saving…':employeeDraft?'Retry same entry':'Save Person Work';
 }
 function mountEmployeeEntry(section){
@@ -886,11 +893,11 @@ function mountDailyPeople(root){
 const stitchPlanField='cfmStitchPlanV1';
 const stitchPlanRev=w=>T(w?.[stitchPlanField]?.revision);
 const stitchPlanIdentity=w=>JSON.stringify([key(w?.workNo),Number(w?.orderQty),savedPO(w),N(w?.party),N(w?.actualProductType),N(w?.description),N(w?.description2),N(w?.itemCode),N(w?.efpplCode)]);
-const availableStitchWOs=payload=>filteredPersonOrders(payload).filter(w=>!confirmedPersonProfile(w)?.electra);
+const availableStitchWOs=payload=>filteredPersonOrders(payload).filter(w=>!(confirmedPersonProfile(w)?.electra||confirmedPersonProfile(w)?.cutPackOnly));
 function makeStitchPlanPatch(payload,input){
  const {workNo,identity,expected,plan}=input;
  const w=employeeOrders(payload).find(row=>T(row.workNo)===workNo);
- if(!w||confirmedPersonProfile(w)?.electra||confirmedPersonProfile(w)?.inactive||stitchPlanIdentity(w)!==identity)throw Error('Work Order changed or is no longer open. Refresh and review.');
+ if(!w||confirmedPersonProfile(w)?.electra||confirmedPersonProfile(w)?.cutPackOnly||confirmedPersonProfile(w)?.inactive||stitchPlanIdentity(w)!==identity)throw Error('Work Order changed or is no longer open. Refresh and review.');
  const names=new Set(employeeChoices(payload)),allowed=new Set(stitchStepsForPlan(w)),seen=new Set();
  const old=A(w[stitchPlanField]?.steps),basket=confirmedPersonProfile(w)?.basket;
  if(basket?(!!plan?.layer&&!basketLayers.includes(plan.layer)||A(plan?.steps).some(s=>allowed.has(s?.step))&&!basketLayers.includes(plan?.layer)):!!plan?.layer)

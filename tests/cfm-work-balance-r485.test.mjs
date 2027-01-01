@@ -105,3 +105,15 @@ test('already fully shipped order never suggests a new stage quantity',()=>{
  const g=api.regularStageProgress(w,'STITCHING',H,p,'2026-12-31');
  assert.equal(g.left,0);assert.equal(api.suggestedPersonQty(g),'');
 });
+test('owner-confirmed exact nonwoven PNF cut-pack route requires actual packing and no fake stitching',()=>{
+ const p=payload('PNF Filter Bag - 36" - 5 micron',1,1,0),w=p.pending[0];
+ Object.assign(w,{orderDate:'2027-01-01',cloth:'Non-woven',itemCode:'EFPPL-3004-PNFB',actualProductType:'Pressure Nutch Filter Bag'});
+ w.cfmCutPackRouteV1={kind:'CUT_PACK_ONLY',confirmedBy:'Chetan',sourceMessageId:'Sentinel_45f2555fffdc8191a7396880cd24a3ef',workNo:w.workNo,party:w.party,itemCode:w.itemCode,description:w.description};
+ assert.deepEqual(wb(p).stages.map(s=>s.process),['CUTTING','PACKING','DISPATCH']);assert.equal(wb(p).stitched,null);
+ assert.throws(()=>api.checkWorkBalanceDispatch(p,w,1,0),/cannot exceed Packing/i);
+ assert.equal(api.regularStageProgress(w,'PACKING','',p).left,1);
+ assert.equal(api.regularStageProgress(w,'STITCHING',H,p).left,0);
+ p.departmentWork=[rec('PACKING','',1,72)];assert.doesNotThrow(()=>api.checkWorkBalanceDispatch(p,w,1,0));
+ p.departmentWork.push(rec('STITCHING',H,1,73));assert.throws(()=>api.checkWorkBalanceDispatch(p,w,1,0),/Stage quantities disagree/);
+ p.departmentWork.pop();w.cfmCutPackRouteV1.party='Other';assert.equal(api.confirmedPersonProfile(w).cutPackOnly,undefined);assert.throws(()=>api.checkWorkBalanceDispatch(p,w,1,0),/Stage quantities disagree|cannot exceed Packing/);
+});
