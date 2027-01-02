@@ -59,7 +59,7 @@ test('packing history Copy Bill Request is adjacent to Bill Request and never po
  assert.equal(await api.copyPackingRequest(slip,x=>messages.push(x)),false);assert.equal(clipboard.length,0);
  const made=api.buildPackingRequest(payload,slip,'BOTH','Office');api.transition(payload,made.req);
  const before=JSON.stringify(payload);assert.equal(await api.copyPackingRequest(slip,x=>messages.push(x)),true);
- assert.equal(clipboard.length,1);assert.match(clipboard[0],/Packing Slip No\.: PS-1/);assert.match(clipboard[0],/WO CFM-101 \| Request Qty: 3 Nos\./);assert.match(clipboard[0],/Total Request Qty: 3 Nos\./);assert.match(clipboard[0],/Order Qty: 10 Nos\./);assert.match(clipboard[0],/Internal request only/);assert.match(clipboard[0],/Requested By:/);assert.doesNotMatch(clipboard[0],/Ship-to/);assert.match(clipboard[0],/EFPPL Code: EFPPL-2000-CF-48-TLT/);
+ assert.equal(clipboard.length,1);assert.match(clipboard[0],/Packing Slip No\.: PS-1/);assert.match(clipboard[0],/WO CFM-101 \| Request Qty: 3 Nos\./);assert.match(clipboard[0],/Total Request Qty: 3 Nos\./);assert.match(clipboard[0],/Order Qty: 10 Nos\./);assert.doesNotMatch(clipboard[0],/Internal request only/);assert.match(clipboard[0],/Requested By:/);assert.doesNotMatch(clipboard[0],/Ship-to/);assert.match(clipboard[0],/EFPPL Code: EFPPL-2000-CF-48-TLT/);
  assert.equal(JSON.stringify(payload),before);assert.equal(writes,0);
  assert.equal(await api.copyPackingRequest({...slip,id:'wrong'},x=>messages.push(x)),null);
  payload.accountsQtyRequests.push({...payload.accountsQtyRequests[0],id:'second',requestNo:'REQ-2'});
@@ -107,7 +107,7 @@ test('bill, challan and combined saved request copy use compact format with exac
   assert.match(out,/REQ-00038/);assert.match(out,/Request Date: 08 Dec 2026/);
   assert.match(out,/Requested By: Chetan/);assert.match(out,/Product: CF Bag/);assert.match(out,/Specification: 5 micron/);
   assert.match(out,/Qty left to request: 0 Nos\./);assert.match(out,/Total Request Qty: 3 Nos\./);
-  assert.match(out,/EFPPL Code: EFPPL-2000-CF-48-TLT/);
+  assert.match(out,/EFPPL Code: EFPPL-2000-CF-48-TLT/);assert.doesNotMatch(out,/Internal request only/);
   assert.equal(savedReq.items[0].code,wo.itemCode);assert.equal(JSON.stringify(savedReq),before);
  }
 });

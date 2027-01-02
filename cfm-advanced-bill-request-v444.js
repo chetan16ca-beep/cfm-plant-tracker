@@ -174,7 +174,6 @@ function formatRequestCompact(rows,type,remark,date,qtyFor,meta={},p=null){
  lines.push('','*Total Request Qty: '+(allQty?qtyTotal+' Nos.':'VERIFY QTY')+' | Total Basic: '+(allQty&&allRates?rupee(amountTotal):'RATE / QTY PENDING')+'*');
  if(legacyRate)lines.push('Rate source: Current matching WO (older request).');
  if(requestText(remark))lines.push('Remark: '+requestText(remark));
- lines.push('Internal request only. This is not an invoice or a challan.');
  return lines.join('\n');
 }
 function packingShipAddress(s){
