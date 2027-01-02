@@ -165,6 +165,9 @@ function formatRequestCompact(rows,type,remark,date,qtyFor,meta={},p=null){
    const desc=requestText(i.description)||'Description pending',spec=requestText(i.specification||i.description2||i.productDetails);
    const recordedBalance=requestText(i.requestBalance),balance=Number(recordedBalance),validBalance=recordedBalance!==''&&Number.isSafeInteger(balance)&&balance>=0&&balance<=order;
    lines.push('','*WO '+(requestText(i.workNo)||'VERIFY')+' | Request Qty: '+(valid?q+' Nos.':'VERIFY')+'*','Product: '+desc+(spec?' | Specification: '+spec:''));
+   const savedCode=requestText(i.code||i.itemCode||i.efpplCode),currentCode=requestText(matchedWork(p,i)?.itemCode||matchedWork(p,i)?.efpplCode);
+   const shownCode=/^EFPPL[- ]\S/i.test(savedCode)?savedCode:/^EFPPL[- ]\S/i.test(currentCode)?currentCode:'VERIFY CODE';
+   lines.push('EFPPL Code: '+shownCode);
    lines.push('Order Qty: '+(Number.isSafeInteger(order)&&order>0?order+' Nos.':'VERIFY')+' | Qty left to request: '+(validBalance?balance+' Nos.':'VERIFY'),'Rate: '+(rate===null?'Rate Pending':rupee(rate))+' | Amount: '+(amount===null?'Pending':rupee(amount)));
   }
  }
