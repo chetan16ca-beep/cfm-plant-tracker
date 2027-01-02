@@ -133,3 +133,27 @@ test('single and combined packing slip use the same premium print columns and pr
  }
  assert.match(api.html(two,{},{}),/EFPPL-002/);assert.match(api.html(two,{},{}),/Cust-2/);
 });
+
+test('global saved slip list supports closed orders, exact slip search and combined item WO',()=>{
+ const src=read('cfm-packing-slip-dispatch-v355.js');
+ const c=vm.createContext({up:x=>String(x||'').trim().toUpperCase()});
+ vm.runInContext(src.slice(src.indexOf('function isSavedBillSlip('),src.indexOf('function showPackingBill(')),c);
+ vm.runInContext(src.slice(src.indexOf('function cloudHistoryRows('),src.indexOf('function renderCloudHistory(')),c);
+ const rows=[{...saved,slipNo:'PS-00136',party:'JRD',createdAt:'2027-01-02',packingSlipSerial:136},
+ {...saved,id:'b',slipNo:'PS-00135',source:'MANUAL CONFIRMED COMBINED SHIPMENT',party:'Other',items:[{workNo:'CFM-985'}],createdAt:'2027-01-01'},
+ {...saved,id:'d',slipNo:'DRAFT',draft:true}];
+ const f=(row,all,q)=>Array.from(c.cloudHistoryRows(rows,row,all,q),x=>x.id);
+ assert.deepEqual(f(null,true,''),['a','b']);
+ assert.deepEqual(f(null,true,'00136'),['a']);
+ assert.deepEqual(f(null,true,'CFM-985'),['b']);
+ assert.deepEqual(f({party:'JRD'},false,''),['a']);
+ assert.match(src,/id="packSlipBillList"[^>]*>📄 Saved Slips \/ Bill Request/);
+ assert.match(src,/id="packSlipHistorySearch"/);
+});
+test('uncertain packing response retries verification reads, never repeat PATCH',()=>{
+ const src=read('cfm-packing-slip-dispatch-v355.js');
+ const block=src.slice(src.indexOf('async function directPackingAppend('),src.indexOf('window.CFM_DIRECT_PACK_APPEND_V436='));
+ assert.equal((block.match(/method:'PATCH'/g)||[]).length,1);
+ assert.match(block,/for\(let attempt=0;attempt<3;attempt\+\+\)/);
+ assert.match(block,/const live=await cloudFetch\(\)/);
+});

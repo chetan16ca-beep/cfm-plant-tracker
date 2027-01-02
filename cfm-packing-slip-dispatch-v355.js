@@ -6,7 +6,7 @@
 'use strict';
 const $=id=>document.getElementById(id),up=x=>String(x||'').trim().toUpperCase();
 const qty=x=>Number(x), fmt=x=>String(Number(x)),esc=x=>String(x??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
-let remote=null,selected=null,verifiedSlip=null,busy=false,addressBusy=false;
+let remote=null,selected=null,verifiedSlip=null,busy=false,addressBusy=false,allCloudHistory=false;
 function say(s,err=false){const el=$('packSlipMsg');if(el){el.textContent=s;el.style.color=err?'#a12626':'#24567a'}}
 function slips(){return Array.isArray(remote?.payload?.packingSlips)?remote.payload.packingSlips:[]}
 function manualFor(row){return window.CFM_BILL_DISPATCH_LEDGER.manual(row||{});}
@@ -345,11 +345,46 @@ function showPackingBill(s,scroll=false){
  api.mountPackingRequest(host,s);
  if(scroll||matchMedia('(max-width:680px)').matches){host.scrollIntoView({block:'nearest'});if(scroll)host.querySelector('summary')?.focus({preventScroll:true});}
 }
+// Search exact saved Cloud slips without needing a selected/unfinished WO.
+function cloudHistoryRows(records,row,all,q=''){
+ const term=up(q);
+ return records.filter(x=>(all?isSavedBillSlip(x):row&&up(x.party)===up(row.party))&&
+  (!term||up([x.slipNo,x.party,x.workNo,x.poNo,...(Array.isArray(x.items)?x.items:[]).map(i=>i.workNo)].join(' ')).includes(term)))
+  .slice().sort((a,b)=>String(b.createdAt||'').localeCompare(String(a.createdAt||''))||Number(b.packingSlipSerial||0)-Number(a.packingSlipSerial||0));
+}
+function renderCloudHistory(row=current()){
+ const historyPanel=$('packSlipHistory');
+ const search=$('packSlipHistorySearch');
+ if(search)search.hidden=!allCloudHistory;
+ const q=allCloudHistory?up(search?.value):'';
+ const company=cloudHistoryRows(slips(),row,allCloudHistory,q);
+ const scope=allCloudHistory?'ALL SAVED CLOUD PACKING SLIPS':'COMPANY SAVED CLOUD PACKING SLIPS';
+ historyPanel.innerHTML=company.length?
+  '<strong>☁ '+scope+' · Bill Request per slip</strong>'+
+  company.map(x=>'<div class="entry"><b>'+esc(x.slipNo)+' • '+esc(x.party)+' • '+esc(x.workNo)+'</b> · Sent '+esc(x.thisDispatched)+
+   ' · Previous '+esc(x.previousDispatched)+' · Balance '+esc(x.balanceAfter)+
+   '<small>'+esc((x.createdAt||'').slice(0,19).replace('T',' '))+'</small>'+
+   '<button type="button" data-pack-id="'+esc(x.id)+'" data-kind="slip">🖨 Reprint Slip + '+esc(x.bundleCount||x.packages||1)+' Bundle Label(s)</button> '+
+   (isSavedBillSlip(x)?'<button type="button" data-pack-id="'+esc(x.id)+'" data-kind="bill">Bill Request</button> <button type="button" data-pack-id="'+esc(x.id)+'" data-kind="bill-copy" title="Copy the saved Bill Request for this exact slip">Copy Bill Request</button> ':'')+
+   (x.id&&isSavedBillSlip(x)?'<button type="button" data-edit-pack-note="'+esc(x.id)+'">Edit Remark</button> ':'')+
+   '<button type="button" data-pack-id="'+esc(x.id)+'" data-kind="delete" class="pack-delete-row" title="Delete only this dummy/test Packing Slip">🗑 Delete</button></div>').join(''):
+  '<small>'+(!remote?'Refresh Cloud to see saved packing slips.':allCloudHistory?'No matching confirmed Cloud packing slips.':'No confirmed packing slips in Cloud history for this company yet.')+'</small>';
+}
+async function openCloudHistory(){
+ if(busy)return;
+ allCloudHistory=true;
+ const search=$('packSlipHistorySearch');
+ if(search)search.value='';
+ renderCloudHistory();
+ await load();
+ $('packSlipHistoryTools')?.scrollIntoView({block:'nearest'});
+ search?.focus({preventScroll:true});
+}
 function summary(){
  const row=current(),panel=$('packSlipSummary');
  verifiedSlip=null;window.CFM_ADV_BILL_V444?.mountPackingRequest?.($('packSlipAccountRequest'),null);$('packSlipPrint').disabled=true;$('packSlipA4').disabled=true;$('packSlipCarton').disabled=true;
  $('packSlipBillNow').disabled=busy||!row||!forWork(row.workNo).some(isSavedBillSlip);
- if(!row){renderPackQuickQty(null);panel.textContent='Choose a Work Order.';return}
+ if(!row){renderPackQuickQty(null);panel.textContent='Choose a Work Order, or use Saved Slips / Bill Request.';renderCloudHistory(null);return}
  selected=row;
  const history=forWork(row.workNo),data=packingWOFields(row),nowDate=packingPrintDate(new Date().toISOString());
  const x=packingSlipQuantityView(row,history,$('packSlipThis').value,$('packSlipPrior').value);
@@ -370,18 +405,7 @@ function summary(){
   (history.length?'<p>Verified recorded slips: '+history.length+'</p>':'')+
   (x.baselineNeeded?'<p class="warning">Verify the previously sent quantity from old records. Enter 0 only if none was sent.</p>':'')+
   (x.balance!==null&&x.balance<0?'<p class="warning">Over-dispatch: Qty exceeds the remaining order quantity.</p>':'');
- const historyPanel=$('packSlipHistory');
- const company=slips().filter(x=>up(x.party)===up(row.party)).slice(-10).reverse();
- historyPanel.innerHTML=company.length?
-  '<strong>☁ LIVE CLOUD · Verified Packing Slip History (Delete removes only this Cloud record)</strong>'+
-  company.map(x=>'<div class="entry"><b>'+esc(x.slipNo)+' • '+esc(x.workNo)+'</b> · Sent '+esc(x.thisDispatched)+
-   ' · Previous '+esc(x.previousDispatched)+' · Balance '+esc(x.balanceAfter)+
-   '<small>'+esc((x.createdAt||'').slice(0,19).replace('T',' '))+'</small>'+
-   '<button type="button" data-pack-id="'+esc(x.id)+'" data-kind="slip">🖨 Reprint Slip + '+esc(x.bundleCount||x.packages||1)+' Bundle Label(s)</button> '+
-   (isSavedBillSlip(x)?'<button type="button" data-pack-id="'+esc(x.id)+'" data-kind="bill">Bill Request</button> <button type="button" data-pack-id="'+esc(x.id)+'" data-kind="bill-copy" title="Copy the saved Bill Request for this exact slip">Copy Bill Request</button> ':'')+
-   (x.id&&isSavedBillSlip(x)?'<button type="button" data-edit-pack-note="'+esc(x.id)+'">Edit Remark</button> ':'')+
-   '<button type="button" data-pack-id="'+esc(x.id)+'" data-kind="delete" class="pack-delete-row" title="Delete only this dummy/test Packing Slip">🗑 Delete</button></div>').join(''):
-  '<small>No confirmed packing slips in Cloud history for this company yet.</small>';
+ renderCloudHistory(row);
 }
 async function load(){
  if(busy)return;
@@ -436,7 +460,16 @@ async function directPackingAppend(latest,record,docNo,newOrders=[]){
    const result=await response.json();
    if(!Array.isArray(result)||result.length!==1)throw Error('Another device saved first');
   }catch(e){failure=e}finally{clearTimeout(timer)}
-  const verified=await cloudFetch();
+  let verified=null;
+  // A slow phone can time out after the PATCH reached Cloud. Read again only;
+  // never submit a second PATCH or create another slip.
+  for(let attempt=0;attempt<3;attempt++){
+   try{
+    const live=await cloudFetch();
+    if(live?.payload){verified=live;if((live.payload.packingSlips||[]).some(x=>x.id===record.id))break;}
+   }catch(e){failure=failure||e;}
+   if(attempt<2)await new Promise(resolve=>setTimeout(resolve,500*(attempt+1)));
+  }
   const hits=(verified?.payload?.packingSlips||[]).filter(x=>x.id===record.id);
   const got=hits[0];
   if(hits.length!==1||got.slipNo!==record.slipNo||Number(got.thisDispatched)!==Number(record.thisDispatched)||
@@ -741,6 +774,7 @@ function build(){
  '#packSlipDialog .pbody{padding:12px;display:grid;grid-template-columns:1fr 1fr;gap:14px}'+
  '#packSlipDialog label{display:block;margin:9px 0;font-size:12px;font-weight:700}'+
  '#packSlipDialog input,#packSlipDialog select,#packSlipDialog textarea{display:block;width:100%;padding:9px;border-radius:7px;border:1px solid #b2cbdf;background:white;color:#153952;margin:5px 0;font-size:13px}'+
+ '#packSlipHistorySearch[hidden]{display:none!important}'+
  '#packSlipDialog button{border:1px solid #9fbed8;border-radius:8px;padding:9px 11px;background:#fff;color:#194b73;font:bold 12px Arial;cursor:pointer}'+
  '#packSlipDialog button.action{background:#105c96;color:#fff}#packSlipDialog button:disabled{opacity:.5;cursor:not-allowed}'+
  '#packSlipDialog .packgrid{display:grid;grid-template-columns:1fr 1fr;gap:7px}#packSlipDialog .packgrid div{padding:10px;border:1px solid #b5c6d9;background:#fff;border-radius:8px}'+
@@ -762,9 +796,9 @@ function build(){
  '<div id="packSlipBaselineWrap" hidden><label>Earlier Dispatched Qty (verify old dispatch)<input id="packSlipPrior" type="number" min="0" step="1" placeholder="Enter from old challan; 0 only if none"></label></div>'+
  '<label>Dispatch Remark / LR (optional)<input id="packSlipRemarks" placeholder="Courier / LR / dispatch notes"></label>'+
  '<p style="font-size:11px">Preview is not a release slip. At handover, save Actual Dispatch and give the final numbered Packing Slip to dispatch before the material leaves. Reprint does not record another dispatch.</p>'+
- '</div><div><h3 class="cfmPackingSection">2. Quantities &amp; History</h3><div id="packSlipSummary">Select Work Order.</div><section id="packSlipAccountRequest" hidden></section><div id="packSlipHistory" style="margin-top:10px;max-height:220px;overflow:auto"></div></div></div>'+
+ '</div><div><h3 class="cfmPackingSection">2. Quantities &amp; History</h3><div id="packSlipSummary">Select Work Order.</div><section id="packSlipAccountRequest" hidden></section><div id="packSlipHistoryTools" style="margin-top:10px"><button type="button" id="packSlipCloudHistory">📄 Saved Slips / Bill Request</button><input id="packSlipHistorySearch" type="search" hidden placeholder="Find slip number, company, WO or PO" aria-label="Search saved Cloud packing slips"></div><div id="packSlipHistory" style="margin-top:8px;max-height:420px;overflow:auto"></div></div></div>'+
  '<div id="packSlipMsg" role="status">Load live Cloud to begin.</div>'+
- '<div class="pfoot"><button id="packSlipDeleteOne" type="button">🗑 Delete Single</button><button id="packSlipDeleteAll" type="button">🗑 Delete All Demo Slips</button><button id="packSlipPreview">👁 A4 Preview (No Save)</button><button id="packSlipSave" class="action">✓ Save Actual Dispatch Qty</button><button id="packSlipPrint" disabled>👁 Saved Slip Preview</button><button id="packSlipBillNow" type="button" disabled title="For the latest saved slip of this Work Order. Use History for an older slip.">📄 Bill Request</button><button id="packSlipA4" disabled>🖨 A4 Landscape Preview & Print</button><button id="packSlipCarton" disabled>📦 Print Packing Label 4×4</button></div>';
+ '<div class="pfoot"><button id="packSlipDeleteOne" type="button">🗑 Delete Single</button><button id="packSlipDeleteAll" type="button">🗑 Delete All Demo Slips</button><button id="packSlipPreview">👁 A4 Preview (No Save)</button><button id="packSlipSave" class="action">✓ Save Actual Dispatch Qty</button><button id="packSlipPrint" disabled>👁 Saved Slip Preview</button><button id="packSlipBillList" type="button">📄 Saved Slips / Bill Request</button><button id="packSlipBillNow" type="button" disabled title="For the latest saved slip of this Work Order. Use History for an older slip.">📄 Bill Request</button><button id="packSlipA4" disabled>🖨 A4 Landscape Preview & Print</button><button id="packSlipCarton" disabled>📦 Print Packing Label 4×4</button></div>';
  document.body.append(d);
  installAddressPaste('packSlipPartyAddress',()=>JSON.stringify([$('packSlipWO')?.value,current()?.party,current()?.poNo]));
  installPackingMeta('packSlipDialog','packSlipRemarks');
@@ -792,6 +826,8 @@ function build(){
   if(b.dataset.kind==='carton')printCartonLabel(item);
   else printSlip(true,item);
  };
+ $('packSlipCloudHistory').onclick=$('packSlipBillList').onclick=openCloudHistory;
+ $('packSlipHistorySearch').oninput=()=>renderCloudHistory();
  $('packSlipQuickFind').addEventListener('input',renderPackQuickSearch);
  $('packSlipQuickFind').addEventListener('keydown',e=>{
   if(e.key!=='Enter')return;e.preventDefault();
