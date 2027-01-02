@@ -145,7 +145,7 @@ const rupee=paise=>'₹'+(paise/100).toLocaleString('en-IN',{minimumFractionDigi
 function formatRequestCompact(rows,type,remark,date,qtyFor,meta={},p=null){
  if(!rows.length)return 'Select Work No.';
  const title=type==='BOTH'?'BILL + CHALLAN REQUEST':type==='CHALLAN'?'CHALLAN REQUEST':'BILL REQUEST';
- const lines=['*'+title+(T(meta.requestNo)?' | '+requestText(meta.requestNo):'')+'*','EAGLE FILTRATION PRODUCT PVT. LTD.','Request Date: '+(requestText(date)||requestDate(new Date().toISOString())),'Requested By: '+(requestText(meta.actor)||'Not recorded')];
+ const lines=['*'+title+(T(meta.requestNo)?' | '+requestText(meta.requestNo):'')+'*','EAGLE FILTRATION PRODUCT PVT. LTD.','Request Date: '+(requestText(date)||requestDate(new Date().toISOString()))+' | Requested By: '+(requestText(meta.actor)||'Not recorded')];
  const grouped=new Map();let qtyTotal=0,amountTotal=0,allQty=true,allRates=true,legacyRate=false;
  for(const i of rows){
   const refs=refsFor(i,meta,p),party=requestText(i.party)||'COMPANY NOT RECORDED',po=poLabel(i.poNo),dc=challansFor(i,refs,p);
@@ -154,7 +154,8 @@ function formatRequestCompact(rows,type,remark,date,qtyFor,meta={},p=null){
   grouped.get(key).items.push(i);
  }
  for(const group of grouped.values()){
-  lines.push('','*Company: '+group.party+'*','*PO: '+(group.po==='VERBL'?'Verbal (no written PO)':group.po)+'*','Packing Slip No.: '+((group.refs.join(', ')+(group.refs.length>1?' (allocation not recorded)':''))||'Not recorded'),'Challan No.: '+group.dc);
+  lines.push('','*Company: '+group.party+'*','*PO: '+(group.po==='VERBL'?'Verbal (no written PO)':group.po)+'*','Packing Slip No.: '+((group.refs.join(', ')+(group.refs.length>1?' (allocation not recorded)':''))||'Not recorded'));
+  if(group.dc!=='—')lines.push('Challan No.: '+group.dc);
   for(const i of group.items){
    const raw=requestText(qtyFor(i)),q=Number(raw),order=Number(i.orderQty),valid=raw!==''&&Number.isSafeInteger(q)&&q>0&&Number.isSafeInteger(order)&&q<=order;
    const rate=displayRate(i,p,!meta.requestNo),amount=valid&&rate!==null&&Number.isSafeInteger(q*rate)?q*rate:null;
@@ -163,12 +164,11 @@ function formatRequestCompact(rows,type,remark,date,qtyFor,meta={},p=null){
    if(rate!==null&&i.rateBasis!=='WO BASIC RATE'&&meta.requestNo)legacyRate=true;
    const desc=requestText(i.description)||'Description pending',spec=requestText(i.specification||i.description2||i.productDetails);
    const recordedBalance=requestText(i.requestBalance),balance=Number(recordedBalance),validBalance=recordedBalance!==''&&Number.isSafeInteger(balance)&&balance>=0&&balance<=order;
-   lines.push('','*WO '+(requestText(i.workNo)||'VERIFY')+' | Request Qty: '+(valid?q+' Nos.':'VERIFY')+'*','Product: '+desc);
-   if(spec)lines.push('Specification: '+spec);
-   lines.push('Order Qty: '+(Number.isSafeInteger(order)&&order>0?order+' Nos.':'VERIFY'),'Qty left to request: '+(validBalance?balance+' Nos.':'VERIFY'),'Rate: '+(rate===null?'Rate Pending':rupee(rate))+' | Amount: '+(amount===null?'Pending':rupee(amount)));
+   lines.push('','*WO '+(requestText(i.workNo)||'VERIFY')+' | Request Qty: '+(valid?q+' Nos.':'VERIFY')+'*','Product: '+desc+(spec?' | Specification: '+spec:''));
+   lines.push('Order Qty: '+(Number.isSafeInteger(order)&&order>0?order+' Nos.':'VERIFY')+' | Qty left to request: '+(validBalance?balance+' Nos.':'VERIFY'),'Rate: '+(rate===null?'Rate Pending':rupee(rate))+' | Amount: '+(amount===null?'Pending':rupee(amount)));
   }
  }
- lines.push('','*Total Request Qty: '+(allQty?qtyTotal+' Nos.':'VERIFY QTY')+'*','*Total Basic: '+(allQty&&allRates?rupee(amountTotal):'RATE / QTY PENDING')+'*');
+ lines.push('','*Total Request Qty: '+(allQty?qtyTotal+' Nos.':'VERIFY QTY')+' | Total Basic: '+(allQty&&allRates?rupee(amountTotal):'RATE / QTY PENDING')+'*');
  if(legacyRate)lines.push('Rate source: Current matching WO (older request).');
  if(requestText(remark))lines.push('Remark: '+requestText(remark));
  lines.push('Internal request only. This is not an invoice or a challan.');
