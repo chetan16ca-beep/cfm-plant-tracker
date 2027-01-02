@@ -32,6 +32,7 @@ const RAW=[
 ['4002','FPC-52X54','Filter Press Cloth 52" x 54"'],
 ['4003','FPC-62X64','Filter Press Cloth 62" x 64"'],
 ['4004','FPC-ORING','Filter Press Cloth - O-Ring Type'],
+['4005','FPC-18X18','Filter Press Cloth 18" x 18"'],
 ['5000','ANFD-DC','ANFD Dust Collector Bag'],
 ['5001','ANFD-FC','ANFD Filter Cloth'],
 ['6000','SFP-19X43','Sparkler Filter Cloth Pad 19" x 43"'],
@@ -90,7 +91,7 @@ function findCode(value){
  [/\bANFD\b.*\bFILTER\s+CLOTH\b/,'5001']
  ];
  for(const [pattern,num] of direct)if(pattern.test(s))return MASTER.find(x=>x.itemNo===num)||null;
- const dims=s.match(/\b(26|38|52|62|19|15|25)\s*(?:\"|INCH(?:ES)?)?\s*X\s*(30|42|54|64|43|55)\b/);
+ const dims=s.match(/\b(18|26|38|52|62|19|15|25)\s*(?:\"|INCH(?:ES)?)?\s*X\s*(18|30|42|54|64|43|55)\b/);
  if(dims){
   const d=dims[1]+'X'+dims[2];
   const family=/\bSPARKLER\b/.test(s)?'SFP':/\bFILTER\s+PRESS\b/.test(s)?'FPC':'';

@@ -157,3 +157,16 @@ test('uncertain packing response retries verification reads, never repeat PATCH'
  assert.match(block,/for\(let attempt=0;attempt<3;attempt\+\+\)/);
  assert.match(block,/const live=await cloudFetch\(\)/);
 });
+
+test('approved JRD 18x18 Filter Press Cloth maps uniquely to EFPPL-4005',()=>{
+ const c=vm.createContext({window:{},document:{readyState:'loading',addEventListener(){}}});
+ vm.runInContext(read('cfm-efppl-master-v330.js'),c);
+ const api=c.window.CFM_EFPPL,code='EFPPL-4005-FPC-18X18';
+ for(const desc of ['FILTER PRESS CLOTH 18" x 18" | 400 GSM','Filter Press Cloth 18×18','Filter Press Cloth 18 inch X 18 inch'])assert.equal(api.findCode(desc)?.code,code);
+ assert.equal(api.byCode(code)?.description,'Filter Press Cloth 18" x 18"');
+ assert.equal(api.master.filter(x=>x.itemNo==='4005').length,1);
+ assert.equal(api.findCode('CF Bag 18" Ordinary')?.code,'EFPPL-2009-CF-18-ORD');
+ assert.equal(api.findCode('Sparkler Filter Cloth Pad 18 x 18'),null);
+ assert.equal(api.findCode('Filter Press Cloth 26" x 30"')?.code,'EFPPL-4000-FPC-26X30');
+ assert.equal(api.findCode('Filter Press Cloth 18 x 19'),null);
+});
