@@ -59,7 +59,7 @@ test('packing history Copy Bill Request is adjacent to Bill Request and never po
  assert.equal(await api.copyPackingRequest(slip,x=>messages.push(x)),false);assert.equal(clipboard.length,0);
  const made=api.buildPackingRequest(payload,slip,'BOTH','Office');api.transition(payload,made.req);
  const before=JSON.stringify(payload);assert.equal(await api.copyPackingRequest(slip,x=>messages.push(x)),true);
- assert.equal(clipboard.length,1);assert.match(clipboard[0],/Packing Slip No\.: PS-1/);assert.match(clipboard[0],/WO: CFM-101/);assert.match(clipboard[0],/Qty: 3 Nos\./);assert.match(clipboard[0],/Total Qty: 3 Nos\./);assert.doesNotMatch(clipboard[0],/Order Qty: 10|Ship-to|Internal request|Requested By/);
+ assert.equal(clipboard.length,1);assert.match(clipboard[0],/Packing Slip No\.: PS-1/);assert.match(clipboard[0],/WO CFM-101 \| Request Qty: 3 Nos\./);assert.match(clipboard[0],/Total Request Qty: 3 Nos\./);assert.match(clipboard[0],/Order Qty: 10 Nos\./);assert.match(clipboard[0],/Internal request only/);assert.match(clipboard[0],/Requested By:/);assert.doesNotMatch(clipboard[0],/Ship-to|EFPPL Code:|EFPPL-\d/);
  assert.equal(JSON.stringify(payload),before);assert.equal(writes,0);
  assert.equal(await api.copyPackingRequest({...slip,id:'wrong'},x=>messages.push(x)),null);
  payload.accountsQtyRequests.push({...payload.accountsQtyRequests[0],id:'second',requestNo:'REQ-2'});
@@ -75,12 +75,12 @@ function pricingFixture(){
  const p={pending:[wo],packingSlips:[slip],accountsQtyRequests:[],billChallanDocumentsV1:[{kind:'CHALLAN',no:'DC-123',party:'TEST',allocations:[{slipId:'a',slipNo:'PS-1',wo:'CFM-101',qty:3}]}]};
  return {api:c.window.CFM_ADV_BILL_V444,wo,slip,p};
 }
-test('approved MNC request format preserves actual PO and uses VERBL exactly',()=>{
+test('approved easy request format preserves PO and omits internal product code',()=>{
  const {api,wo,slip,p}=pricingFixture(),req=api.buildPackingRequest(p,slip,'BILL','Office').req;
  const out=api.formatPackingCopy(req,slip,p);
- assert.match(out,/EAGLE FILTRATION PRODUCT PVT\. LTD\./);assert.match(out,/PO No\.: VERBL\n/);assert.match(out,/Challan No\.: DC-123/);
- assert.match(out,/Qty: 3 Nos\. \| Rate: ₹266\.40 \| Amount: ₹799\.20/);
- assert.match(out,/Total Basic: ₹799\.20/);assert.doesNotMatch(out,/Ship-to|Order Qty:|Requested By:/);
+ assert.match(out,/EAGLE FILTRATION PRODUCT PVT\. LTD\./);assert.match(out,/\*PO: Verbal \(no written PO\)\*/);assert.match(out,/Challan No\.: DC-123/);
+ assert.match(out,/Request Qty: 3 Nos\./);assert.match(out,/Rate: ₹266\.40 \| Amount: ₹799\.20/);
+ assert.match(out,/Total Basic: ₹799\.20/);assert.match(out,/Order Qty: 10 Nos\./);assert.match(out,/Requested By: Office/);assert.doesNotMatch(out,/Ship-to|EFPPL Code:|EFPPL-\d/);
  assert.equal(api.poLabel('9300911354'),'9300911354');assert.equal(api.poLabel('VERBL'),'VERBL');assert.equal(api.poLabel(''),'WITHOUT PO');
  assert.equal(api.format(req,p),api.formatPackingCopy(req,slip,p));
 });
@@ -96,4 +96,18 @@ test('verified rate snapshot cannot drift during request save; old copy never ed
  wo.rate=266.4;const rec=api.transition(p,req),before=JSON.stringify(p);wo.rate=300;assert.match(api.format(rec,p),/Rate: ₹266\.40/);wo.rate=266.4;assert.equal(JSON.stringify(p),before);
  const old={...rec,items:rec.items.map(({basicRate,rateBasis,...i})=>i)};assert.match(api.format(old,p),/Rate source: Current matching WO/);
  wo.description2='Different spec';assert.match(api.format(old,p),/Rate Pending/);
+});
+
+test('bill, challan and combined saved request copy use old easy format without exposing product code',()=>{
+ const {api,wo,slip,p}=pricingFixture();
+ for(const type of ['BILL','CHALLAN','BOTH']){
+  const req=api.buildPackingRequest(p,slip,type,'Chetan').req;
+  const savedReq={...req,requestNo:'REQ-00038',createdAt:'2026-12-08T09:00:00Z'};
+  const before=JSON.stringify(savedReq),out=api.formatPackingCopy(savedReq,slip,p);
+  assert.match(out,/REQ-00038/);assert.match(out,/Request Date: 08 Dec 2026/);
+  assert.match(out,/Requested By: Chetan/);assert.match(out,/Product: CF Bag/);assert.match(out,/Specification: 5 micron/);
+  assert.match(out,/Qty left to request: 0 Nos\./);assert.match(out,/Total Request Qty: 3 Nos\./);
+  assert.doesNotMatch(out,/EFPPL|Product Code:/);
+  assert.equal(savedReq.items[0].code,wo.itemCode);assert.equal(JSON.stringify(savedReq),before);
+ }
 });
