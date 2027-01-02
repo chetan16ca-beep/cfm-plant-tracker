@@ -119,3 +119,17 @@ test('missing legacy request code is filled only from exact current work order',
  wo.description2='Different spec';assert.match(api.format(req,p),/EFPPL Code: VERIFY CODE/);
  assert.match(api.format(req),/EFPPL Code: VERIFY CODE/);
 });
+
+test('single and combined packing slip use the same premium print columns and preserve bundle identity',()=>{
+ const c=vm.createContext({window:{},document:{readyState:'loading',addEventListener(){}}});
+ vm.runInContext(packing,c);
+ const api=c.window.CFM_PACK_COMBINED_V407;
+ const one={...saved,partyAddress:'Verified factory address',createdAt:'2027-01-02',poNo:'PO-1',poDate:'2027-01-01',customerItemNo:'Cust-1',efpplCode:'EFPPL-001',description:'Filter bag',description2:'Spec',size:'48',micron:'2',orderQty:5,previousDispatched:0,balanceAfter:2,totalDispatched:3,bundleCount:1,bundleQtys:[3]};
+ const two={...one,slipNo:'PS-2',workNo:'MULTI',thisDispatched:3,items:[{workNo:'CFM-101',poNo:'PO-1',poDate:'2027-01-01',customerItemNo:'Cust-1',efpplCode:'EFPPL-001',description:'Filter bag',size:'48',micron:'2',qty:2,orderQty:2,previousDispatched:0,balanceAfter:0},{workNo:'CFM-102',poNo:'PO-2',customerItemNo:'Cust-2',efpplCode:'EFPPL-002',description:'Second bag',size:'36',micron:'5',qty:1,orderQty:1,previousDispatched:0,balanceAfter:0}],bundleContents:[{qty:3,items:[{itemIndex:0,qty:2},{itemIndex:1,qty:1}]}]};
+ for(const rec of [one,two]){
+  const before=JSON.stringify(rec),html=api.html(rec,{},{});assert.equal(JSON.stringify(rec),before);
+  assert.match(html,/cfm407-products cfm407-uniform/);assert.match(html,/Verified factory address/);assert.match(html,/EFPPL-001/);assert.match(html,/Cust-1/);assert.match(html,/PO-1/);assert.match(html,/2027-01-01/);assert.match(html,new RegExp(rec.slipNo+'/B01'));
+  assert.match(html,/<th>SIZE<\/th><th>MICRON<\/th><th>BUNDLE QTY<\/th>/);assert.match(html,/ORDER \/ PREV \/ BAL\./);
+ }
+ assert.match(api.html(two,{},{}),/EFPPL-002/);assert.match(api.html(two,{},{}),/Cust-2/);
+});
