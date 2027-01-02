@@ -68,3 +68,24 @@ test('cache-first only on current release source chunks; pages and other version
  await get('index.html','navigate');await get('index.html','navigate');assert.equal(fetches,5);
  await get('cfm-release.json');await get('cfm-release.json');assert.equal(fetches,7);
 });
+
+test('R509 release pinned scripts and styles use one fetch per URL, never cache old or unversioned assets',async()=>{
+ const sw=read('sw.js'),listeners={},entries=new Map();let hits=0;
+ const ctx=vm.createContext({URL,Request,Response,console,self:{registration:{scope:'https://test.invalid/cfm/'},addEventListener:(k,v)=>listeners[k]=v},caches:{open:async()=>({match:async k=>entries.get(typeof k==='string'?k:k.url),put:async(k,r)=>entries.set(typeof k==='string'?k:k.url,r)})},fetch:async()=>{hits++;return new Response('fresh')}});
+ vm.runInContext(sw,ctx);const release=sw.match(/const RELEASE='([^']+)'/)[1];
+ async function get(path,mode='cors'){let p;listeners.fetch({request:{url:'https://test.invalid/cfm/'+path,mode,destination:'',method:'GET'},respondWith:x=>p=x});return p}
+ for(const path of ['cfm-pending-corporate-table-v400.js','sync/pending-balances.js','cfm-release-info.css']){await get(path+'?v='+release);await get(path+'?v='+release)}assert.equal(hits,3);
+ for(const path of ['cfm-pending-corporate-table-v400.js?v=r508','cfm-pending-corporate-table-v400.js','cfm-pending-corporate-table-v400.js?v='+release+'&extra=1','index.html?v='+release,'cfm-release.json?v='+release]){await get(path);await get(path)}assert.equal(hits,13);
+});
+test('R509 unchanged verified pending snapshot skips costly row scan; controls, errors and new snapshots invalidate',()=>{
+ const source=read('cfm-pending-corporate-table-v400.js'),draw=source.slice(source.indexOf('function draw(){'),source.indexOf(' const all=cloud(),allLabel='));
+ let fullScans=0;
+ const context=vm.createContext({board:{isConnected:true},root:{classList:{contains:()=>true}},current:{version:1},lastDrawSnapshot:null,sig:'',partySel:{value:''},productSel:{value:''},searchEl:{value:''},statusEl:{value:'OPEN'},selected:'',cfmPendingCloudError:'',snapshot:()=>context.current,cloud:()=>{fullScans++}});
+ vm.runInContext(draw+' cloud();lastDrawSnapshot=current;sig=controls();}',context);
+ for(let i=0;i<1000;i++)context.draw();assert.equal(fullScans,1);
+ context.searchEl.value='CFM-985';context.draw();context.draw();assert.equal(fullScans,2);
+ context.current={version:2};context.draw();assert.equal(fullScans,3);
+ context.cfmPendingCloudError='offline';context.draw();assert.equal(fullScans,4);
+ context.cfmPendingCloudError='';context.draw();assert.equal(fullScans,5);
+ context.sig='';context.draw();assert.equal(fullScans,6);
+});

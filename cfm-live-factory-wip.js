@@ -78,7 +78,7 @@ if(typeof document==='undefined')return;
 const labels={cut:'Cutting baki',stitch:'Cut ready · Stitching baki',pack:'Stitched · Packing baki',ready:'Packed · Dispatch baki',sent:'Dispatched (open WOs)',unknown:'Stage verify'};
 const shades={cut:'#b91c1c',stitch:'#b45309',pack:'#9a6700',ready:'#1d4ed8',sent:'#15803d',unknown:'#64748b'};
 const nf=new Intl.NumberFormat('en-IN');
-let last=null,checked=0,box=null,active='all',query='',askTime=0;
+let last=null,lastPayload=null,checked=0,box=null,active='all',query='',askTime=0;
 function el(tag,txt){const e=document.createElement(tag);if(txt!=null)e.textContent=txt;return e}
 function mount(){
  if(box)return true;
@@ -114,7 +114,8 @@ function updateStatus(){
  box.querySelector('#cfmWipStatus').textContent=(stale?'Last verified snapshot · ':'Verified Cloud · ')+nf.format(sum.active)+' open WO · '+nf.format(sum.pending)+' confirmed pending Nos · '+sum.review+' WO need review'+(sum.unverifiedOrders?' · '+sum.unverifiedOrders+' pending totals unverified':'')+' · '+new Date(checked).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit'});
 }
 function accept(payload){
- try{last=build(payload);checked=Date.now();paint()}catch(_){last=null;checked=0;if(mount()){box.querySelector('#cfmWipGrid').replaceChildren();box.querySelector('#cfmWipRows').replaceChildren();box.querySelector('#cfmWipStatus').textContent='Cloud history unavailable; quantities not verified';}}
+ if(last&&lastPayload===payload){checked=Date.now();updateStatus();return}
+ try{last=build(payload);lastPayload=payload;checked=Date.now();paint()}catch(_){last=null;checked=0;if(mount()){box.querySelector('#cfmWipGrid').replaceChildren();box.querySelector('#cfmWipRows').replaceChildren();box.querySelector('#cfmWipStatus').textContent='Cloud history unavailable; quantities not verified';}}
 }
 root.addEventListener('cfm:pending-balances-updated',e=>accept(e.detail));
 const tick=()=>{

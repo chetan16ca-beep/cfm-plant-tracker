@@ -120,14 +120,14 @@ function sections(host,r){
  h('Current shift carryover — no manual allocation');p('Verified WIP balances only. Stage review is not a cutting instruction.');host.append(table(['WO','Party','Pending','Cut baki','Stitch baki','Pack baki','Ready','Verify'],r.wip.map(x=>[x.wo,x.party,x.pending,x.cut,x.stitch,x.pack,x.ready,x.unknown])));
  h('Actual job costing');p(r.cost.reason);
 }
-function paint(){
+function paint(statusOnly=false){
  if(!mount())return;const status=box.querySelector('#cfmProductionStatus');
  if(!report){status.textContent='Verified production report unavailable';return}
  status.textContent=(Date.now()-checked>90000||!navigator.onLine?'Last verified snapshot · ':'Verified Cloud · ')+report.exceptions.length+' current / period exception checks · '+report.newOrders.count+' order lines on '+day+' · '+fm(report.cuts.actualMtr)+' actual cutting MTR subtotal';
- if(!box.querySelector('details').open)return;const host=box.querySelector('#cfmProductionReport');host.replaceChildren();sections(host,report);
+ if(statusOnly||!box.querySelector('details').open)return;const host=box.querySelector('#cfmProductionReport');host.replaceChildren();sections(host,report);
 }
 function rebuild(){try{report=payload?assess(payload,day):null}catch(_){report=null}paint()}
 function printReport(){if(!report){alert('No verified report available');return}const w=window.open('','_blank');if(!w){alert('Allow popups to print report');return}const d=w.document;d.title='CFM Production Report '+day;const style=d.createElement('style');style.textContent='body{font:12px system-ui;color:#172b40;margin:12mm}h4{margin:14px 0 6px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #cbd5e1;padding:4px}tr{break-inside:avoid}@media print{div{max-height:none!important;overflow:visible!important}}';d.head.append(style);const h=d.createElement('h2');h.textContent='Eagle Filtration · Auto Production Report';d.body.append(h);sections(d.body,report);w.focus();w.print()}
-root.addEventListener('cfm:pending-balances-updated',e=>{payload=e.detail;checked=Date.now();rebuild()});
+root.addEventListener('cfm:pending-balances-updated',e=>{const unchanged=payload===e.detail&&report;payload=e.detail;checked=Date.now();if(unchanged)paint(true);else rebuild()});
 setInterval(()=>{if(!payload&&typeof cfmPendingBalanceSnapshot!=='undefined'&&cfmPendingBalanceSnapshot?.payload){payload=cfmPendingBalanceSnapshot.payload;checked=Date.now();rebuild()}else if(!box)paint()},5000);
 })(typeof window==='undefined'?globalThis:window);

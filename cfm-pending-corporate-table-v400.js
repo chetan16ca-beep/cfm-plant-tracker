@@ -97,7 +97,7 @@ const num=x=>Math.max(0,Number(x)||0);
 const printNumberFormat=new Intl.NumberFormat('en-IN',{maximumFractionDigits:2});
 const fmt=x=>printNumberFormat.format(x);
 let root,board,details,original,filter,partySel,productSel,workSel,statusEl,searchEl,selected='',sig='';
-let assessedSnapshot,assessed;
+let assessedSnapshot,assessed,lastDrawSnapshot;
 function snapshot(){try{return cfmPendingBalanceSnapshot}catch(_){return null}}
 function results(){
  const current=snapshot();
@@ -330,8 +330,14 @@ function allocation(){
 }
 function draw(){
  if(!board||!board.isConnected||!root.classList.contains('active'))return;
- const all=cloud(),allLabel=board.querySelector('#cfm400AllSummary'),allPrint=board.querySelector('#cfm400PrintAll'),error=(typeof cfmPendingCloudError!=='undefined'&&cfmPendingCloudError)||'';
+ const current=snapshot(),error=(typeof cfmPendingCloudError!=='undefined'&&cfmPendingCloudError)||'';
+ // A verified snapshot is replaced, not modified, by Cloud verification. Stop
+ // repeated 3-second polling and metadata-only rechecks before scanning every WO.
+ const controls=()=>JSON.stringify([partySel.value,productSel.value,searchEl?.value,statusEl?.value,selected,error]);
+ if(current&&current===lastDrawSnapshot&&sig===controls())return;
+ const all=cloud(),allLabel=board.querySelector('#cfm400AllSummary'),allPrint=board.querySelector('#cfm400PrintAll');
  if(!all){
+  lastDrawSnapshot=null;sig='';
   allLabel.textContent='Waiting for verified Cloud data';allPrint.disabled=true;
   board.querySelector('#cfm400Stats').innerHTML='';
   board.querySelector('#cfm400Rows').innerHTML='<tr><td colspan="9" class="cfm400-empty">'+(error?'Cloud verification unavailable — reconnect and refresh.':'Verifying live Cloud Pending Orders…')+'</td></tr>';
@@ -343,9 +349,6 @@ function draw(){
  options(partySel,parties,'All Parties');
  options(productSel,products,'All Products');
  const display=viewRows(all);
- const fingerprint=JSON.stringify([snapshot()?.version,all.map(x=>[x.workNo,x.poNo,x.customerPoNo,x.party,x.itemCode,x.efpplCode,x.eagleCode,x.description,x.orderQty,x.cutQty,x.status,x.dispatchStatus,x.cutEntryPending,x.archived,x.stitchingDone,x.threadCutDone,x.gunFinishDone,x.packingDone,x.cuttingTargetSizes,x.size,x.productSize,x.width]),partySel.value,productSel.value,searchEl?.value,statusEl?.value,selected,error]);
- if(sig===fingerprint)return;
- sig=fingerprint;
  const checked=[...results().values()],opened=all.filter(isOpen),ship=checked.filter(v=>v.dispatchOpen),cut=checked.filter(v=>v.cutOpen);
  const sum=(rows,key)=>rows.reduce((t,v)=>t+v[key],0);
  board.querySelector('#cfm400Stats').innerHTML=[
@@ -357,6 +360,7 @@ function draw(){
  board.querySelector('#cfm400Status').textContent=(error?'Last verified Cloud snapshot • recheck unavailable':'Verified Cloud Pending • no data changed')+' · '+display.length+' results'+(display.length>250?' · First 250 shown; use Search to narrow':'')+' · '+checked.filter(v=>v.historicalApplied).length+' owner-confirmed old dispatch corrections reflected · Packing Slip is still mandatory for new dispatch and billing';
  selectOptions(opened);
  allocation();
+ lastDrawSnapshot=current;sig=controls();
 }
 function control(action){
  if(!selected){alert('Please select a Work Order first.');return}
@@ -436,7 +440,7 @@ function init(){
   const action=b.getAttribute('data-cfm400-control');if(action)control(action);
  });
  refresh.addEventListener('click',()=>{if(typeof window.cfmPendingVerifyCloud==='function')Promise.resolve(window.cfmPendingVerifyCloud()).finally(()=>{sig='';draw()});else{sig='';draw()}});
- window.addEventListener('cfm:pending-balances-updated',()=>{sig='';draw()});
+ window.addEventListener('cfm:pending-balances-updated',draw);
  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&root.classList.contains('active')){sig='';draw();window.cfmPendingVerifyCloud?.()}});
  setInterval(()=>{
   if(!root.classList.contains('active')||document.hidden)return;
