@@ -149,3 +149,35 @@ test('owner-confirmed exact nonwoven PNF cut-pack route requires actual packing 
  p.departmentWork.push(rec('STITCHING',H,1,73));assert.throws(()=>api.checkWorkBalanceDispatch(p,w,1,0),/Stage quantities disagree/);
  p.departmentWork.pop();w.cfmCutPackRouteV1.party='Other';assert.equal(api.confirmedPersonProfile(w).cutPackOnly,undefined);assert.throws(()=>api.checkWorkBalanceDispatch(p,w,1,0),/Stage quantities disagree|cannot exceed Packing/);
 });
+test('physically confirmed packing can be saved before evening production reporting without changing production',()=>{
+ const p=payload('RNF Filter Bag',2,1,1),w=p.pending[0];w.orderDate='2027-01-01';
+ p.departmentWork=[rec('STITCHING',H,1,1),rec('THREAD CUTTING','',1,2),rec('GUN','',1,3),rec('PACKING','',1,4)];
+ const before=JSON.stringify(p);
+ assert.throws(()=>api.checkWorkBalanceDispatch(p,w,1,1),/cannot exceed Packing|Stage quantities disagree/);
+ assert.doesNotThrow(()=>api.checkWorkBalanceDispatch(p,w,1,1,true));
+ assert.throws(()=>api.checkWorkBalanceDispatch(p,w,2,1,true),/exceeds remaining/);
+ assert.throws(()=>api.checkWorkBalanceDispatch(p,w,0,1,true),/exceeds remaining/);
+ assert.throws(()=>api.checkWorkBalanceDispatch(p,w,1,-1,true),/exceeds remaining/);
+ assert.equal(JSON.stringify(p),before);
+ w.status='CANCELLED';assert.throws(()=>api.checkWorkBalanceDispatch(p,w,1,1,true),/cancelled or archived/);
+});
+test('direct packing save requires matched physical confirmation for late entry, preserves every stage and stock',async()=>{
+ const p=payload('RNF Filter Bag',2,1,1),w=p.pending[0];w.orderDate='2027-01-01';p.store=[{srlNo:'TEST',openingMtr:80}];p.packingSlipGlobalSequence=1;
+ p.departmentWork=[rec('STITCHING',H,1,1),rec('THREAD CUTTING','',1,2),rec('GUN','',1,3),rec('PACKING','',1,4)];
+ let server={version:10,payload:structuredClone(p)},writes=0;
+ const win={CFM_MORNING_V445:api,CFM_PACK_UNIQUE_V414:{verify(x,d){assert.equal(x.packingSlips.filter(s=>s.slipNo===d.slipNo).length,1)}}};
+ const ctx={window:win,document:{readyState:'loading',addEventListener(){},getElementById(){return null}},cloudBusy:false,cloudDirty:true,
+  validState:x=>Array.isArray(x.pending),clone:structuredClone,cloudFetch:async()=>structuredClone(server),
+  CLOUD_URL:'https://test.invalid',cloudHeaders:()=>({}),AbortController,setTimeout:()=>1,clearTimeout(){},
+  fetch:async(url,opts)=>{writes++;assert.match(url,/version=eq\.10$/);const req=JSON.parse(opts.body);server={version:req.version,payload:req.payload};return {ok:true,json:async()=>[server]}}};
+ vm.runInNewContext(fs.readFileSync(new URL('../cfm-packing-slip-dispatch-v355.js',import.meta.url),'utf8'),ctx);
+ const r={id:'new-slip',slipNo:'PS-002',workNo:w.workNo,party:w.party,source:'MANUAL CONFIRMED SHIPMENT',thisDispatched:1,previousDispatched:1,draft:false};
+ const num={slipNo:r.slipNo,serial:2};
+ await assert.rejects(win.CFM_DIRECT_PACK_APPEND_V436(server,r,num),/cannot exceed Packing|Stage quantities disagree/);
+ await assert.rejects(win.CFM_DIRECT_PACK_APPEND_V436(server,{...r,cfmPhysicalReadyV1:true,physicalReadyConfirmedAt:'2027-01-02',physicalReadyConfirmedQty:2},num),/cannot exceed Packing|Stage quantities disagree/);
+ assert.equal(writes,0);
+ const result=await win.CFM_DIRECT_PACK_APPEND_V436(server,{...r,cfmPhysicalReadyV1:true,physicalReadyConfirmedAt:'2027-01-02',physicalReadyConfirmedQty:1},num);
+ assert.equal(writes,1);assert.equal(result.payload.packingSlips.length,2);
+ for(const k of ['pending','cutting','store','departmentWork'])assert.deepEqual(result.payload[k],p[k]);
+ assert.equal(result.payload.packingSlips[1].physicalReadyConfirmedQty,1);
+});

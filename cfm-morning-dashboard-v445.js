@@ -394,7 +394,18 @@ function productWorkBalance(w,payload,verified){
  const cutParts=fbd?.count?[['DIA',1],['Finger',fbd.count],['Topla',fbd.count],['Patta',1]].map(([label,mul])=>({label,target:target*mul,done:cut===null?null:cut*mul})):[];
  return {wo:T(w.workNo),party:T(w.party),product:T(w.description),order:target,sent,pending,unlocated,conflict,components,cutParts,stages:stats,profile,full,cut,stitched,autoFinished};
 }
-function checkWorkBalanceDispatch(payload,w,amount,previous){
+function checkWorkBalanceDispatch(payload,w,amount,previous,physicalReady=false){
+ // Physical shipment confirmation is separate from evening data entry.
+ // Never create or increase any cutting, person-work or stock record here.
+ if(physicalReady===true){
+  const ordered=Number(w?.orderQty);
+  if(!w||w.archived||['ARCHIVED','CANCELLED','CANCELED','VOID','DELETED'].includes(N(w.status)))
+   throw Error('Work Order is cancelled or archived; no shipment recorded.');
+  if(!Number.isSafeInteger(ordered)||ordered<=0||!Number.isSafeInteger(amount)||amount<=0||
+     !Number.isSafeInteger(previous)||previous<0||previous+amount>ordered)
+   throw Error(w.workNo+': Dispatch exceeds remaining Work Order Qty.');
+  return;
+ }
  const wb=productWorkBalance(w,payload);if(!wb||!wb.profile||wb.profile.inactive)return;
  const strict=strictWorkBalance(w,payload);
  const packed=wb.stages.find(s=>s.process==='PACKING')?.done;

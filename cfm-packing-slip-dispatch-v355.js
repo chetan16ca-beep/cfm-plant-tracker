@@ -440,9 +440,16 @@ async function directPackingAppend(latest,record,docNo,newOrders=[]){
  if(!latest||!validState(latest.payload)||!Number.isSafeInteger(Number(latest.version)))throw Error('Invalid database snapshot');
  const base=Number(latest.version),payload=clone(latest.payload);
  const check=window.CFM_MORNING_V445?.checkWorkBalanceDispatch;
- if(typeof check==='function')for(const item of (Array.isArray(record.items)&&record.items.length?record.items:[record])){
+ const lines=Array.isArray(record.items)&&record.items.length?record.items:[record];
+ const physicalReady=record.cfmPhysicalReadyV1===true&&
+  ['MANUAL CONFIRMED SHIPMENT','MANUAL CONFIRMED COMBINED SHIPMENT'].includes(up(record.source))&&
+  !record.draft&&!!record.physicalReadyConfirmedAt&&
+  Number(record.physicalReadyConfirmedQty)===lines.reduce((sum,i)=>sum+Number(i.thisDispatched??i.qty),0);
+ if(physicalReady&&typeof check!=='function')throw Error('Packing validation unavailable. Refresh ERP before saving.');
+ if(typeof check==='function')for(const item of lines){
   const actual=(latest.payload.pending||[]).filter(w=>up(w.workNo)===up(item.workNo));
-  if(actual.length===1)check(latest.payload,actual[0],Number(item.thisDispatched??item.qty),Number(item.previousDispatched??0));
+  if(physicalReady&&actual.length!==1)throw Error(item.workNo+': Verify unique live Work Order before packing.');
+  if(actual.length===1)check(latest.payload,actual[0],Number(item.thisDispatched??item.qty),Number(item.previousDispatched??0),physicalReady);
  }
  const log=Array.isArray(payload.packingSlips)?payload.packingSlips:[];
  if(log.some(x=>x.id===record.id||x.slipNo===record.slipNo))throw Error('Packing Slip identity already exists');
@@ -502,7 +509,7 @@ async function saveSlip(){
  if(!Number.isSafeInteger(ordered)||ordered<=0||shipped(history,wo)+manualFor(original).qty+baseline+amount>ordered){say('Dispatch exceeds Work Order Qty, or order quantity is invalid.',true);return}
  if(typeof cloudFetch!=='function'||typeof cloudHeaders!=='function'){say('Database connection not available.',true);return}
  if(cloudBusy){say('Another save is running. Retry when finished.',true);return}
- if(!confirm('Confirm ACTUALLY DISPATCHED '+amount+' nos for '+wo+'? This will record an auditable packing slip, not change stock.'))return;
+ if(!confirm('Confirm '+amount+' Nos for '+wo+' are PHYSICALLY READY, packed and releasing for dispatch?\nOnly confirm actual material. Cutting, stitching, finishing and packing entries can be logged in the evening. This saves the numbered slip; no automatic stage or stock entry.'))return;
  busy=true;$('packSlipSave').disabled=true;
  let record=null;
  try{
@@ -531,7 +538,8 @@ async function saveSlip(){
    thisDispatched:amount,totalDispatched:prev+amount,balanceAfter:balance,
    bundleCount:bundleData.bundleCount,bundleQtys:bundleData.bundleQtys,packages:bundleData.packages,
    createdAt:new Date().toISOString(),notes:String($('packSlipRemarks').value||'').trim(),
-   source:'MANUAL CONFIRMED SHIPMENT',operator:typeof deviceLabel==='function'?deviceLabel():''
+   source:'MANUAL CONFIRMED SHIPMENT',operator:typeof deviceLabel==='function'?deviceLabel():'',
+   cfmPhysicalReadyV1:true,physicalReadyConfirmedAt:new Date().toISOString(),physicalReadyConfirmedQty:amount
   };
   const confirmed=await directPackingAppend(latest,record,documentNo);
   remote=confirmed;verifiedSlip=record;clearPackingMeta('packSlipDialog');
@@ -795,10 +803,10 @@ function build(){
  '<label>THIS Dispatch Qty (actual nos)<input id="packSlipThis" type="number" inputmode="numeric" min="1" step="1" placeholder="Qty sent today"></label>'+
  '<div id="packSlipBaselineWrap" hidden><label>Earlier Dispatched Qty (verify old dispatch)<input id="packSlipPrior" type="number" min="0" step="1" placeholder="Enter from old challan; 0 only if none"></label></div>'+
  '<label>Dispatch Remark / LR (optional)<input id="packSlipRemarks" placeholder="Courier / LR / dispatch notes"></label>'+
- '<p style="font-size:11px">Preview is not a release slip. At handover, save Actual Dispatch and give the final numbered Packing Slip to dispatch before the material leaves. Reprint does not record another dispatch.</p>'+
+ '<p style="font-size:11px">Physically ready material only: confirm actual packed quantity and save the numbered slip at dispatch. Evening stage entries are separate. Reprint does not record another shipment.</p>'+
  '</div><div><h3 class="cfmPackingSection">2. Quantities &amp; History</h3><div id="packSlipSummary">Select Work Order.</div><section id="packSlipAccountRequest" hidden></section><div id="packSlipHistoryTools" style="margin-top:10px"><button type="button" id="packSlipCloudHistory">📄 Saved Slips / Bill Request</button><input id="packSlipHistorySearch" type="search" hidden placeholder="Find slip number, company, WO or PO" aria-label="Search saved Cloud packing slips"></div><div id="packSlipHistory" style="margin-top:8px;max-height:420px;overflow:auto"></div></div></div>'+
  '<div id="packSlipMsg" role="status">Load live Cloud to begin.</div>'+
- '<div class="pfoot"><button id="packSlipDeleteOne" type="button">🗑 Delete Single</button><button id="packSlipDeleteAll" type="button">🗑 Delete All Demo Slips</button><button id="packSlipPreview">👁 A4 Preview (No Save)</button><button id="packSlipSave" class="action">✓ Save Actual Dispatch Qty</button><button id="packSlipPrint" disabled>👁 Saved Slip Preview</button><button id="packSlipBillList" type="button">📄 Saved Slips / Bill Request</button><button id="packSlipBillNow" type="button" disabled title="For the latest saved slip of this Work Order. Use History for an older slip.">📄 Bill Request</button><button id="packSlipA4" disabled>🖨 A4 Landscape Preview & Print</button><button id="packSlipCarton" disabled>📦 Print Packing Label 4×4</button></div>';
+ '<div class="pfoot"><button id="packSlipDeleteOne" type="button">🗑 Delete Single</button><button id="packSlipDeleteAll" type="button">🗑 Delete All Demo Slips</button><button id="packSlipPreview">👁 A4 Preview (No Save)</button><button id="packSlipSave" class="action">✓ Confirm Ready &amp; Save Slip</button><button id="packSlipPrint" disabled>👁 Saved Slip Preview</button><button id="packSlipBillList" type="button">📄 Saved Slips / Bill Request</button><button id="packSlipBillNow" type="button" disabled title="For the latest saved slip of this Work Order. Use History for an older slip.">📄 Bill Request</button><button id="packSlipA4" disabled>🖨 A4 Landscape Preview & Print</button><button id="packSlipCarton" disabled>📦 Print Packing Label 4×4</button></div>';
  document.body.append(d);
  installAddressPaste('packSlipPartyAddress',()=>JSON.stringify([$('packSlipWO')?.value,current()?.party,current()?.poNo]));
  installPackingMeta('packSlipDialog','packSlipRemarks');

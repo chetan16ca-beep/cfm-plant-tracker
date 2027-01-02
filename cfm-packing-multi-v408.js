@@ -173,8 +173,8 @@ async function saveCombined(){
  if(busy)return;
  let data;
  try{data=collect()}catch(e){msg(String(e.message||e),true);return}
- if(!confirm('Confirm ACTUAL dispatch of '+data.items.reduce((a,x)=>a+x.qty,0)+' Nos from '+data.items.length+
-  ' Work Orders of '+data.party+'?\nEach PO/WO quantity and physical bundle label will be recorded separately.'))return;
+ if(!confirm('Confirm '+data.items.reduce((a,x)=>a+x.qty,0)+' Nos from '+data.items.length+
+  ' Work Orders of '+data.party+' are PHYSICALLY READY, packed and releasing for dispatch?\nOnly confirm actual material. Each PO/WO and bundle is recorded separately. Evening stage entries remain separate; no automatic stock or production entry.'))return;
  if(typeof cloudFetch!=='function'||typeof window.CFM_DIRECT_PACK_APPEND_V436!=='function'||cloudBusy){
   msg('Database save unavailable or another save is running. Retry shortly.',true);return;
  }
@@ -197,7 +197,8 @@ async function saveCombined(){
   const docNo=window.CFM_PACK_UNIQUE_V414.next(latest.payload);
   record={...draftRecord(data),id:typeof crypto!=='undefined'&&crypto.randomUUID?crypto.randomUUID():'combined-'+Date.now()+'-'+Math.random().toString(36).slice(2),
    draft:false,slipNo:docNo.slipNo,packingSlipSerial:docNo.serial,source:'MANUAL CONFIRMED COMBINED SHIPMENT',
-   operator:typeof deviceLabel==='function'?deviceLabel():''};
+   operator:typeof deviceLabel==='function'?deviceLabel():'',
+   cfmPhysicalReadyV1:true,physicalReadyConfirmedAt:new Date().toISOString(),physicalReadyConfirmedQty:data.items.reduce((a,x)=>a+x.qty,0)};
   const confirmed=await window.CFM_DIRECT_PACK_APPEND_V436(latest,record,docNo);
   snap=confirmed;lastSaved=record;window.CFM_PACK_META_V441?.clear('cfm408Dialog');render();
    window.CFM_ADV_BILL_V444?.mountPackingRequest?.($('cfm408AccountRequest'),record);
