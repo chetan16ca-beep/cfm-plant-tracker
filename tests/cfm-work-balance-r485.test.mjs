@@ -99,11 +99,43 @@ test('historical report fallback excludes future, incomplete, duplicate-conflict
  assert.equal(api.suggestedPersonQty({left:0}),'');assert.equal(api.suggestedPersonQty({left:4,error:'review'}),'');
  assert.equal(api.suggestedPersonQty({left:5,checked:true}),'');assert.equal(api.suggestedPersonQty({left:4}),'4');
 });
-test('already fully shipped order never suggests a new stage quantity',()=>{
- const p=payload('CF Bag 48',2,0,2),w=p.pending[0];
- w.orderDate='2026-12-28';p.departmentWork=[rec('CUTTING','',2,61,{cfmPlanCountV1:true,cfmStageAutoRemarkV1:true,givenQty:2,poNo:''})];
- const g=api.regularStageProgress(w,'STITCHING',H,p,'2026-12-31');
- assert.equal(g.left,0);assert.equal(api.suggestedPersonQty(g),'');
+test('already fully shipped order allows only missing actual late records, never suggesting production',()=>{
+ const p=payload('CF Bag 48',2,0,2),w=p.pending[0];p.customPersons=['A'];
+ w.orderDate='2027-01-01';w.status='DISPATCHED';
+ assert.equal(api.employeeOrders(p).length,0);assert.equal(api.employeeOrders(p,true).length,1);
+ const g=api.regularStageProgress(w,'STITCHING',H,p,'2027-01-02');
+ assert.equal(g.left,2);assert.equal(g.done,0);assert.equal(g.lateEntry,true);assert.equal(api.suggestedPersonQty(g),'');
+ const r=rec('STITCHING',H,2,61,{date:'2027-01-02',givenQty:2,pendingQty:0,poNo:'',cfmWorkBalanceV1:true,cfmStageAutoRemarkV1:true,cfmLatePersonWorkV1:true,remark:api.personAutoRemark(g,2)});
+ assert.doesNotThrow(()=>api.verifyDashboardPerson(r,p));assert.throws(()=>api.verifyDashboardPerson({...r,cfmPlanCountV1:true},p),/Late entry/);
+ const stock=JSON.stringify(p.cutting),slips=JSON.stringify(p.packingSlips);p.departmentWork.push(r);
+ assert.equal(api.regularStageProgress(w,'STITCHING',H,p).left,0);
+ assert.throws(()=>api.verifyDashboardPerson({...r,cfmDailyEntryId:'CFM-DW-LATE-DUPLICATE-123'},p),/Stage balance changed|Available at this stage/);
+ assert.equal(JSON.stringify(p.cutting),stock);assert.equal(JSON.stringify(p.packingSlips),slips);assert.equal(wb(p).sent,2);
+ for(const stage of ['CUTTING','THREAD CUTTING','GUN','PACKING'])assert.equal(api.regularStageProgress(w,stage,'',p).left,2);
+ p.pending[0].status='ARCHIVED';assert.equal(api.employeeOrders(p,true).length,0);
+});
+test('actual work override is explicit report only and capped; strict normal stage stays unchanged',()=>{
+ const p=payload('CF Bag 48',2,0,0),w=p.pending[0];w.orderDate='2027-01-01';p.customPersons=['A'];
+ const normal=api.regularStageProgress(w,'STITCHING',H,p,'2027-01-02');assert.equal(normal.left,0);
+ const a=api.actualReportProgress(w,'STITCHING',H,p,normal);assert.equal(a.left,2);assert.equal(a.actualReport,true);assert.equal(api.suggestedPersonQty(a),'');
+ const r=rec('STITCHING',H,2,62,{date:'2027-01-02',givenQty:2,pendingQty:0,poNo:'',cfmWorkBalanceV1:true,cfmStageAutoRemarkV1:true,cfmActualPersonReportV1:true,remark:api.personAutoRemark(a,2)});
+ assert.throws(()=>api.verifyDashboardPerson({...r,cfmActualPersonReportV1:false},p),/Stage balance changed|Available at this stage/);
+ assert.throws(()=>api.verifyDashboardPerson({...r,cfmPlanCountV1:true},p),/Actual work reporting/);
+ assert.doesNotThrow(()=>api.verifyDashboardPerson(r,p));
+ p.departmentWork.push(r);assert.equal(api.actualReportProgress(w,'STITCHING',H,p,api.regularStageProgress(w,'STITCHING',H,p)),null);assert.equal(wb(p).sent,0);
+});
+test('shipped FBD permits late finger logging up to confirmed finger target, not auto plan',()=>{
+ const p=payload('FBD 19 Finger',2,0,2),w=p.pending[0];w.orderDate='2027-01-01';p.customPersons=['A'];
+ const g=api.fingerEntryBalance(w,'STITCHING','Finger Munda',p,'2027-01-02');
+ assert.equal(g.left,38);assert.equal(g.lateEntry,true);assert.equal(api.suggestedPersonQty(g),'');
+ const r=rec('STITCHING','Finger Munda',19,63,{date:'2027-01-02',givenQty:38,pendingQty:19,poNo:'',cfmFbdFingerPcsV1:{perBag:19,bagQty:2},cfmWorkBalanceV1:true,cfmLatePersonWorkV1:true,remark:api.personAutoRemark(g,19)});
+ assert.doesNotThrow(()=>api.verifyDashboardPerson(r,p));p.departmentWork.push(r);
+ assert.equal(api.fingerEntryBalance(w,'STITCHING','Finger Munda',p).left,19);
+});
+test('partial shipment proves historical reporting floor only for shipped amount',()=>{
+ const p=payload('CF Bag 48',5,0,2),w=p.pending[0];w.orderDate='2027-01-01';
+ const a=api.regularStageProgress(w,'STITCHING',H,p);
+ assert.equal(a.left,2);assert.equal(a.lateEntry,true);assert.equal(api.suggestedPersonQty(a),'');
 });
 test('owner-confirmed exact nonwoven PNF cut-pack route requires actual packing and no fake stitching',()=>{
  const p=payload('PNF Filter Bag - 36" - 5 micron',1,1,0),w=p.pending[0];
